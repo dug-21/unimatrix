@@ -203,6 +203,7 @@ function runRustTest(env) {
       CARGO_TARGET_DIR: path.join(dir, 'target'),
       T1_OUT: path.join(dir, 'out'),
       CARGO_TEST_TIMEOUT_SECS: '20',
+      QUARANTINE_FILE: path.join(__dirname, 'fixtures', 'quarantine-empty.json'),
     }, env),
   });
   return { status: r.status, last: r.stdout.trim().split('\n').pop(), stdout: r.stdout };
@@ -244,4 +245,18 @@ test('missing ORT -> exit 2 prereq', () => {
   const r = runRustTest({ ORT_LIB_LOCATION: '/nonexistent' });
   assert.strictEqual(r.status, 2);
   assert.match(r.last, /^T1-GATE rust-test ERROR prereq/);
+});
+
+test('QUARANTINE_FILE override is honored (invalid file -> exit 2 quarantine)', () => {
+  const dir = tmpdir();
+  const bad = path.join(dir, 'q.json');
+  fs.writeFileSync(bad, JSON.stringify({ version: 1, entries: [entry({ issue: 0 })] }));
+  const r = runRustTest({ QUARANTINE_FILE: bad });
+  assert.strictEqual(r.status, 2, r.stdout);
+  assert.match(r.last, /^T1-GATE rust-test ERROR quarantine/);
+  const ok = path.join(dir, 'ok.json');
+  fs.writeFileSync(ok, JSON.stringify({ version: 1, entries: [entry()] }));
+  const r2 = runRustTest({ QUARANTINE_FILE: ok });
+  assert.strictEqual(r2.status, 0, r2.stdout);
+  assert.match(r2.last, /quarantined=1/);
 });

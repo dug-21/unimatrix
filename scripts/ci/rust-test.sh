@@ -11,7 +11,7 @@ source scripts/ci/gate-lib.sh
 
 G=rust-test
 CFG=scripts/ci/nextest.toml
-Q=scripts/ci/quarantine.json
+Q="${QUARANTINE_FILE:-scripts/ci/quarantine.json}"
 TMO="${CARGO_TEST_TIMEOUT_SECS:-1200}"
 TARGET="${CARGO_TARGET_DIR:-target}"
 OUT="${T1_OUT:-$PWD/target/t1-out}/rust-test"
