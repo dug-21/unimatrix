@@ -58,51 +58,26 @@ Step 0 (v0.12.0) needs no decision.
 
 ## 3. Stage 0 — Decide, de-risk, clear the blocking debt
 
-**Ordered steps** (human direction, Revision 3 + addendum; dependency track inserted):
+Detail: **[Stage 0 plan](plans/stage-0.md)** · [CI/CD tier model](plans/cicd.md) · [V1 maintenance line](plans/v1-maintenance.md) · [Dependency track](plans/dependencies.md) · [Issue triage](plans/issue-triage.md)
 
-0. **Cut V1 v0.12.0** from `main` via existing `/uni-release` + `release.yml`, unchanged (87 commits since v0.11.3).
-1. **Port CI to Actions on `main`, as-is** — Rust build/clippy/test, infra-002 guards, infra-001 suites tiered (smoke per PR, full on merge). Trigger on `main` + `release/**`. Non-required until green. Via GH issue.
-2. **Green baseline** — fix/quarantine flaky tests (issue-linked waivers), triage 15 xfail, remove blind retry in `release.yml`, then make PR tier required.
-3. **V1 security fixes** — `agent_id:"human"` → Admin; `context_cycle_review` missing `require_cap`. Bugfix sessions on `main`, released as v0.12.x.
-   - Under D27 (a), the same v0.12.x patch makes V1 export/import carry every audit column (one small session [E]). Operational: restart the live daemon on a current binary.
-4. **Cut V1 branch-point tag + `release/v1`** — first narrow V1 release workflow to V1-only tag pattern with channel-aware `latest` pointers. Tag fixes the V1 export format.
-5. **Dependency upgrade track** *(new — see below)*.
-6. **W0 size ratchet** — in-repo script + committed baseline, CI job.
-7. **Module splits, CI-gated, behavior-neutral:**
-   - W1a: move inline test modules >100 lines out of line (clears 48 of 85 violators).
-   - W2: split six prerequisite modules in Stage 1 order — `background.rs` (+ `services/status.rs`, `services/nli_detection_tick.rs`); `store/migration.rs`, `store/db.rs`; `mcp/tools.rs`, `server.rs`; `uds/listener.rs` (`dispatch_request` → transport-neutral hook-dispatch).
+**Ordered steps:**
+
+0. ~~Cut V1 v0.12.0~~ — shipped (v0.12.1 after #1060).
+1. **CI to Actions, tiered** — T1 PR (required) / T2 main / T3 scheduled / T4 release; infra-001 is the layout-resilient gate. See [cicd](plans/cicd.md).
+2. **Green baseline** — quarantine flakes (issue-linked), triage 15 xfail, remove blind retry in `release.yml`, make T1 required.
+3. **rmcp 3.x** (#1024) — before the V1 cut, gated by infra-001.
+4. **V1 security fixes + D27 export fidelity**, shipped with rmcp in one release through the new pipeline (no interim release). `agent_id:"human"` → Admin is unchanged in V1 (local and HTTPS both depend on it) — accepted risk until the Stage 3 admin plane. See [v1-maintenance](plans/v1-maintenance.md).
+5. **Cut `release/v1`** + branch-point tag; T4 reordered (build → smoke → publish all-or-nothing).
+6. **Remaining dependency upgrades** on `main`. See [dependencies](plans/dependencies.md).
+7. **W0 size ratchet** — in-repo script + committed baseline, CI job.
+8. **Module splits, CI-gated, behavior-neutral** (gate: T1 infra-001 + eval odometer; unit tests informational until module under cap):
+   - W1a: move inline test modules >100 lines out of line (48 of 85 violators).
+   - W2: six prerequisite modules in Stage 1 order — `background.rs` (+ `services/status.rs`, `services/nli_detection_tick.rs`); `store/migration.rs`, `store/db.rs`; `mcp/tools.rs`, `server.rs`; `uds/listener.rs`.
    - W1b: split test files >1,000 lines (off critical path).
 
-**De-risk in parallel:** Litestream checkpoint PoC (C12); AS evaluation with live claude.ai CIMD/DCR test; Stage 1–3 effort sizing (KC4).
+**De-risk in parallel:** Litestream checkpoint PoC (C12); AS evaluation with live claude.ai CIMD/DCR test (folds ass-108 #1014); Stage 1–3 effort sizing (KC4).
 
-**Eval:** local, α/synthetic data only. Run ass-098 odometer before W2 and after each W2 split; out-of-noise change blocks the next split.
-
-### Dependency upgrade track (new)
-
-**Why:** V2 needs current dependencies — MCP stateless revision (rmcp 3.x), security alerts (4 high cleared by #1024), and a pre-release ONNX runtime are all on the critical path. V1 stays on its pinned set on `release/v1`.
-
-**Placement rationale:** after the V1 cut (so `release/v1` keeps the known-good set and upgrades never need backporting) and behind green required CI (so each upgrade is gated). Before the W2 splits where possible, so splits land on the final dependency surface.
-
-**Known surface (from `Cargo.toml`):**
-
-| Dependency | Current | Note |
-|---|---|---|
-| `rmcp` / `rmcp-macros` | `=1.7.0` | → 3.x (#1024, ass-107). Couples with G14 `client_type_map` fix (R17) — may need to land with Stage 3 rather than Stage 0 |
-| `ort` / `ort-sys` | `=2.0.0-rc.9` | Pre-release pin; ONNX Runtime now from hash-pinned wheel (#1049). Affects R14 determinism |
-| `sqlx` | 0.8 | Store layer; touches 413 store-crate SQL sites |
-| `tokenizers` | 0.21 | Embedding pipeline |
-| `hnsw_rs` | 0.3 + patched `anndists` | Local patch for edition 2024 — check upstream |
-| `bincode` | 2 | Serialization of persisted state |
-| `tokio-rustls` / `rustls-pemfile` | 0.26 / 2 | TLS; OAuth resource server depends on it |
-| Node client (`packages/`) | — | npm deps for the V2 client line |
-
-**Steps:**
-1. Inventory — `cargo outdated` / `npm outdated` + open Dependabot alerts (20: 4 high, 8 moderate, 8 low).
-2. Classify — patch/minor (batch) vs. major/breaking (one per delivery).
-3. Order — security-driven first; then ML stack (`ort`, `tokenizers`) with eval before/after; then store (`sqlx`); `rmcp` 3.x per R17 placement.
-4. Gate each — CI green + eval baseline unchanged beyond noise.
-
-**Open:** exact scope ("most if not all"), whether rmcp moves to Stage 3, and whether any upgrade must reach V1 users (default: no backport).
+**Eval:** T3a regression on a synthetic corpus (GH-hosted); T3b calibration on a live snapshot (self-hosted, manual) before/after W2 splits and ML-stack upgrades.
 
 ### 3a. Trusted audit (ass-111 S9)
 

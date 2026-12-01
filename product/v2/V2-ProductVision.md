@@ -129,4 +129,4 @@ Non-negotiable across all V2 work:
 
 ## Roadmap
 
-See `product/V2-DeliveryPlan.md`. Research: `product/research/ass-110/`, `product/research/ass-111/` (incl. `ass-111-s2-architect-review-2.md` — horizontal scale-out). Trusted audit: `ass-111-s9-findings.md`.
+See `product/v2/V2-DeliveryPlan.md`. Research: `product/research/ass-110/`, `product/research/ass-111/` (incl. `ass-111-s2-architect-review-2.md` — horizontal scale-out). Trusted audit: `ass-111-s9-findings.md`.
