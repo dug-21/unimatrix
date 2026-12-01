@@ -47,7 +47,19 @@ Prove PR behavior at the PR, not at the release tag. Replace `ci.yml` and `nan-0
 | Pseudocode Overview | pseudocode/OVERVIEW.md | Stage 3b (all agents), Gate 3a |
 | Test Strategy + Integration Plan | test-plan/OVERVIEW.md | Stage 3c (tester), Gate 3a, Gate 3c |
 
-Component file names above are expected; actual paths are filled during Stage 3a.
+Component file names above were confirmed in Stage 3a (all 13 pseudocode and test-plan files exist at the listed paths; OVERVIEW.md in each directory).
+
+### Stage 3a Delivery Leader rulings (within register; flagged to primary in return)
+
+1. Extra helper scripts under `scripts/ci/` (ci-pr.sh, tools-check.js, ci-env.sh, e2e-cert.sh, ort-install.sh, build-release.sh, binary-verify.sh, gate-lib.sh/js, gate-run.sh, smoke-classify.js, deny-classify.js, size-ratchet/*.js) accepted: ADR-001 forbids multi-line justfile logic; no file near cap.
+2. `rust-test` model-download on cache miss uses a dev-profile `cargo run -p unimatrix-server -- model-download`; not a release build, so FR-16 holds (no other job builds the release binary).
+3. Bugfix validator runs `just ci-pr` per FR-58/D-019 (register wins over lesson #5207).
+4. Extra guard-hit edits accepted (`uni-retro/SKILL.md:205`, `USAGE-PROTOCOL.md:123`, no `cargo test ... |` left under `.claude/` for infra-002 lint).
+5. Canary 10 neuters the script to print the PASS marker and exit 0 (hits FAIL path).
+6. Canary 15: pass-first control runs `init-temp-home` on the broken install code, so `negative-proof` is ERROR (red) via the positive control; `negative-proof` runs (`run=true`); `t1-verdict` red. Replaces the brief's "passes" wording.
+7. infra-smoke classifier and rust-test exit mapping get self-tests (new `scripts/ci/test/infra-smoke.test.js`; rust-test cases in `quarantine.test.js`). Fault signal is `failed + error >= 1` (ADR-011).
+8. No extra canary for dropping the model cache from `infra-smoke`; covered by missing-prerequisite self-tests + canary 11.
+9. `t1-verdict` excluded from its own needs-equality check; `t1-evidence` requires it success.
 
 ## Resolved Decisions
 
