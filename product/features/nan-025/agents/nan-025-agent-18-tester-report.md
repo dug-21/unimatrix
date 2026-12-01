@@ -1,0 +1,16 @@
+# nan-025-agent-18-tester (Stage 3c)
+
+Report: product/features/nan-025/testing/RISK-COVERAGE-REPORT.md
+
+- `just ci-pr`: exit 0 on run 2 (venv for PEP 668; stale node_modules/@dug-21/unimatrix-linux-x64 removed). Run 1 failures environmental.
+- infra-suite protocol/tools/lifecycle: 354 pass, 7 xfail (pre-existing), 1 xpass.
+- scripts/ci/test: 153/153.
+- Evidence checks all pass; inventory rows 1-10 match statically.
+- Defect: `just infra-suite SUITES=x` documented form fails (uni-tester.md, delivery/bugfix protocols, USAGE-PROTOCOL.md).
+- Pending: all GH-RUN (T1 46713309520 queued) and CANARY items.
+
+Unimatrix entries consulted: #6018, #6015, #5915.
+
+## Knowledge Stewardship
+- Queried: mcp__unimatrix__context_briefing -- ADR-014 #6018, ADR-010 #6015, lesson #5915 (GH-RUN not config inspection)
+- Stored: nothing novel to store -- findings are feature-specific; doc defect is a rework item.

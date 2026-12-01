@@ -28,3 +28,9 @@
 - Stored: nothing novel to store -- implementation follows ADR-011 and #6000 directly; no new gotcha surfaced.
 
 Unimatrix entries consulted: #6021, #6000, #6015, #5258
+
+## Rework: RUNNER_TEMP defect (T1 run 46713309520 on 53d8da9c)
+- Cause: work dir was `${RUNNER_TEMP:-${TMPDIR:-/tmp}}`; init-temp-home.js requires HOME under os.tmpdir() (NFR-05).
+- Fix: `scripts/ci/negative-proof.sh` now uses `mktemp -d "${TMPDIR:-/tmp}/np.XXXXXX"`. No other scripts/ci RUNNER_TEMP use feeds init-temp-home (only t1-jobs.yml e2e-cert/latency use RUNNER_TEMP).
+- Regression: `scope.test.js` asserts negative-proof.sh has no RUNNER_TEMP in its code and uses the TMPDIR mktemp form. 21/21 pass.
+- Verified: HEAD 7b22083a rebuilt; `just negative-proof` with TMPDIR unset and RUNNER_TEMP set to a dir outside /tmp: rc=0, a/b1/b2 PASS, wall_s=542.
