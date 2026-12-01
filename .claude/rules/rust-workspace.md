@@ -14,14 +14,12 @@ paths:
 cargo build --workspace 2>&1 | grep -A5 "^error" | head -20
 cargo build --workspace 2>&1 | tail -3
 
-# Test: hardened workspace run (see "Hardened cargo test convention" below)
-# CARGO_TEST_TIMEOUT_SECS: hard ceiling so an interrupted run cannot orphan cargo children.
-# `setsid -w` is REQUIRED: without -w, setsid returns its own fork status (0) instead of
-# the inner command's exit code, producing false-green gates (GH#709). rc=124 = killed at ceiling.
-log="$(mktemp -t uni-test.XXXXXX.log)"; setsid -w timeout "${CARGO_TEST_TIMEOUT_SECS:-600}" cargo test --workspace > "$log" 2>&1; rc=$?; tail -30 "$log"; rm -f "$log"; exit $rc
-
-# Clippy: first warnings only
-cargo clippy --workspace -- -D warnings 2>&1 | head -30
+# CI commands (the only CI method; same recipes as T1). Each prints a final `T1-GATE <gate> <result>` line.
+just rust-fmt        # formatting
+just rust-clippy     # clippy, -D warnings, pinned 1.89.0
+just rust-test       # nextest + quarantine + doctests; hardened timeout/setsid inside (scripts/ci/rust-test.sh)
+just deny            # cargo-deny advisories/bans/licenses (warn-only)
+just ci-pr           # whole Linux subset; prints the gate table + NOT RUN LOCALLY list
 
 # Full-workspace LINK smoke (#878 regression guard) — run for any Rust change / pre-PR gate.
 # Links every workspace test binary (--no-run) at the configured `jobs` cap; NO test run.
@@ -33,7 +31,7 @@ bash product/test/infra-002/check-workspace-link-smoke.sh
 
 ## Build-memory guardrails (#878)
 
-`cargo test --workspace` OOM-killed `ld` at the LINK step: cumulative N-parallel-link RSS
+The workspace test build OOM-killed `ld` at the LINK step: cumulative N-parallel-link RSS
 summed past the memory ceiling (swap exhausted). Two config-only levers keep it off the wall
 (release profile UNTOUCHED — the shipped `--release` binary is unchanged):
 
@@ -46,20 +44,14 @@ summed past the memory ceiling (swap exhausted). Two config-only levers keep it 
 Do NOT restore `debug = 2` on dev, remove `split-debuginfo`, or raise `jobs` toward `nproc`
 without re-measuring peak `ld` RSS. The link smoke above trips if any of these regress.
 
-## Hardened cargo test convention (canonical — copy byte-identical)
+## Hardened workspace test run
 
-`cargo test --workspace` MUST be invoked through this exact single-line form. It is
-the single source of truth; every agent/protocol copy must match it byte-for-byte so
-the regression lint (`product/test/infra-002/check-cargo-test-convention.sh`) passes.
+`just rust-test` (`scripts/ci/rust-test.sh`) is the single source of the hardened invocation
+(own session via `setsid -w`, hard `timeout`, file not pipe, rc captured). Never run the workspace
+test suite as a bare pipe or in the background. Quarantine flaky tests via `scripts/ci/quarantine.json`
+(schema in `scripts/ci/quarantine.js` header; issue link mandatory).
 
-```bash
-# CARGO_TEST_TIMEOUT_SECS: hard ceiling so an interrupted run cannot orphan cargo children.
-# `setsid -w` is REQUIRED: without -w, setsid returns its own fork status (0) instead of
-# the inner command's exit code, producing false-green gates (GH#709). rc=124 = killed at ceiling.
-log="$(mktemp -t uni-test.XXXXXX.log)"; setsid -w timeout "${CARGO_TEST_TIMEOUT_SECS:-600}" cargo test --workspace > "$log" 2>&1; rc=$?; tail -30 "$log"; rm -f "$log"; exit $rc
-```
-
-Why each piece exists (do NOT rewrite it as a pipeline — `cargo test ... | tail`):
+Why each piece of the hardened workspace run exists (`just rust-test` implements it; do NOT rewrite it as a pipeline):
 
 - **`setsid -w`** runs `cargo` (and its `rustc`/test-binary descendants) in a NEW session
   and process group. If the Bash tool call is interrupted/timed-out, the harness can
@@ -82,7 +74,7 @@ Why each piece exists (do NOT rewrite it as a pipeline — `cargo test ... | tai
   guessable path so `>` clobbers the symlink target — `mktemp` removes that TOCTOU surface.
 - **EXIT-CODE GUARD (load-bearing — gate integrity):** the capture+report is a SINGLE
   NON-PIPELINED statement. `rc=$?` captures the status of `cargo test` (via `timeout`),
-  NOT `tail`. NEVER rewrite this as `... | tail` and NEVER background it (`&`) — either
+  NOT `tail`. NEVER rewrite this as a pipeline into `tail` and NEVER background it (`&`) — either
   makes `$rc` the wrong process's status and gates read FALSE-GREEN. `tail` runs AFTER
   `rc` is captured, so it cannot clobber the result; `exit $rc` propagates the real status.
 - **`rm -f "$log"`** cleans the temp log on every success/failure path before `exit`. An
@@ -107,10 +99,10 @@ cargo test -p {crate} --lib
 
 It is faster and avoids the cross-crate `target/.cargo-lock` contention and shared-state
 parallelism that the full-workspace run triggers (the very condition under which the
-known flake class surfaces). Reach for the hardened `setsid -w ... --workspace` form above
+known flake class surfaces). Run `just rust-test` (the hardened workspace run)
 **only for pre-PR / gate runs**, where full cross-crate integration coverage is required.
-This is guidance on *when* to run `--workspace`; it does NOT change the canonical hardened
-`--workspace` string or the regression scanner — both stay exactly as defined above.
+This is guidance on *when* to run the workspace suite; the hardened invocation itself lives
+only in `just rust-test` and the regression scanner `product/test/infra-002/check-cargo-test-convention.sh`.
 
 ## Naming Conventions
 
@@ -124,8 +116,7 @@ This is guidance on *when* to run `--workspace`; it does NOT change the canonica
 
 ## Code Quality
 
-- `cargo fmt` before commit
-- `cargo clippy` — no warnings
+- `just rust-fmt` / `just rust-clippy` before commit
 - Error handling uses the project error type with `.map_err()` context
 - Logging uses `tracing` macros (info!, error!, debug!)
 - No `.unwrap()` in non-test code
@@ -135,6 +126,6 @@ This is guidance on *when* to run `--workspace`; it does NOT change the canonica
 ## Dependencies
 
 - Minimal dependency footprint — prefer std where possible
-- `cargo audit` must pass before merge (no known CVEs)
+- `just deny` must report no new advisories before merge (warn-only in T1; review WARNs)
 - Pin major versions for security-sensitive crates (serde, bincode, redb)
 - No `unsafe` in dependencies without explicit review and ADR justification

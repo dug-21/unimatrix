@@ -74,8 +74,10 @@ docker buildx build --platform linux/arm64 \
 
 ### Commands
 
+**Container portability check — not a gate.** The gate is the native run below (`just infra-smoke`).
+
 ```bash
-# -- Docker (recommended) --
+# -- Docker: container portability check - not a gate (the gate is `just infra-smoke`) --
 
 # Run all suites
 docker compose -f product/test/infra-001/docker-compose.yml up --build --abort-on-container-exit
@@ -86,31 +88,23 @@ TEST_SUITE=security docker compose -f product/test/infra-001/docker-compose.yml 
 # Run multiple suites
 TEST_SUITE=protocol,tools,security docker compose -f product/test/infra-001/docker-compose.yml up --build --abort-on-container-exit
 
-# Smoke tests only (~30s)
-PYTEST_ARGS="-m smoke" docker compose -f product/test/infra-001/docker-compose.yml up --build --abort-on-container-exit
-
 # Teardown
 docker compose -f product/test/infra-001/docker-compose.yml down -v
 
 
-# -- Local (no Docker) --
+# -- Local (native gate) --
 
-# Build the binary first
-cargo build --release
+# Build the release binary (build-once)
+just build-release
+export UNIMATRIX_BINARY="$PWD/target/release/unimatrix"
 
-# Run from the harness directory
-cd product/test/infra-001
+# Smoke marker set (native, gate)
+just infra-smoke
 
-# All suites
-python -m pytest suites/ -v --timeout=60
+# Named suites (native)
+just infra-suite SUITES=security
 
-# Single suite
-python -m pytest suites/test_security.py -v
-
-# Smoke only
-python -m pytest suites/ -v -m smoke
-
-# Specific test
+# Specific test (debugging; no smoke marker)
 python -m pytest suites/test_tools.py::test_store_roundtrip -v
 ```
 
@@ -120,7 +114,7 @@ python -m pytest suites/test_tools.py::test_store_roundtrip -v
 |----------|---------|---------|
 | `TEST_SUITE` | `all` | Suite selection: `all`, `protocol`, `tools`, `lifecycle`, `volume`, `security`, `confidence`, `contradiction`, `edge_cases`, or comma-separated |
 | `TEST_WORKERS` | `1` | Parallel workers (use 1 — tests are not designed for parallel execution) |
-| `PYTEST_ARGS` | _(empty)_ | Extra pytest arguments (e.g., `-m smoke`, `-k test_store`, `--tb=short`) |
+| `PYTEST_ARGS` | _(empty)_ | Extra pytest arguments (e.g., `-k test_store`, `--tb=short`) |
 | `UNIMATRIX_BINARY` | _(auto-detected)_ | Path to `unimatrix` binary |
 | `RUST_LOG` | `info` | Server log level (visible in captured stderr) |
 | `RESULTS_DIR` | `/results` | Output directory for reports (Docker only) |
@@ -143,10 +137,10 @@ python -m pytest suites/test_tools.py::test_store_roundtrip -v
 
 **Stage 3c (Testing & Risk Validation):**
 
-After code implementation (Stage 3b) and before Gate 3c, run the integration harness alongside `cargo test`. The `uni-tester` agent (execution mode) should:
+After code implementation (Stage 3b) and before Gate 3c, run the integration harness alongside the workspace unit tests (`just rust-test`). The `uni-tester` agent (execution mode) should:
 
-1. Run `cargo test --lib` (unit tests — existing gate requirement)
-2. Run the integration harness: `cd product/test/infra-001 && python -m pytest suites/ -v --timeout=60`
+1. Run `just ci-pr` (includes `just rust-test` and `just infra-smoke`)
+2. Run the relevant suites: `just infra-suite SUITES=<names>`
 3. Include integration test results in the RISK-COVERAGE-REPORT.md
 
 **Which suites to run depends on the feature:**
@@ -161,7 +155,7 @@ After code implementation (Stage 3b) and before Gate 3c, run the integration har
 | Schema or storage changes | `lifecycle` (restart persistence), `volume` |
 | Any change at all | `smoke` (minimum gate) |
 
-**Minimum gate requirement:** `pytest -m smoke` must pass before Gate 3c. Full suite run is recommended but not blocking if specific suites are irrelevant to the feature.
+**Minimum gate requirement:** `just infra-smoke` (inside `just ci-pr`) must pass, and `just t1-evidence` must cite a green T1 run on HEAD before Gate 3c. Full suite run is recommended but not blocking if specific suites are irrelevant to the feature.
 
 ### During Bug Fix Sessions
 
@@ -169,9 +163,9 @@ After code implementation (Stage 3b) and before Gate 3c, run the integration har
 
 After the fix is implemented, the `uni-tester` agent should:
 
-1. Run `cargo test --lib` (unit tests)
-2. Run the relevant integration suite(s) based on what the bug affected
-3. Run `pytest -m smoke` as a regression baseline
+1. Run `just ci-pr`
+2. Run the relevant integration suite(s) based on what the bug affected: `just infra-suite SUITES=<names>`
+3. Confirm `just infra-smoke` passed in that run (regression baseline)
 
 ### Pre-Release / Pre-Merge
 
@@ -208,7 +202,7 @@ gate for future releases.
 
 | Tier | When | Command | Expected Time |
 |------|------|---------|---------------|
-| Smoke | Per-feature gate (Stage 3c), minimum per-PR check | `pytest -m smoke` | <60s |
+| Smoke | Per-feature gate (Stage 3c), minimum per-PR check | `just infra-smoke` | <60s |
 | Full suite | Pre-merge for any PR touching server code | `pytest suites/` | ~20 min |
 | Availability | Pre-release only | `pytest -m availability` | ~15-20 min |
 
@@ -315,7 +309,7 @@ When the bug is fixed in a later PR, remove the `xfail` marker. If the test star
 
 ### uni-tester (Stage 3c / Phase 3)
 
-1. Run `cargo test --lib` — existing requirement, unchanged.
+1. Run `just rust-test` (via `just ci-pr`).
 2. Run integration harness: select suites based on what the feature touches (see table above).
 3. If a test fails:
    - Determine if it's caused by the feature's changes → fix.
@@ -325,7 +319,7 @@ When the bug is fixed in a later PR, remove the `xfail` marker. If the test star
 
 ### uni-validator (Gate 3c)
 
-1. Verify `pytest -m smoke` passed (minimum gate).
+1. Verify `just ci-pr` (incl. `infra-smoke`) and `just t1-evidence` passed (minimum gate).
 2. Verify any `xfail` markers have corresponding GH Issues.
 3. Verify no tests were deleted or commented out to make the suite pass.
 4. Include integration test results in the gate report.
@@ -339,7 +333,7 @@ When the bug is fixed in a later PR, remove the `xfail` marker. If the test star
 
 1. When triaging a bug discovered by the integration harness, reference the specific test and GH Issue.
 2. After the fix, verify the specific test passes and remove the `xfail` marker.
-3. Run `pytest -m smoke` as regression baseline.
+3. Run `just infra-smoke` as regression baseline.
 
 ### Human
 

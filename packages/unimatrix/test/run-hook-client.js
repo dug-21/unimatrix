@@ -44,12 +44,12 @@
 // chmod 0o755, /bin/true, /bin/echo, /bin/false, bash scripts — so they are
 // Windows-incompatible by construction. On win32 those two sets exit fast (0)
 // with a skip message rather than run and fail; CI never schedules them on a
-// Windows cell. This guard is durable — it does not rely on a ci.yml comment.
+// Windows cell. This guard is durable — it does not rely on a workflow comment (t1-jobs.yml).
 //
 // Excluded from the default hook-client matrix run (documented in
-// .github/workflows/ci.yml AND enumerated by the audit set below):
-//   * parity-layer2*   -> Layer 2 needs the cargo server; scoped to the LOCAL
-//                         Gate-3c `layer2` step (test:hook-client:layer2), not CI.
+// .github/workflows/t1-jobs.yml AND enumerated by the audit set below):
+//   * parity-layer2*   -> Layer 2 needs the cargo server; run by the T1
+//                         `parity-layer2` job (`just parity-layer2`) against the build-once binary.
 //   * benchmark-spawn  -> AC-13 perf gate is machine-variant; it owns its own
 //                         job/artifact and must not gate the cross-OS matrix.
 //
@@ -208,7 +208,7 @@ function runAudit() {
       reason: "AC-13 spawn-latency perf gate — machine-variant, owns its own local job/artifact; must not gate the cross-OS matrix.",
     },
     // parity-layer2*.test.js are covered by the layer2 selection mode
-    // (test:hook-client:layer2, a LOCAL Gate-3c step); enumerated below.
+    // (run by the T1 parity-layer2 job); enumerated below.
   ];
 
   // Files claimed by a running selection set.

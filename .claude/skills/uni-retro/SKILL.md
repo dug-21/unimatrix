@@ -202,7 +202,7 @@ writes it (two-pipe boundary, AC-09).
 ### Dependency-posture review gate (AC-13 / NFR-6)
 
 crt-052 adds a regex-class crate only — no LLM/NLP runtime. When reviewing the crt-052 cycle, confirm
-`cargo audit` passes and the `Cargo.toml` / `Cargo.lock` dependency diff shows only a regex-class
+`just deny` reports no advisory findings and the `Cargo.toml` / `Cargo.lock` dependency diff shows only a regex-class
 addition. This is a review-gate check, not agent extraction work.
 
 ---

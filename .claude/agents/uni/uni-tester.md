@@ -111,9 +111,9 @@ test-plan/
 
 ### What You Do
 
-1. Execute unit tests via the hardened convention (see "Cargo Output Truncation" below): `log="$(mktemp -t uni-test.XXXXXX.log)"; setsid -w timeout "${CARGO_TEST_TIMEOUT_SECS:-600}" cargo test --workspace > "$log" 2>&1; rc=$?; tail -30 "$log"; rm -f "$log"; exit $rc`
+1. Run `just rust-test` (hardened timeout/setsid inside; see "CI Commands and Output Truncation" below)
 2. Execute the full-workspace LINK smoke (#878 regression guard — MANDATORY for any Rust change): `bash product/test/infra-002/check-workspace-link-smoke.sh` — links all workspace test binaries at the configured parallelism, no test execution. Exit 0 = link holds; 1 = link failed (OOM signature reported = the #878 link-OOM is back — do NOT salvage with `--lib`/`-j1`, re-derive the profile/jobs settings); 3 = self-skipped (no cargo). This exists because `--lib` salvage SKIPS integration links and hid #878 three times.
-3. Execute integration smoke tests (MANDATORY gate): `cd product/test/infra-001 && python -m pytest suites/ -v -m smoke --timeout=60`
+3. Run `just infra-smoke` (MANDATORY; needs `UNIMATRIX_BINARY` = the `just build-release` output; `just ci-pr` sets it). After push, `just t1-evidence` on HEAD
 4. Execute relevant integration suites based on what the feature touches (see suite selection table below)
 5. Execute feature-level tests mapped to the Risk Strategy
 6. Verify every identified risk has test coverage
@@ -177,7 +177,7 @@ The project includes a comprehensive integration test harness at `product/test/i
 | `contradiction` | 12 | Negation detection, incompatible directives, false positive resistance |
 | `edge_cases` | 24 | Unicode, boundary values, empty DB operations, concurrent ops |
 
-**Smoke subset** (`-m smoke`): ~15 tests covering one critical path per major capability. Mandatory minimum gate.
+**Smoke subset** (the smoke marker set, run via `just infra-smoke`): ~15 tests covering one critical path per major capability. Mandatory minimum gate.
 
 ### Suite Selection by Feature
 
@@ -231,13 +231,16 @@ def test_search_excludes_quarantined(server): ...
 # Build binary first
 cargo build --release
 
-# From product/test/infra-001/
-cd product/test/infra-001
+just build-release
+export UNIMATRIX_BINARY=$PWD/target/release/unimatrix
 
 # Smoke tests — MANDATORY minimum gate
-python -m pytest suites/ -v -m smoke --timeout=60
+just infra-smoke
 
-# Specific suite
+# Suite (feature suites via the recipe)
+just infra-suite SUITES=security
+
+# Single test file (inside product/test/infra-001/)
 python -m pytest suites/test_security.py -v --timeout=60
 
 # All suites
@@ -263,18 +266,22 @@ When an integration test fails, determine causation:
 3. **Async Tests** — Use `#[tokio::test]` for async code
 4. **No Flaky Tests** — Tests must be deterministic
 
-## Cargo Output Truncation (CRITICAL)
+## CI Commands and Output Truncation (CRITICAL)
 
+Always truncate output. CI runs only through `just` (same recipes locally and in T1):
 ```bash
-# Test: hardened workspace run — own process group + hard ceiling + file-not-pipe.
-# CARGO_TEST_TIMEOUT_SECS: hard ceiling so an interrupted run cannot orphan cargo children
-log="$(mktemp -t uni-test.XXXXXX.log)"; setsid -w timeout "${CARGO_TEST_TIMEOUT_SECS:-600}" cargo test --workspace > "$log" 2>&1; rc=$?; tail -30 "$log"; rm -f "$log"; exit $rc
-```
+# Build: first error + summary
+cargo build --workspace 2>&1 | grep -A5 "^error" | head -20
+cargo build --workspace 2>&1 | tail -3
 
-NEVER pipe full cargo output into context. NEVER rewrite the line above as a pipeline
-(`cargo test ... | tail`) or background it — `rc=$?` must capture `cargo test`, not `tail`,
-or gates read false-green. `timeout` rc=124 = killed-at-ceiling (investigate the hang),
-not an ordinary test failure. See `.claude/rules/rust-workspace.md` for the full rationale.
+# Gates (the only CI method; same recipes as T1). Each prints a final `T1-GATE <gate> <result>` line.
+just rust-fmt        # formatting
+just rust-clippy     # clippy, -D warnings, pinned 1.89.0
+just rust-test       # nextest + quarantine + doctests; hardened timeout/setsid inside
+just deny            # cargo-deny advisories/bans/licenses (warn-only)
+just ci-pr           # whole Linux subset; prints the gate table + NOT RUN LOCALLY list
+```
+Inner loop stays `cargo test -p <crate>` / `cargo check -p <crate>`.
 
 ## What You Return
 
@@ -330,8 +337,9 @@ Include in your agent report:
 - [ ] Knowledge Stewardship report block included
 
 ### Stage 3c (Test Execution)
-- [ ] Unit tests executed (`cargo test --workspace` summary captured)
-- [ ] Integration smoke tests passed (`pytest -m smoke`)
+- [ ] `just ci-pr` table captured
+- [ ] `just infra-smoke` PASS
+- [ ] `just t1-evidence` run ID cited
 - [ ] Relevant integration suites executed per suite selection table
 - [ ] Any `xfail` markers have corresponding GH Issues
 - [ ] No integration tests deleted or commented out
