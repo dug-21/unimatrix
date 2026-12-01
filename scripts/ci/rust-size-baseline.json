@@ -1,0 +1,516 @@
+{
+  "version": 1,
+  "limits": {
+    "prod": 500,
+    "test": 1000
+  },
+  "files": {
+    "crates/unimatrix-embed/src/onnx.rs": {
+      "kind": "prod",
+      "lines": 534,
+      "inline_test_mods": 1
+    },
+    "crates/unimatrix-engine/src/confidence.rs": {
+      "kind": "prod",
+      "lines": 1256,
+      "inline_test_mods": 1
+    },
+    "crates/unimatrix-engine/src/event_queue.rs": {
+      "kind": "prod",
+      "lines": 550,
+      "inline_test_mods": 1
+    },
+    "crates/unimatrix-engine/src/graph.rs": {
+      "kind": "prod",
+      "lines": 805,
+      "inline_test_mods": 0
+    },
+    "crates/unimatrix-engine/src/graph_ppr_tests.rs": {
+      "kind": "test",
+      "lines": 1007,
+      "inline_test_mods": 0
+    },
+    "crates/unimatrix-engine/src/graph_tests.rs": {
+      "kind": "test",
+      "lines": 1732,
+      "inline_test_mods": 0
+    },
+    "crates/unimatrix-engine/src/wire.rs": {
+      "kind": "prod",
+      "lines": 2740,
+      "inline_test_mods": 1
+    },
+    "crates/unimatrix-learn/src/models/classifier.rs": {
+      "kind": "prod",
+      "lines": 588,
+      "inline_test_mods": 1
+    },
+    "crates/unimatrix-learn/src/service.rs": {
+      "kind": "prod",
+      "lines": 668,
+      "inline_test_mods": 1
+    },
+    "crates/unimatrix-learn/src/training.rs": {
+      "kind": "prod",
+      "lines": 509,
+      "inline_test_mods": 1
+    },
+    "crates/unimatrix-observe/src/attribution.rs": {
+      "kind": "prod",
+      "lines": 580,
+      "inline_test_mods": 1
+    },
+    "crates/unimatrix-observe/src/baseline.rs": {
+      "kind": "prod",
+      "lines": 554,
+      "inline_test_mods": 1
+    },
+    "crates/unimatrix-observe/src/detection/agent.rs": {
+      "kind": "prod",
+      "lines": 937,
+      "inline_test_mods": 1
+    },
+    "crates/unimatrix-observe/src/detection/friction.rs": {
+      "kind": "prod",
+      "lines": 961,
+      "inline_test_mods": 1
+    },
+    "crates/unimatrix-observe/src/detection/scope.rs": {
+      "kind": "prod",
+      "lines": 649,
+      "inline_test_mods": 1
+    },
+    "crates/unimatrix-observe/src/detection/session.rs": {
+      "kind": "prod",
+      "lines": 661,
+      "inline_test_mods": 1
+    },
+    "crates/unimatrix-observe/src/fail_loud_guard.rs": {
+      "kind": "prod",
+      "lines": 631,
+      "inline_test_mods": 1
+    },
+    "crates/unimatrix-observe/src/metrics.rs": {
+      "kind": "prod",
+      "lines": 1159,
+      "inline_test_mods": 1
+    },
+    "crates/unimatrix-observe/src/phase_narrative.rs": {
+      "kind": "prod",
+      "lines": 636,
+      "inline_test_mods": 1
+    },
+    "crates/unimatrix-observe/src/report.rs": {
+      "kind": "prod",
+      "lines": 705,
+      "inline_test_mods": 1
+    },
+    "crates/unimatrix-observe/src/session_metrics.rs": {
+      "kind": "prod",
+      "lines": 979,
+      "inline_test_mods": 1
+    },
+    "crates/unimatrix-observe/src/types.rs": {
+      "kind": "prod",
+      "lines": 2410,
+      "inline_test_mods": 1
+    },
+    "crates/unimatrix-observe/tests/domain_pack_tests.rs": {
+      "kind": "test",
+      "lines": 1092,
+      "inline_test_mods": 0
+    },
+    "crates/unimatrix-server/src/background.rs": {
+      "kind": "prod",
+      "lines": 5078,
+      "inline_test_mods": 1
+    },
+    "crates/unimatrix-server/src/error.rs": {
+      "kind": "prod",
+      "lines": 665,
+      "inline_test_mods": 1
+    },
+    "crates/unimatrix-server/src/eval/corpus/loader.rs": {
+      "kind": "prod",
+      "lines": 551,
+      "inline_test_mods": 0
+    },
+    "crates/unimatrix-server/src/eval/report/render.rs": {
+      "kind": "prod",
+      "lines": 502,
+      "inline_test_mods": 0
+    },
+    "crates/unimatrix-server/src/eval/runner/trust.rs": {
+      "kind": "prod",
+      "lines": 582,
+      "inline_test_mods": 1
+    },
+    "crates/unimatrix-server/src/export.rs": {
+      "kind": "prod",
+      "lines": 3023,
+      "inline_test_mods": 1
+    },
+    "crates/unimatrix-server/src/format.rs": {
+      "kind": "prod",
+      "lines": 1067,
+      "inline_test_mods": 1
+    },
+    "crates/unimatrix-server/src/http/router/seam.rs": {
+      "kind": "prod",
+      "lines": 509,
+      "inline_test_mods": 1
+    },
+    "crates/unimatrix-server/src/http/router/tests.rs": {
+      "kind": "test",
+      "lines": 3118,
+      "inline_test_mods": 0
+    },
+    "crates/unimatrix-server/src/import/inserters.rs": {
+      "kind": "prod",
+      "lines": 680,
+      "inline_test_mods": 1
+    },
+    "crates/unimatrix-server/src/import/mod.rs": {
+      "kind": "prod",
+      "lines": 2313,
+      "inline_test_mods": 1
+    },
+    "crates/unimatrix-server/src/infra/config.rs": {
+      "kind": "prod",
+      "lines": 12886,
+      "inline_test_mods": 1
+    },
+    "crates/unimatrix-server/src/infra/contradiction.rs": {
+      "kind": "prod",
+      "lines": 853,
+      "inline_test_mods": 1
+    },
+    "crates/unimatrix-server/src/infra/nli_handle.rs": {
+      "kind": "prod",
+      "lines": 1016,
+      "inline_test_mods": 1
+    },
+    "crates/unimatrix-server/src/infra/pidfile.rs": {
+      "kind": "prod",
+      "lines": 636,
+      "inline_test_mods": 1
+    },
+    "crates/unimatrix-server/src/infra/rayon_pool.rs": {
+      "kind": "prod",
+      "lines": 632,
+      "inline_test_mods": 1
+    },
+    "crates/unimatrix-server/src/infra/registry.rs": {
+      "kind": "prod",
+      "lines": 533,
+      "inline_test_mods": 1
+    },
+    "crates/unimatrix-server/src/infra/scanning.rs": {
+      "kind": "prod",
+      "lines": 593,
+      "inline_test_mods": 1
+    },
+    "crates/unimatrix-server/src/infra/session.rs": {
+      "kind": "prod",
+      "lines": 3666,
+      "inline_test_mods": 1
+    },
+    "crates/unimatrix-server/src/infra/session_transcript.rs": {
+      "kind": "prod",
+      "lines": 525,
+      "inline_test_mods": 0
+    },
+    "crates/unimatrix-server/src/infra/shutdown.rs": {
+      "kind": "prod",
+      "lines": 967,
+      "inline_test_mods": 1
+    },
+    "crates/unimatrix-server/src/infra/validation.rs": {
+      "kind": "prod",
+      "lines": 2138,
+      "inline_test_mods": 1
+    },
+    "crates/unimatrix-server/src/main.rs": {
+      "kind": "prod",
+      "lines": 2468,
+      "inline_test_mods": 0
+    },
+    "crates/unimatrix-server/src/main_tests.rs": {
+      "kind": "test",
+      "lines": 1448,
+      "inline_test_mods": 2
+    },
+    "crates/unimatrix-server/src/mcp/distill_handler.rs": {
+      "kind": "prod",
+      "lines": 1450,
+      "inline_test_mods": 1
+    },
+    "crates/unimatrix-server/src/mcp/edge_write.rs": {
+      "kind": "prod",
+      "lines": 603,
+      "inline_test_mods": 1
+    },
+    "crates/unimatrix-server/src/mcp/graph_read_neighbors.rs": {
+      "kind": "prod",
+      "lines": 520,
+      "inline_test_mods": 0
+    },
+    "crates/unimatrix-server/src/mcp/graph_read_subgraph.rs": {
+      "kind": "prod",
+      "lines": 747,
+      "inline_test_mods": 0
+    },
+    "crates/unimatrix-server/src/mcp/graph_read_subgraph_bfs_tests.rs": {
+      "kind": "test",
+      "lines": 1271,
+      "inline_test_mods": 0
+    },
+    "crates/unimatrix-server/src/mcp/graph_read_supersession.rs": {
+      "kind": "prod",
+      "lines": 501,
+      "inline_test_mods": 1
+    },
+    "crates/unimatrix-server/src/mcp/knowledge_reuse.rs": {
+      "kind": "prod",
+      "lines": 2061,
+      "inline_test_mods": 1
+    },
+    "crates/unimatrix-server/src/mcp/response/briefing.rs": {
+      "kind": "prod",
+      "lines": 545,
+      "inline_test_mods": 1
+    },
+    "crates/unimatrix-server/src/mcp/response/entries.rs": {
+      "kind": "prod",
+      "lines": 937,
+      "inline_test_mods": 1
+    },
+    "crates/unimatrix-server/src/mcp/response/mod.rs": {
+      "kind": "prod",
+      "lines": 2165,
+      "inline_test_mods": 1
+    },
+    "crates/unimatrix-server/src/mcp/response/retrospective.rs": {
+      "kind": "prod",
+      "lines": 4452,
+      "inline_test_mods": 1
+    },
+    "crates/unimatrix-server/src/mcp/response/status.rs": {
+      "kind": "prod",
+      "lines": 1709,
+      "inline_test_mods": 1
+    },
+    "crates/unimatrix-server/src/mcp/tools.rs": {
+      "kind": "prod",
+      "lines": 13808,
+      "inline_test_mods": 12
+    },
+    "crates/unimatrix-server/src/projects/tests.rs": {
+      "kind": "test",
+      "lines": 1233,
+      "inline_test_mods": 0
+    },
+    "crates/unimatrix-server/src/server.rs": {
+      "kind": "prod",
+      "lines": 4455,
+      "inline_test_mods": 2
+    },
+    "crates/unimatrix-server/src/services/behavioral_signals.rs": {
+      "kind": "prod",
+      "lines": 1180,
+      "inline_test_mods": 1
+    },
+    "crates/unimatrix-server/src/services/co_access_promotion_tick_tests.rs": {
+      "kind": "test",
+      "lines": 1113,
+      "inline_test_mods": 0
+    },
+    "crates/unimatrix-server/src/services/curation_health.rs": {
+      "kind": "prod",
+      "lines": 1476,
+      "inline_test_mods": 1
+    },
+    "crates/unimatrix-server/src/services/gateway.rs": {
+      "kind": "prod",
+      "lines": 811,
+      "inline_test_mods": 1
+    },
+    "crates/unimatrix-server/src/services/graph_enrichment_tick.rs": {
+      "kind": "prod",
+      "lines": 502,
+      "inline_test_mods": 0
+    },
+    "crates/unimatrix-server/src/services/graph_enrichment_tick_tests.rs": {
+      "kind": "test",
+      "lines": 1173,
+      "inline_test_mods": 0
+    },
+    "crates/unimatrix-server/src/services/index_briefing.rs": {
+      "kind": "prod",
+      "lines": 762,
+      "inline_test_mods": 1
+    },
+    "crates/unimatrix-server/src/services/mod.rs": {
+      "kind": "prod",
+      "lines": 738,
+      "inline_test_mods": 1
+    },
+    "crates/unimatrix-server/src/services/nli_detection_tick.rs": {
+      "kind": "prod",
+      "lines": 3727,
+      "inline_test_mods": 1
+    },
+    "crates/unimatrix-server/src/services/observation.rs": {
+      "kind": "prod",
+      "lines": 2177,
+      "inline_test_mods": 1
+    },
+    "crates/unimatrix-server/src/services/search.rs": {
+      "kind": "prod",
+      "lines": 6051,
+      "inline_test_mods": 1
+    },
+    "crates/unimatrix-server/src/services/status.rs": {
+      "kind": "prod",
+      "lines": 4352,
+      "inline_test_mods": 10
+    },
+    "crates/unimatrix-server/src/services/typed_graph.rs": {
+      "kind": "prod",
+      "lines": 759,
+      "inline_test_mods": 1
+    },
+    "crates/unimatrix-server/src/services/usage.rs": {
+      "kind": "prod",
+      "lines": 1491,
+      "inline_test_mods": 1
+    },
+    "crates/unimatrix-server/src/uds/hook.rs": {
+      "kind": "prod",
+      "lines": 4579,
+      "inline_test_mods": 1
+    },
+    "crates/unimatrix-server/src/uds/listener.rs": {
+      "kind": "prod",
+      "lines": 10219,
+      "inline_test_mods": 1
+    },
+    "crates/unimatrix-server/src/uds/mcp_listener.rs": {
+      "kind": "prod",
+      "lines": 894,
+      "inline_test_mods": 1
+    },
+    "crates/unimatrix-server/tests/export_integration.rs": {
+      "kind": "test",
+      "lines": 1682,
+      "inline_test_mods": 0
+    },
+    "crates/unimatrix-server/tests/import_integration.rs": {
+      "kind": "test",
+      "lines": 2344,
+      "inline_test_mods": 0
+    },
+    "crates/unimatrix-server/tests/pipeline_e2e.rs": {
+      "kind": "test",
+      "lines": 1168,
+      "inline_test_mods": 0
+    },
+    "crates/unimatrix-server/tests/project_routing_integration.rs": {
+      "kind": "test",
+      "lines": 2142,
+      "inline_test_mods": 0
+    },
+    "crates/unimatrix-store/src/analytics.rs": {
+      "kind": "prod",
+      "lines": 1492,
+      "inline_test_mods": 1
+    },
+    "crates/unimatrix-store/src/audit.rs": {
+      "kind": "prod",
+      "lines": 605,
+      "inline_test_mods": 1
+    },
+    "crates/unimatrix-store/src/chain_verify.rs": {
+      "kind": "prod",
+      "lines": 619,
+      "inline_test_mods": 1
+    },
+    "crates/unimatrix-store/src/cycle_review_index.rs": {
+      "kind": "prod",
+      "lines": 2574,
+      "inline_test_mods": 1
+    },
+    "crates/unimatrix-store/src/db.rs": {
+      "kind": "prod",
+      "lines": 1709,
+      "inline_test_mods": 1
+    },
+    "crates/unimatrix-store/src/goal_clusters.rs": {
+      "kind": "prod",
+      "lines": 664,
+      "inline_test_mods": 1
+    },
+    "crates/unimatrix-store/src/migration.rs": {
+      "kind": "prod",
+      "lines": 2551,
+      "inline_test_mods": 0
+    },
+    "crates/unimatrix-store/src/read.rs": {
+      "kind": "prod",
+      "lines": 3431,
+      "inline_test_mods": 1
+    },
+    "crates/unimatrix-store/src/retention.rs": {
+      "kind": "prod",
+      "lines": 1467,
+      "inline_test_mods": 1
+    },
+    "crates/unimatrix-store/src/schema.rs": {
+      "kind": "prod",
+      "lines": 792,
+      "inline_test_mods": 1
+    },
+    "crates/unimatrix-store/src/sessions.rs": {
+      "kind": "prod",
+      "lines": 559,
+      "inline_test_mods": 1
+    },
+    "crates/unimatrix-store/src/topic_deliveries.rs": {
+      "kind": "prod",
+      "lines": 623,
+      "inline_test_mods": 1
+    },
+    "crates/unimatrix-store/src/write_ext.rs": {
+      "kind": "prod",
+      "lines": 1183,
+      "inline_test_mods": 1
+    },
+    "crates/unimatrix-store/tests/migration_v15_to_v16.rs": {
+      "kind": "test",
+      "lines": 1009,
+      "inline_test_mods": 0
+    },
+    "crates/unimatrix-store/tests/sqlite_parity.rs": {
+      "kind": "test",
+      "lines": 1877,
+      "inline_test_mods": 0
+    },
+    "crates/unimatrix-vector/src/index.rs": {
+      "kind": "prod",
+      "lines": 1637,
+      "inline_test_mods": 1
+    },
+    "crates/unimatrix-vector/src/persistence.rs": {
+      "kind": "prod",
+      "lines": 826,
+      "inline_test_mods": 1
+    }
+  },
+  "approved_raises": [
+    {
+      "path": "crates/unimatrix-store/src/cycle_review_index.rs",
+      "issue": 1071,
+      "lines": 2574
+    }
+  ]
+}

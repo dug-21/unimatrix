@@ -1,0 +1,46 @@
+# cargo-deny 0.21 config for T1 (ADR-013). Lives under scripts/ci/ (not repo root);
+# passed with `cargo deny --config scripts/ci/deny.toml`. Modes (warn/deny) are per
+# check in the justfile, not here.
+
+[graph]
+all-features = true
+
+[advisories]
+version = 2
+yanked = "warn"
+
+[bans]
+# No ban policy yet; negative-proof canary 13 adds a temporary [[bans.deny]] entry.
+multiple-versions = "allow"
+deny = []
+
+[licenses]
+version = 2
+# Inventory of licenses present in Cargo.lock on 2026-12-01 (nan-025), not a policy decision.
+allow = [
+    "0BSD",
+    "Apache-2.0",
+    "Apache-2.0 WITH LLVM-exception",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "BSL-1.0",
+    "CC0-1.0",
+    "CDLA-Permissive-2.0",
+    "ISC",
+    "LGPL-2.1-or-later",
+    "MIT",
+    "MIT-0",
+    "MPL-2.0",
+    "Unicode-3.0",
+    "Unlicense",
+    "Zlib",
+]
+confidence-threshold = 0.8
+
+[licenses.private]
+# Unpublished workspace crates (publish = false) carry no license field.
+ignore = true
+
+[sources]
+unknown-registry = "warn"
+unknown-git = "warn"

@@ -1,0 +1,29 @@
+{
+  "rust-build-meta": {"target-directory": "/tmp/target"},
+  "test-count": 5,
+  "rust-suites": {
+    "unimatrix-store": {
+      "binary-id": "unimatrix-store",
+      "kind": "lib",
+      "testcases": {
+        "db::tests::open_ok": {"ignored": false, "filter-match": {"status": "matches"}},
+        "db::tests::open_ok_twice": {"ignored": false, "filter-match": {"status": "matches"}},
+        "registry::tests::reset": {"ignored": false, "filter-match": {"status": "matches"}}
+      }
+    },
+    "unimatrix-store::migration": {
+      "binary-id": "unimatrix-store::migration",
+      "kind": "test",
+      "testcases": {
+        "migrates_v1": {"ignored": false, "filter-match": {"status": "matches"}}
+      }
+    },
+    "unimatrix-core": {
+      "binary-id": "unimatrix-core",
+      "kind": "lib",
+      "testcases": {
+        "db::tests::open_ok": {"ignored": false, "filter-match": {"status": "matches"}}
+      }
+    }
+  }
+}
