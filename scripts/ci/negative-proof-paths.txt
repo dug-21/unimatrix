@@ -1,0 +1,9 @@
+# T1 machinery (ADR-011 #6021; D-024 broad globs + D-029). One git :(glob) pathspec per line.
+.github/**
+justfile
+scripts/ci/**
+product/test/infra-001/**
+packages/unimatrix/lib/**
+packages/unimatrix/bin/**
+packages/unimatrix/test/helpers/**
+packages/unimatrix/package.json
