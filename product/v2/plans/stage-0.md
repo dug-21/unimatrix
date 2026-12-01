@@ -26,8 +26,9 @@ Stage 0 serves no V2 goal's claim-floor directly. Its features align to two **nf
 ## Features
 
 ### nan-025 (#1064) — PR gate: a PR cannot merge if behavior breaks (T1)
-- **Includes:** shared `just` entry points (local, CI and Gate 3c run the same command); pinned Rust toolchain, `fmt`, `clippy -D` (#1044, #756, #688); release binary built once and reused by later jobs; unit tests with an issue-linked quarantine list; infra-001 smoke against that binary, builder decoupled from `cargo test --lib` (#979); ONNX model cached by hash; real Node `init` into a temp home (#1063 part); `cargo-deny`; W0 size ratchet; PR workflow runnable before Gate 3c (#1039).
-- **Done when:** required check; a deliberately broken MCP response, migration or install layout turns it red. Smoke timing measured here and decides the T1 subset.
+- **Includes:** shared `just` entry points (local, CI and Gate 3c run the same command); pinned Rust toolchain, `fmt`, `clippy -D` (#1044, #756, #688); release binary built once and reused by later jobs; unit tests with an issue-linked quarantine list; infra-001 smoke against that binary, builder decoupled from `cargo test --lib` (#979); ONNX model cached by hash; real Node `init` into a temp home (#1063 part); `cargo-deny` warn-only (each check promoted to deny as its debt clears; advisories after rmcp); W0 size ratchet; PR workflow runnable before Gate 3c (#1039).
+- **Done when:** T1 runs on every PR from shared `just` entry points; a deliberately broken MCP response or install layout turns it red. Smoke timing measured here and decides the T1 subset. Becoming *required* follows the baseline sweep; migration checks are nan-026.
+- **Design:** separate feature from nan-026, but the architect designs entry points and job layout for nan-026–030 (see #1064 "Design context").
 
 ### Green-baseline sweep (bugfix sessions, alongside nan-025)
 - **Includes:** eval sweep flake (#1038 = #833 = #790); suites writing to real `~/.unimatrix` (#1054); resolve-binary tests broken by a local npm install (#1055); macOS UDS flush flake (#1051); vector recall flake (#958); cert-provisioner concurrent boot (#757); HNSW membership flip (#746); stale smoke invariant (#815); silently self-skipping heal test (#976); 15 xfail.
@@ -57,7 +58,7 @@ Stage 0 serves no V2 goal's claim-floor directly. Its features align to two **nf
 ## Order
 
 ```
-nan-025 + nan-026 (one design) ──► baseline sweep ──► T1 required
+nan-025 ──► nan-026 (sequential designs) ──► baseline sweep ──► T1 required
                                    nan-026 ──► rmcp 3.x
 nan-027 ──► nan-028 ──► first release through new pipeline
                          (rmcp + V1 security fixes + D27 export) ──► cut release/v1

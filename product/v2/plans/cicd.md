@@ -14,7 +14,7 @@
 | Tier | Trigger | Budget | Runs on | What it proves |
 |---|---|---|---|---|
 | **T0 Dev** | Edit / pre-push | ≤2 min | Local | `fmt`, `clippy` on changed crates, `nextest` affected crates |
-| **T1 PR** (required) | Every PR | ≤15 min | GH-hosted Linux x64 | Build release binary once (artifact); `fmt`/`clippy -D`; W0 size ratchet; `cargo-deny`. Unit tests (quarantine list). **infra-001 smoke against the built binary.** **DB:** fixture stores from every released schema version → migrate → verify; schema snapshot diff. **Client:** Node lint + unit; real `init` into temp home against the built binary (P1); MCP tool-schema contract test (#907) |
+| **T1 PR** (required) | Every PR | ≤15 min | GH-hosted Linux x64 | Build release binary once (artifact); `fmt`/`clippy -D`; W0 size ratchet; `cargo-deny` (warn-only, promoted per check). Unit tests (quarantine list). **infra-001 smoke against the built binary.** **DB:** fixture stores from every released schema version → migrate → verify; schema snapshot diff. **Client:** Node lint + unit; real `init` into temp home against the built binary (P1); MCP tool-schema contract test (#907) |
 | **T2 Main** (stop-the-line) | Merge to `main` / `release/**` | 30–60 min | GH-hosted; macOS + Windows for Node client only | Full infra-001; HTTPS parity; container build + smoke; Node client on 3 OS (#1057); version skew new-client×last-server and reverse (R26). **Emits SHA-tagged candidate artifacts** (binary, npm tarball, image digest) to scratch tags — the routine dry run |
 | **T3a Eval regression** | Nightly | hours | GH-hosted | Eval odometer on committed **synthetic corpus** (relative: did results move); soak + SIGKILL/write-hog probes (Stage 1); flake detector; pinned-download check (#1046); outdated report; aarch64 build |
 | **T3b Calibration** | `workflow_dispatch` only | hours | **Self-hosted** (see below) | Eval on a **live-data snapshot**: tunes search/return weights; before/after ML-stack upgrades and W2 splits. Emits aggregates and proposed weights only |
@@ -69,7 +69,7 @@ Personal account → no runner groups; controls 1–2 carry the weight.
 
 | Feature | Outcome | Absorbs | Done when |
 |---|---|---|---|
-| **nan-025** T1 PR gate | A PR cannot merge if behavior breaks | #1044, #1039, #979, #756, #688, #1063 (init part) | Required check; injected-bad MCP response / migration / install layout turns it red; smoke timing measured |
+| **nan-025** T1 PR gate | A PR cannot merge if behavior breaks | #1044, #1039, #979, #756, #688, #1063 (init part) | T1 runs on every PR; injected-bad MCP response / install layout turns it red; smoke timing measured. Required after baseline sweep |
 | *Green-baseline sweep* (bugfix sessions) | Red means red | #1038/#833/#790, #1054, #1055, #1051, #958, #757, #746, #815, #976, 15 xfail | T1 green for a week; quarantine list shrinking |
 | **nan-026** Contract gate (T1) | Client/server and store compatibility cannot silently drift | #907 | Changing a tool schema or migration without its contract fails the PR. Precedes rmcp |
 | **nan-027** T2 main tier | Every merge yields proven candidates | #1053, #814, #781, P4 | Merge → complete SHA-tagged candidate set, or red naming the gate |
@@ -79,4 +79,4 @@ Personal account → no runner groups; controls 1–2 carry the weight.
 
 **Order:** nan-025 → baseline sweep → T1 required; nan-026 → rmcp 3.x; nan-027 → nan-028 → first release through the new pipeline (rmcp + V1 security fixes) → cut `release/v1`. nan-029/030 before ML-stack upgrades and W2 splits. Nothing ships on the old pipeline.
 
-**Design sessions:** nan-025 + nan-026 together (shared T1 entry points); the rest individually.
+**Design sessions:** each feature separately. nan-025's architecture defines the shared T1 entry points and job layout, designed for nan-026–030 to plug in.

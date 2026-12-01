@@ -28,7 +28,7 @@ One hosted, multi-tenant Unimatrix service (S2 Option A): per-project SQLite + H
 
 | # | Decision | Gates |
 |---|---|---|
-| D1 | V2 go/no-go + α→β→GA staging | Everything |
+| D1 | V2 go/no-go + α→β→GA staging | Stage 1 onward — decided at Stage 0 exit |
 | D23 | CI, release and branching model (incl. D23b repo visibility) | Stage 0 CI port |
 | D20 | Refactor-then-evolve (not rewrite) | Stage 0 refactor track |
 | D2 + D22 | Local deployment disposition (H1) + V1 maintenance wording / porting rule | Stage 0, α |
@@ -57,6 +57,8 @@ Step 0 (v0.12.0) needs no decision.
 ---
 
 ## 3. Stage 0 — Decide, de-risk, clear the blocking debt
+
+**Stage 0 is not gated by D1.** It is no-regret work that improves V1 and is a prerequisite for V2; it proceeds regardless. D1 (V2 go/no-go) is taken at Stage 0 exit, informed by its results (PoC, AS choice, sizing).
 
 Detail: **[Stage 0 plan](plans/stage-0.md)** · [CI/CD tier model](plans/cicd.md) · [V1 maintenance line](plans/v1-maintenance.md) · [Dependency track](plans/dependencies.md) · [Issue triage](plans/issue-triage.md)
 
@@ -100,7 +102,7 @@ Detail: **[Stage 0 plan](plans/stage-0.md)** · [CI/CD tier model](plans/cicd.md
 
 **Extended gaps:** G9 adds `correlation_id`, `epoch`, ms timestamp, `system:<job>` and operator principals, full-column export/import. G10 every denial reaches platform log. G11 control-plane audit is class A + chained, holds operator CLI actions, platform denials, anchors, saga correlation rows. **New G18** — the audit write path itself.
 
-**Exit Stage 0:** PoC result in, AS chosen, sizing done; v0.12.0 + v0.12.x shipped; PR tier green and required; `release/v1` exists; dependency track complete (or residual items bound to a later stage); W0 landed; six modules off the size baseline before Stage 1 touches them.
+**Exit Stage 0** (then decide D1): PoC result in, AS chosen, sizing done; v0.12.0 + v0.12.x shipped; PR tier green and required; `release/v1` exists; dependency track complete (or residual items bound to a later stage); W0 landed; six modules off the size baseline before Stage 1 touches them.
 
 ---
 
