@@ -1,0 +1,35 @@
+# ADR Index — nan-025
+
+ADR content lives in Unimatrix (category `decision`), not in this file. This file is the index.
+
+**List every ADR for this feature:**
+`context_lookup({"category": "decision", "topic": "nan-025", "agent_id": "<your agent type>"})`
+
+**Read one ADR in full:**
+`context_get({"id": <Unimatrix ID, integer>, "format": "markdown", "agent_id": "<your agent type>"})`
+`context_get` resolves a superseded ID to its current version, so an older ID still returns the live decision.
+
+Only uni-architect creates, corrects, or deprecates ADRs, or edits this file. If you find a conflict, raise it to the scrum master.
+
+| ADR | Unimatrix ID | Title | Decision (one line) | Status |
+|-----|--------------|-------|---------------------|--------|
+| ADR-001 | 5982 | just entry-point layer is the only CI method | Repo-root justfile; every workflow step is `just <recipe>`; bash / pwsh shells; pinned tools + `tools-check`; `ci-pr` Linux subset | active |
+| ADR-002 | 5983 | Toolchain pin 1.89.0 via exported RUSTUP_TOOLCHAIN | Pin = MSRV = release compiler; no rust-toolchain file; `toolchain-guard` proves parity with release.yml/Dockerfiles; measured 4 clippy findings at 1.89.0 | active |
+| ADR-003 | 6022 | T1 trigger set | Push (all branches, no tags) + dispatch; pull_request for fork heads only; shared reusable workflow; required-check handoff: only `t1 / t1-verdict` + require up-to-date branches (D-025); security rule cited as D-031 | active (corrected from #5984 → #6012, D-025/D-031) |
+| ADR-004 | 6013 | ci.yml and nan-024-e2e.yml deleted; job graph; t1-provision | Both deleted; every check, cell and gating status kept; test-count runs once; provisioning through `t1-provision` (string `if`, `shell: bash`, Linux-only `ci-env`); recipes exit 2 on missing prerequisites; explicit matrix job names | active (corrected from #5985 → #6006 → #6007, D-024) |
+| ADR-005 | 5986 | Build-once artifact with build-info.json | One ubuntu-22.04 release build; consumers require `UNIMATRIX_BINARY` and verify SHA/version via `binary-verify` | active |
+| ADR-006 | 6005 | Rust build caching keyed on pin | rust-cache per class with `key: RUSTUP_TOOLCHAIN` (exported before the cache step), saved on all refs, `main` seeds | active (corrected from #5987, R-10) |
+| ADR-007 | 6023 | Unit-test quarantine (nextest ci profile) | nextest filterset from `quarantine.json`, exact-match + issue-linked; every override filter must match ≥ 1 test (exit 2, D-032); `# shared:` convention; slow-timeout; Wave 1 delta triage | active (corrected from #5988 → #6002 → #6008 → #6014, D-024/D-032) |
+| ADR-008 | 5989 | Model cache keyed by model.lock | Cache key = hash of committed sha256 lock; verify after restore; bounded retry on miss | active |
+| ADR-009 | 5990 | init-temp-home + release read-back reuse | Real init legs L (built binary) and C (`init --bundle`) in one temp HOME; `read_back_project_hash` sourced unmodified | active |
+| ADR-010 | 6015 | Gate result contract, registry-driven verdict | Exit 0/1/2 + `T1-GATE` marker; registry {id, mode, cells}; `t1-verdict` needs-equality (exit 2) is the only workflow↔registry check; no parser, floor or exit probe; AC-02 proven once at Gate 3c; `contract` slot | active (corrected from #5991 → #6003 → #6009, D-024) |
+| ADR-011 | 6021 | Negative proof | Fail-safe merge-base scope over broad globs (no self-audit); same-job positive control per case; staged counting shim validated by every proof run; fault-specific assertions; extra globs accepted (D-029) | active (corrected from #5992 → #5999 → #6001 → #6010 → #6016, D-024/D-029) |
+| ADR-012 | 6020 | W0 size ratchet | Node script + baseline; R2/R3/R5 + R1 warn; R4 excluded; CI warn-only; Gate 3b `size-ratchet-gate`: `-M` rename = same file, any other created/grown over-limit file (split products included) FAILs without issue-linked `approved_raises`; fresh merge-base (D-023, D-028, R-32) | active (corrected from #5993 → #6017 → #6019, D-023/R-32/D-028) |
+| ADR-013 | 5994 | cargo-deny | Three checks, per-check warn/deny var, JSON classification; tool errors red | active |
+| ADR-014 | 6018 | Gate 3c contract + retirement | `just ci-pr` + `just t1-evidence`; one-time inventory comparison and `${{` grep at Gate 3c; Gate 3b size gate; strict `one-method-guard` (no allow marker), uni-only scope + CLAUDE.md line (D-022) | active (corrected from #5995 → #6004 → #6011, D-022/D-023/D-024) |
+
+## Cross-feature corrections made in this pass
+
+| Entry | Action | Reason |
+|-------|--------|--------|
+| #4751 → #5996 (vnc-026 ADR-001) | corrected | Said the parity corpus is drift-checked in CI; drift stays local (`just parity-drift`), CI replays goldens only |
