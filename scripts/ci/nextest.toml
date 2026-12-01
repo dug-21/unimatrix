@@ -1,0 +1,23 @@
+# nextest config for `just rust-test` (ADR-007 #6023). Used via --config-file;
+# JUnit lands at <target>/nextest/ci/junit.xml (consumed by nan-029).
+# Never raise slow-timeout to hide a slow test; fix or quarantine it.
+
+[test-groups]
+serial = { max-threads = 1 }
+
+[profile.ci]
+fail-fast = false
+retries = 0
+slow-timeout = { period = "60s", terminate-after = 5 }
+
+[profile.ci.junit]
+path = "junit.xml"
+
+# Serial overrides are added only by triage. Each MUST be preceded by a line
+#   # shared: <path|static|port> <what is shared>
+# and its filter must match >= 1 test (D-032; rust-test exits 2 otherwise).
+# Example (commented, not an override):
+#   # shared: static GLOBAL_REGISTRY in unimatrix-store
+#   [[profile.ci.overrides]]
+#   filter = 'binary_id(=unimatrix-store) & test(=registry::tests::reset)'
+#   test-group = 'serial'

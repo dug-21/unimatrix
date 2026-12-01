@@ -1,0 +1,13 @@
+{
+  "version": 1,
+  "models": [
+    {
+      "dir": "sentence-transformers_all-MiniLM-L6-v2",
+      "source": "sentence-transformers/all-MiniLM-L6-v2",
+      "files": {
+        "model.onnx": "6fd5d72fe4589f189f8ebc006442dbb529bb7ce38f8082112682524616046452",
+        "tokenizer.json": "be50c3628f2bf5bb5e3a7f17b1f74611b2561a3a27eeab05e5aa30f411572037"
+      }
+    }
+  ]
+}
