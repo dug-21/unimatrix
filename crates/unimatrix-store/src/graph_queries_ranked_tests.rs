@@ -914,7 +914,10 @@ async fn test_ranked_and_split_exclude_quarantined_neighbors() {
     let rows = query_ranked_neighbors(pool, a).await.expect("ranked");
     let ids = target_ids(&rows);
     for q in [q_out, q_in, q_sym] {
-        assert!(!ids.contains(&q), "quarantined {q} must not be displayed: {ids:?}");
+        assert!(
+            !ids.contains(&q),
+            "quarantined {q} must not be displayed: {ids:?}"
+        );
     }
     assert!(ids.contains(&c) && ids.contains(&d), "{ids:?}");
 

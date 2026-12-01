@@ -44,11 +44,19 @@ const crypto = require("crypto");
 // through this real transport — cumulative infra, never a parallel framer.
 const transportUds = require("../../lib/hook-client/transport-uds");
 
-// Resolve the cargo-built binary. Prefer release (Layer 2 plan: `cargo build
-// --release`); fall back to debug so a developer who only ran `cargo build`
+// Resolve the cargo-built binary. `UNIMATRIX_BINARY` wins (nan-025 build-once
+// artifact); set-but-missing is a hard error, never a silent fallback. Otherwise
+// prefer release (Layer 2 plan: `cargo build --release`); fall back to debug so a developer who only ran `cargo build`
 // still gets a green Layer 2 run. A hard error (never a skip — vacuous-pass
 // guard #4452) if neither exists.
 function resolveServerBinary() {
+  const envBin = process.env.UNIMATRIX_BINARY;
+  if (envBin) {
+    if (!fs.existsSync(envBin)) {
+      throw new Error("UNIMATRIX_BINARY is set but does not exist: " + envBin);
+    }
+    return envBin;
+  }
   const root = path.resolve(__dirname, "../../../..");
   const candidates = [
     path.join(root, "target", "release", "unimatrix"),

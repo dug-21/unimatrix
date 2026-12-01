@@ -1,6 +1,6 @@
 # nan-025 Architecture — CI tier T1 (PR gate)
 
-ADRs live in Unimatrix only. See `ADR-INDEX.md` in this directory. IDs: ADR-001 #5982, ADR-002 #5983, ADR-003 #6022, ADR-004 #6013, ADR-005 #5986, ADR-006 #6005, ADR-007 #6023, ADR-008 #5989, ADR-009 #5990, ADR-010 #6015, ADR-011 #6021, ADR-012 #6020, ADR-013 #5994, ADR-014 #6018.
+ADRs live in Unimatrix only. See `ADR-INDEX.md` in this directory. IDs: ADR-001 #5982, ADR-002 #5983, ADR-003 #6022, ADR-004 #6024, ADR-005 #5986, ADR-006 #6005, ADR-007 #6023, ADR-008 #5989, ADR-009 #5990, ADR-010 #6015, ADR-011 #6021, ADR-012 #6020, ADR-013 #5994, ADR-014 #6018.
 
 ## 1. System Overview
 
@@ -76,11 +76,11 @@ Wave 1 must report cold and warm `build` time and a first native smoke timing be
 - `t1-jobs.yml`: `on: workflow_call`. All gate jobs. Check names are `t1 / <job>` on both paths.
 - All three: `permissions: contents: read`. No `pull_request_target`, no `secrets.*`, no self-hosted label. Security rule per D-031 (D-020 reworded): a read-only token and no repo secrets on every T1 trigger, with push for same-repo branches and pull_request for forks. Third-party actions pinned by commit SHA; `actions/*` by major tag as today.
 - Every non-provisioning step is `run: just <recipe>`. Provisioning steps allowed: checkout, setup-node, setup-python, install-action, cache restore, artifact upload/download, `just e2e-cert` (writes `E2E_CERT_DIR` to `$GITHUB_ENV`).
-- **Provisioning is one local composite action, `.github/actions/t1-provision/action.yml` (R-09).** Inputs: `rust`, `ort`, `python`, `model`, `node`, `binary`. Composite inputs are strings, so every conditional is written `if: inputs.rust == 'true'`. Every composite `run:` declares `shell: bash`, which GitHub requires. Every job runs `actions/checkout` first, then provisions only through this action. Steps, in order:
-  1. Install `just` and the pinned tools, then `just tools-check` (prints the versions and the effective `RUSTUP_TOOLCHAIN` / `UNIMATRIX_MODEL_CACHE`).
+- **Provisioning is one local composite action, `.github/actions/t1-provision/action.yml` (R-09).** Boolean inputs: `rust`, `ort`, `python`, `model`, `node`, `binary`, plus `nextest-deny` (installs the pinned cargo-nextest and cargo-deny; used by `rust-test` and `deny`). Value inputs, never used in an `if:`, only in `with:`: `cache-class` (rust-cache `shared-key`: `t1-release` | `t1-dev` | `t1-clippy`, default `t1-dev`; ADR-006) and `node-version` (setup-node, default `20`). Composite inputs are strings, so every conditional is written `if: inputs.<flag> == 'true'`. Every composite `run:` declares `shell: bash`, which GitHub requires. Every job runs `actions/checkout` first, then provisions only through this action. Steps, in order:
+  1. Install pinned `just`; when `nextest-deny` is `'true'`, also install pinned cargo-nextest + cargo-deny and append `T1_NEXTEST_DENY=true` to `$GITHUB_ENV`. Then `just tools-check` (prints the versions and the effective `RUSTUP_TOOLCHAIN` / `UNIMATRIX_MODEL_CACHE`; in CI it checks nextest/deny only when `T1_NEXTEST_DENY=true`, locally always). A job that runs `just rust-test` or `just deny` without the flag is red: the recipe exits 2 on the missing tool (R-26).
   2. Only when `rust` or `model` is `'true'` (Linux jobs only): `just ci-env` (a `[linux]` recipe) appends `RUSTUP_TOOLCHAIN=<rust_pin>` and `UNIMATRIX_MODEL_CACHE=<resolved dir>` to `$GITHUB_ENV`. This is the single source for both the cache key and the cache path (R-10, R-12).
-  3. `just toolchain`, then `Swatinem/rust-cache` with `key: ${{ env.RUSTUP_TOOLCHAIN }}`.
-  4. `just ort-install`, setup-python 3.11 + `just py-deps`, the model `actions/cache` on `${{ env.UNIMATRIX_MODEL_CACHE }}` + `just model-ensure`, setup-node, and artifact download + `UNIMATRIX_BINARY`.
+  3. `just toolchain`, then `Swatinem/rust-cache` with `shared-key: ${{ inputs.cache-class }}`, `key: ${{ env.RUSTUP_TOOLCHAIN }}`.
+  4. `just ort-install`, setup-python 3.11 + `just py-deps`, the model `actions/cache` on `${{ env.UNIMATRIX_MODEL_CACHE }}`, setup-node with `inputs.node-version`, artifact download + `UNIMATRIX_BINARY`, and last `just model-ensure` (so it can use `UNIMATRIX_BINARY` when present).
 - **Recipes never skip on a missing prerequisite (R-26).** A missing tool, ORT library, model or binary is exit 2. An under-provisioned job is therefore red, never vacuously green. This replaces any static check of provisioning inputs.
 - **Gate registry, `scripts/ci/t1-registry.json`** (R-04, R-05). It lists every `t1-jobs.yml` gate job: id, mode (`gating` | `warn` | `report-only`) and expected cells (os, node). Two consumers read it:
   - `t1-verdict` (needs equality, runtime, every run);
@@ -175,7 +175,7 @@ Cell count: 12 + 8 + 6 + 3 Node-grid cells and the five single-cell inventory jo
     - `product/test/infra-001/**`
     - `packages/unimatrix/lib/**`
     - `packages/unimatrix/bin/**`, `packages/unimatrix/test/helpers/**`, `packages/unimatrix/package.json`. These go beyond the D-024 list because `init-temp-home` runs `bin/unimatrix.js init` and reuses `e2e-harness.js` and `wire-fixture.js`. Accepted (D-029).
-- `just negative-proof` runs only when `run=true`. The job uses `t1-provision` with every input on. If it were under-provisioned, the positive control fails and the proof is ERROR, so no separate input check exists (R-09). Each case has three parts, in order (R-01, #6000):
+- `just negative-proof` runs only when `run=true`. The job uses `t1-provision` with every input the proof needs on (`ort`, `python`, `model`, `node`, `binary`). If it were under-provisioned, the positive control fails and the proof is ERROR, so no separate input check exists (R-09). Each case has three parts, in order (R-01, #6000):
   1. **Positive control.** Run the unmodified gate in the same job and require exit 0 with a `PASS` marker.
   2. **Injection.**
   3. **Fault-specific assertion.**
@@ -345,7 +345,7 @@ Any delivery deviation that edits a file in the first four rows must confirm the
 | `NEGATIVE_PROOF_REAL_BINARY` | real binary path read by the shim | new (C8) |
 | `NEGATIVE_PROOF_SHIM_LOG` | path; shim appends one JSON line `{"id": <jsonrpc id>, "method": "tools/call"}` per corrupted response | new (C8) |
 | Shim argv contract | intercept iff, after skipping leading `--project-dir <v>` / `--<name>=<v>`, first token is `serve` and `--stdio` follows; else `execv(real, [real]+args)` | new (C8); harness `client.py:110`, `conftest.py:345` |
-| `.github/actions/t1-provision` | composite action; inputs `rust`, `ort`, `python`, `model`, `node`, `binary` (strings, compared `== 'true'`); every `run:` has `shell: bash` | new (C2) |
+| `.github/actions/t1-provision` | composite action; flag inputs `rust`, `ort`, `python`, `model`, `node`, `binary`, `nextest-deny` (strings, compared `== 'true'`); value inputs `cache-class`, `node-version` (used only in `with:`, never in `if:` or `run:`); env out `T1_NEXTEST_DENY`, `UNIMATRIX_BINARY`; every `run:` has `shell: bash` | new (C2) |
 | Matrix job name convention | `<id> (os=${{ matrix.os }}, node=${{ matrix.node }})` | new (C2); parsed by `t1-evidence` |
 | `scripts/ci/t1-registry.json` | `{"version": 1, "jobs": [{"id": str, "mode": "gating"\|"warn"\|"report-only", "cells": [{"os": str, "node": str\|null}]}]}` | new (C11); read by `t1-verdict`, `t1-evidence` |
 | `scripts/ci/nextest.toml` | nextest config, profile `ci` (fail-fast off, retries 0, slow-timeout 60s×5, `serial` test-group) | new (C5) |

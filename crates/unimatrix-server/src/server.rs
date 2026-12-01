@@ -1526,7 +1526,7 @@ pub(crate) mod tests {
     fn test_server_instructions_none_uses_compiled_default() {
         // Verify the compiled default is non-empty.
         assert!(
-            !SERVER_INSTRUCTIONS_DEFAULT.is_empty(),
+            !SERVER_INSTRUCTIONS_DEFAULT.trim().is_empty(),
             "compiled default instructions must not be empty"
         );
         // Verify None resolution produces the compiled default string.

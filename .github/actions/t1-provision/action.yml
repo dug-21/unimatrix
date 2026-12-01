@@ -1,0 +1,91 @@
+name: t1-provision
+description: >-
+  T1 provisioning (ADR-004 #6024, ADR-006 #6005, ADR-008). Flags are strings compared == 'true'.
+  cache-class and node-version carry values only and never appear in an if.
+
+inputs:
+  rust:
+    description: ci-env + pinned toolchain + rust-cache
+    default: 'false'
+  ort:
+    description: ONNX Runtime install
+    default: 'false'
+  python:
+    description: Python 3.11 + infra-001 requirements
+    default: 'false'
+  model:
+    description: model cache restore + verify (Linux)
+    default: 'false'
+  node:
+    description: setup-node
+    default: 'false'
+  binary:
+    description: download the build-once server artifact and export UNIMATRIX_BINARY
+    default: 'false'
+  nextest-deny:
+    description: install cargo-nextest and cargo-deny
+    default: 'false'
+  cache-class:
+    description: rust-cache shared-key (t1-release | t1-dev | t1-clippy)
+    default: 't1-dev'
+  node-version:
+    description: Node.js version for setup-node
+    default: '20'
+
+runs:
+  using: composite
+  steps:
+    - uses: taiki-e/install-action@ab49d3c64680143e184118bed66a46419fc15519 # v2.90.5
+      with:
+        tool: just@1.59.0
+    - if: inputs.nextest-deny == 'true'
+      uses: taiki-e/install-action@ab49d3c64680143e184118bed66a46419fc15519 # v2.90.5
+      with:
+        tool: cargo-nextest@0.9.152,cargo-deny@0.21.0
+    - if: inputs.nextest-deny == 'true'
+      shell: bash
+      run: echo "T1_NEXTEST_DENY=true" >> "$GITHUB_ENV"
+    - shell: bash
+      run: just tools-check
+    - if: inputs.rust == 'true' || inputs.model == 'true'
+      shell: bash
+      run: just ci-env
+    - if: inputs.rust == 'true'
+      shell: bash
+      run: just toolchain
+    - if: inputs.rust == 'true'
+      uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      with:
+        shared-key: ${{ inputs.cache-class }}
+        key: ${{ env.RUSTUP_TOOLCHAIN }}
+        save-if: 'true'
+    - if: inputs.ort == 'true'
+      shell: bash
+      run: just ort-install
+    - if: inputs.python == 'true'
+      uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
+      with:
+        python-version: '3.11'
+    - if: inputs.python == 'true'
+      shell: bash
+      run: just py-deps
+    - if: inputs.model == 'true'
+      uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+      with:
+        path: ${{ env.UNIMATRIX_MODEL_CACHE }}
+        key: t1-model-v1-${{ hashFiles('scripts/ci/model.lock') }}
+    - if: inputs.node == 'true'
+      uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+      with:
+        node-version: ${{ inputs.node-version }}
+    - if: inputs.binary == 'true'
+      uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+      with:
+        name: t1-server-linux-x64
+        path: ${{ github.workspace }}/target/t1-server
+    - if: inputs.binary == 'true'
+      shell: bash
+      run: echo "UNIMATRIX_BINARY=$GITHUB_WORKSPACE/target/t1-server/unimatrix" >> "$GITHUB_ENV"
+    - if: inputs.model == 'true'
+      shell: bash
+      run: just model-ensure

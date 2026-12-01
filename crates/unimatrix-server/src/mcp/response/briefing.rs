@@ -199,7 +199,7 @@ mod tests {
     #[test]
     fn test_context_get_instruction_constant_is_defined() {
         assert!(
-            !CONTEXT_GET_INSTRUCTION.is_empty(),
+            !CONTEXT_GET_INSTRUCTION.trim().is_empty(),
             "CONTEXT_GET_INSTRUCTION must be non-empty"
         );
         assert!(

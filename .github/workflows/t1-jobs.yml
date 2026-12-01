@@ -1,0 +1,431 @@
+name: t1-jobs
+
+# T1 job graph (ADR-004 #6024). Called by t1.yml (push) and t1-pr.yml (fork PR) under caller
+# job id `t1`, so every check is `t1 / <id>`. Each job: checkout, t1-provision, then only
+# `run: just <recipe>`. Job ids/modes/cells mirror scripts/ci/t1-registry.json; t1-verdict
+# enforces needs == registry gating+warn jobs (ADR-010 #6015).
+on:
+  workflow_call:
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  # ---------------------------------------------------------------- build-once (ADR-005)
+  build:
+    name: build
+    runs-on: ubuntu-22.04
+    outputs:
+      gate: build
+      mode: gating
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: ./.github/actions/t1-provision
+        with:
+          rust: 'true'
+          cache-class: t1-release
+          ort: 'true'
+      - run: just build-release
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: t1-server-linux-x64
+          path: |
+            target/release/unimatrix
+            target/release/build-info.json
+          retention-days: 3
+          if-no-files-found: error
+
+  # ---------------------------------------------------------------- Rust (Linux only, D-011)
+  rust-fmt:
+    name: rust-fmt
+    runs-on: ubuntu-22.04
+    outputs:
+      gate: rust-fmt
+      mode: gating
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: ./.github/actions/t1-provision
+        with:
+          rust: 'true'
+          cache-class: t1-dev
+      - run: just rust-fmt
+
+  rust-clippy:
+    name: rust-clippy
+    runs-on: ubuntu-22.04
+    outputs:
+      gate: rust-clippy
+      mode: gating
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: ./.github/actions/t1-provision
+        with:
+          rust: 'true'
+          cache-class: t1-clippy
+          ort: 'true'
+      - run: just rust-clippy
+
+  rust-test:
+    name: rust-test
+    runs-on: ubuntu-22.04
+    outputs:
+      gate: rust-test
+      mode: gating
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: ./.github/actions/t1-provision
+        with:
+          rust: 'true'
+          cache-class: t1-dev
+          ort: 'true'
+          model: 'true'
+          nextest-deny: 'true'
+      - run: just rust-test
+      - if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: t1-rust-test-junit
+          path: target/nextest/ci/junit.xml
+          if-no-files-found: warn
+
+  deny:
+    name: deny
+    runs-on: ubuntu-22.04
+    outputs:
+      gate: deny
+      mode: warn
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: ./.github/actions/t1-provision
+        with:
+          nextest-deny: 'true'
+          rust: 'true'
+          cache-class: t1-dev
+      - run: just deny
+
+  # ---------------------------------------------------------------- build consumers (ubuntu-22.04)
+  infra-smoke:
+    name: infra-smoke
+    needs: build
+    runs-on: ubuntu-22.04
+    outputs:
+      gate: infra-smoke
+      mode: gating
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: ./.github/actions/t1-provision
+        with:
+          ort: 'true'
+          python: 'true'
+          model: 'true'
+          binary: 'true'
+      - run: just infra-smoke
+      - if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: t1-infra-smoke
+          path: target/t1-out/smoke-*.json
+          if-no-files-found: warn
+
+  init-temp-home:
+    name: init-temp-home
+    needs: build
+    runs-on: ubuntu-22.04
+    outputs:
+      gate: init-temp-home
+      mode: gating
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: ./.github/actions/t1-provision
+        with:
+          ort: 'true'
+          node: 'true'
+          node-version: '20'
+          binary: 'true'
+      - run: just init-temp-home
+
+  node-wiring-local:
+    name: node-wiring-local
+    needs: build
+    runs-on: ubuntu-22.04
+    outputs:
+      gate: node-wiring-local
+      mode: gating
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: ./.github/actions/t1-provision
+        with:
+          ort: 'true'
+          node: 'true'
+          node-version: '20'
+          binary: 'true'
+      - run: just node-wiring-local
+
+  parity-layer2:
+    name: parity-layer2
+    needs: build
+    runs-on: ubuntu-22.04
+    outputs:
+      gate: parity-layer2
+      mode: gating
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: ./.github/actions/t1-provision
+        with:
+          ort: 'true'
+          node: 'true'
+          node-version: '20'
+          binary: 'true'
+      - run: just parity-layer2
+
+  contract:
+    name: contract
+    needs: build
+    runs-on: ubuntu-22.04
+    outputs:
+      gate: contract
+      mode: gating
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: ./.github/actions/t1-provision
+        with:
+          ort: 'true'
+          binary: 'true'
+      - run: just contract
+
+  negative-proof:
+    name: negative-proof
+    needs: build
+    runs-on: ubuntu-22.04
+    outputs:
+      gate: negative-proof
+      mode: gating
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          fetch-depth: 0
+      - uses: ./.github/actions/t1-provision
+      - id: scope
+        env:
+          NP_EVENT: ${{ github.event_name }}
+          NP_REF: ${{ github.ref }}
+          NP_BEFORE: ${{ github.event.before }}
+        run: just negative-proof-scope
+      - if: steps.scope.outputs.run == 'true'
+        uses: ./.github/actions/t1-provision
+        with:
+          ort: 'true'
+          python: 'true'
+          model: 'true'
+          node: 'true'
+          node-version: '20'
+          binary: 'true'
+      - if: steps.scope.outputs.run == 'true'
+        run: just negative-proof
+
+  # ---------------------------------------------------------------- static checks
+  inference-sites:
+    name: inference-sites
+    runs-on: ubuntu-latest
+    outputs:
+      gate: inference-sites
+      mode: gating
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: ./.github/actions/t1-provision
+      - run: just inference-sites
+
+  toolchain-guard:
+    name: toolchain-guard
+    runs-on: ubuntu-latest
+    outputs:
+      gate: toolchain-guard
+      mode: gating
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: ./.github/actions/t1-provision
+      - run: just toolchain-guard
+
+  size-ratchet:
+    name: size-ratchet
+    runs-on: ubuntu-latest
+    outputs:
+      gate: size-ratchet
+      mode: warn
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          fetch-depth: 0
+      - uses: ./.github/actions/t1-provision
+        with:
+          node: 'true'
+          node-version: '20'
+      - run: just size-ratchet
+
+  ci-selftest:
+    name: ci-selftest
+    runs-on: ubuntu-latest
+    outputs:
+      gate: ci-selftest
+      mode: gating
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          fetch-depth: 0
+      - uses: ./.github/actions/t1-provision
+        with:
+          node: 'true'
+          node-version: '20'
+      - run: just ci-selftest
+      - run: just one-method-guard
+
+  # ---------------------------------------------------------------- Node client (D-011 grid verbatim)
+  node-hook-client:
+    name: node-hook-client (os=${{ matrix.os }}, node=${{ matrix.node }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+        node: ['18', '20', '22', '24']
+    outputs:
+      gate: node-hook-client
+      mode: gating
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: ./.github/actions/t1-provision
+        with:
+          node: 'true'
+          node-version: ${{ matrix.node }}
+      - run: just node-hook-client
+
+  node-package:
+    name: node-package (os=${{ matrix.os }}, node=${{ matrix.node }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+        node: ['18', '20', '22', '24']
+    outputs:
+      gate: node-package
+      mode: gating
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: ./.github/actions/t1-provision
+        with:
+          node: 'true'
+          node-version: ${{ matrix.node }}
+      - run: just node-package
+
+  node-audit:
+    name: node-audit
+    runs-on: ubuntu-latest
+    outputs:
+      gate: node-audit
+      mode: gating
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: ./.github/actions/t1-provision
+        with:
+          node: 'true'
+          node-version: '20'
+      - run: just node-zero-deps
+      - run: just node-size
+      - run: just node-audit-suites
+      - run: just node-test-count
+
+  node-wiring-e2e:
+    name: node-wiring-e2e (os=${{ matrix.os }}, node=${{ matrix.node }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+        node: ['20', '24']
+    outputs:
+      gate: node-wiring-e2e
+      mode: gating
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: ./.github/actions/t1-provision
+        with:
+          node: 'true'
+          node-version: ${{ matrix.node }}
+      - shell: bash
+        run: just e2e-cert "$RUNNER_TEMP/e2e-cert"
+      - run: just node-wiring-e2e
+
+  # D-096 (nan-024): report-only; the only job with continue-on-error; not in t1-verdict needs.
+  latency:
+    name: latency (os=${{ matrix.os }}, node=${{ matrix.node }})
+    runs-on: ${{ matrix.os }}
+    continue-on-error: true
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+        node: ['22']
+    outputs:
+      gate: latency
+      mode: report-only
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: ./.github/actions/t1-provision
+        with:
+          node: 'true'
+          node-version: ${{ matrix.node }}
+      - shell: bash
+        run: just e2e-cert "$RUNNER_TEMP/e2e-cert"
+      - shell: bash
+        run: just latency-report "$RUNNER_TEMP/latency.json"
+      - if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: latency-${{ matrix.os }}
+          path: ${{ runner.temp }}/latency.json
+          if-no-files-found: warn
+
+  # ---------------------------------------------------------------- verdict (only required check, D-025)
+  t1-verdict:
+    name: t1-verdict
+    if: always()
+    needs:
+      - build
+      - rust-fmt
+      - rust-clippy
+      - rust-test
+      - infra-smoke
+      - init-temp-home
+      - node-wiring-local
+      - parity-layer2
+      - contract
+      - negative-proof
+      - inference-sites
+      - toolchain-guard
+      - size-ratchet
+      - deny
+      - ci-selftest
+      - node-hook-client
+      - node-package
+      - node-audit
+      - node-wiring-e2e
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: ./.github/actions/t1-provision
+        with:
+          node: 'true'
+          node-version: '20'
+      - env:
+          T1_NEEDS: ${{ toJSON(needs) }}
+        run: just t1-verdict
+      - if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: t1-gates
+          path: target/t1-out/t1-gates.json
+          if-no-files-found: warn
