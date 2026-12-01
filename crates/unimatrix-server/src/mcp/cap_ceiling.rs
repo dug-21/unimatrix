@@ -36,6 +36,7 @@ fn probe(r: ProbeRecord) {
 /// - No `Parts` (stdio/UDS) → `None` (no ceiling).
 /// - `Parts` without `BearerPrincipal` → empty ceiling (auth-bypass guard).
 /// - Legacy → `None`; Scoped → `mode.capabilities()` (single C4 table).
+#[allow(clippy::question_mark)] // the else arm carries a cfg(test) probe; `?` would drop it
 pub(crate) fn ceiling_from(rc: &RequestContext<RoleServer>) -> Option<CapCeiling> {
     let Some(parts) = rc.extensions.get::<http::request::Parts>() else {
         #[cfg(test)]

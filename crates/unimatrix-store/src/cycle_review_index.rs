@@ -1429,7 +1429,10 @@ mod tests {
             .expect("get must not error")
             .expect("must return Some after store");
 
-        assert_eq!(fetched.schema_version, 6, "schema_version round-trip (vnc-047: v6)");
+        assert_eq!(
+            fetched.schema_version, 6,
+            "schema_version round-trip (vnc-047: v6)"
+        );
         // Every v5 metric column reads back as the DB DEFAULT 0.
         assert_eq!(fetched.phase_count, 0);
         assert_eq!(fetched.phase_transition_count, 0);
@@ -2528,7 +2531,10 @@ mod tests {
             .await
             .expect("get")
             .expect("Some");
-        assert_eq!(after_a.schema_version, 6, "written at schema_version 6 (vnc-047)");
+        assert_eq!(
+            after_a.schema_version, 6,
+            "written at schema_version 6 (vnc-047)"
+        );
         assert_eq!(after_a.phase_count, 101, "non-zero v5 column persisted");
         assert_eq!(
             after_a.context_reload_pct, 3750,

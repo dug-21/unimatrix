@@ -472,9 +472,9 @@ mod tests {
         let batch = provider.embed_batch(&texts).unwrap();
         for (i, text) in texts.iter().enumerate() {
             let individual = provider.embed(text).unwrap();
-            for j in 0..384 {
+            for (j, v) in individual[..384].iter().enumerate() {
                 assert!(
-                    (batch[i][j] - individual[j]).abs() < 1e-5,
+                    (batch[i][j] - v).abs() < 1e-5,
                     "order mismatch at [{i}][{j}]"
                 );
             }

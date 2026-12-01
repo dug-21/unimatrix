@@ -1,0 +1,20 @@
+name: T1
+
+# ADR-003 (#6022): one T1 run per SHA. Same-repo branches run here on push (no tags key,
+# so tag pushes never trigger); fork PRs run through t1-pr.yml. Both call t1-jobs.yml
+# under the same caller job id, so check names are `t1 / <id>`.
+on:
+  push:
+    branches: ['**']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: t1-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+jobs:
+  t1:
+    uses: ./.github/workflows/t1-jobs.yml

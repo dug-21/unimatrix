@@ -1,4 +1,4 @@
-# C2 — T1 workflows + `t1-provision` + registry — ADR-003 #6022, ADR-004 #6013, ADR-006 #6005
+# C2 — T1 workflows + `t1-provision` + registry — ADR-003 #6022, ADR-004 #6024, ADR-006 #6005
 
 ## Purpose
 Triggers, permissions, job graph, matrices and provisioning. No test logic: every non-provisioning step is `run: just <recipe>`.
@@ -42,7 +42,7 @@ jobs:
 No `secrets:` key. Never `pull_request_target`.
 
 ## t1-provision/action.yml (composite)
-Boolean inputs are exactly ARCH §3.2 (`rust`, `ort`, `python`, `model`, `node`, `binary`) plus one extension flag `nextest-deny`. Every conditional is `inputs.<flag> == 'true'` (R-26; WF-5 grep). Two value inputs carry data only and are never used in an `if:`: `cache-class` (rust-cache `shared-key`) and `node-version`.
+Boolean inputs are exactly ARCH §3.2 (`rust`, `ort`, `python`, `model`, `node`, `binary`) plus extension flag `nextest-deny` (recorded in ADR-004 #6024). Every conditional is `inputs.<flag> == 'true'` (R-26; WF-5 grep). Two value inputs carry data only and are never used in an `if:`: `cache-class` (rust-cache `shared-key`) and `node-version`.
 ```yaml
 name: t1-provision
 inputs:   # flags are strings 'true'/'false', compared == 'true'
@@ -52,7 +52,7 @@ inputs:   # flags are strings 'true'/'false', compared == 'true'
   model:        {default: 'false'}
   node:         {default: 'false'}   # setup-node
   binary:       {default: 'false'}
-  nextest-deny: {default: 'false'}   # install cargo-nextest + cargo-deny (extension; architect to record)
+  nextest-deny: {default: 'false'}   # install cargo-nextest + cargo-deny (ARCH §3.2, ADR-004 #6024)
   cache-class:  {default: 't1-dev'}  # value only: t1-release | t1-dev | t1-clippy
   node-version: {default: '20'}      # value only
 runs:
