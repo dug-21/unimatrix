@@ -102,7 +102,7 @@ export UNIMATRIX_BINARY="$PWD/target/release/unimatrix"
 just infra-smoke
 
 # Named suites (native)
-just infra-suite SUITES=security
+just infra-suite "security"
 
 # Specific test (debugging; no smoke marker)
 python -m pytest suites/test_tools.py::test_store_roundtrip -v
@@ -140,7 +140,7 @@ python -m pytest suites/test_tools.py::test_store_roundtrip -v
 After code implementation (Stage 3b) and before Gate 3c, run the integration harness alongside the workspace unit tests (`just rust-test`). The `uni-tester` agent (execution mode) should:
 
 1. Run `just ci-pr` (includes `just rust-test` and `just infra-smoke`)
-2. Run the relevant suites: `just infra-suite SUITES=<names>`
+2. Run the relevant suites: `just infra-suite "<names>"`
 3. Include integration test results in the RISK-COVERAGE-REPORT.md
 
 **Which suites to run depends on the feature:**
@@ -164,7 +164,7 @@ After code implementation (Stage 3b) and before Gate 3c, run the integration har
 After the fix is implemented, the `uni-tester` agent should:
 
 1. Run `just ci-pr`
-2. Run the relevant integration suite(s) based on what the bug affected: `just infra-suite SUITES=<names>`
+2. Run the relevant integration suite(s) based on what the bug affected: `just infra-suite "<names>"`
 3. Confirm `just infra-smoke` passed in that run (regression baseline)
 
 ### Pre-Release / Pre-Merge

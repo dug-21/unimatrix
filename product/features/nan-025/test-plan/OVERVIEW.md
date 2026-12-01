@@ -88,7 +88,7 @@ Each: branch `canary/nan-025-NN-<slug>` from feature HEAD, one change, push, wai
 
 - infra-001 `harness/`, `suites/`, `pytest.ini` stay byte-identical to `main` (REPO diff at Gate 3c). No new infra-001 tests: this feature adds no MCP-visible behavior.
 - Smoke gate: `just infra-smoke` (native pytest `-m smoke`, `--json-report`, build-once binary via `UNIMATRIX_BINARY`). Replaces raw `pytest -m smoke` (retirement row 14). Run LOCAL in Stage 3c and GH-RUN via `t1 / infra-smoke`.
-- Suites in Stage 3c (local, `just infra-suite SUITES=...`): `protocol`, `tools` (lint fixes touch `mcp/cap_ceiling.rs` attribute + store test files; confirm no behavior change), `lifecycle` (store fmt hunks). Others not required.
+- Suites in Stage 3c (local, `just infra-suite "<suites>"`): `protocol`, `tools` (lint fixes touch `mcp/cap_ceiling.rs` attribute + store test files; confirm no behavior change), `lifecycle` (store fmt hunks). Others not required.
 - Negative proof drives infra-smoke through the shim (case a) and canary 16 drives it with a real source break: both validate the smoke gate detects failures, not only passes.
 - Failure triage per USAGE-PROTOCOL: pre-existing -> GH issue + xfail (suites edit forbidden here; escalate to SM instead, because suites must stay byte-identical).
 
@@ -99,7 +99,7 @@ C1 recipes underpin all. C4 `binary-verify` gates C6, C7, C8, C11 `contract`. C8
 ## Stage 3c execution order
 
 1. `just ci-pr` on clean HEAD (LOCAL, all Linux gates, NOT RUN LOCALLY list).
-2. `just infra-suite SUITES="protocol tools lifecycle"`.
+2. `just infra-suite "protocol tools lifecycle"`.
 3. Push; wait for T1; `just t1-evidence` (HEAD).
 4. Canaries 1-16; record; delete branches.
 5. Wave timings (cold/warm build, rust-test, clippy, smoke, proof, total) recorded.

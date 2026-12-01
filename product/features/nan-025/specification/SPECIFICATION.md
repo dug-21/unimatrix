@@ -195,7 +195,7 @@ It runs against one build-once release binary. Local runs, T1 and Gate 3c (deliv
   - a tampered lock.
 - **FR-31** `infra-smoke` writes `smoke-timing.json` and a step-summary table. Wave 1 reports cold and warm times for `build`, `rust-test` and `rust-clippy`, the first smoke timing, the negative-proof wall time and the total T1 wall time, each with run IDs (SR-03).
 - **FR-32** T1/T2 split rule: if warm smoke takes more than ~10 min, a subset stays in T1. The split is made only through `INFRA_SMOKE_MARK` and a committed `scripts/ci/infra-smoke-deselect.txt`. No suite is edited.
-- **FR-33** `just infra-suite SUITES=...` runs named suites natively, the same way. It is local only and serves the Stage 3c feature suites.
+- **FR-33** `just infra-suite "<suites>"` runs named suites natively, the same way. It is local only and serves the Stage 3c feature suites.
 
 ### FR-F Real init (Goal 7; #1063; ADR-009)
 

@@ -238,7 +238,7 @@ export UNIMATRIX_BINARY=$PWD/target/release/unimatrix
 just infra-smoke
 
 # Suite (feature suites via the recipe)
-just infra-suite SUITES=security
+just infra-suite "security"
 
 # Single test file (inside product/test/infra-001/)
 python -m pytest suites/test_security.py -v --timeout=60

@@ -17,11 +17,11 @@ Remove the infra-001 Docker builder unit-test gate (#979); rewrite infra-001 gat
 |---|---|---|
 | section heading above ~78 (Docker run block) | Docker commands | Prefix the Docker subsection with: "**Container portability check — not a gate.** The gate is the native run below (`just infra-smoke`)." |
 | 89–90 | `# Smoke tests only (~30s)` + `PYTEST_ARGS="-m smoke" docker compose …` | `# Smoke marker set (portability check only)` + `TEST_SUITE=smoke docker compose …` **only if** the compose entrypoint supports a marker via TEST_SUITE; otherwise delete both lines. Implementer checks `docker-compose.yml`/entrypoint; do not edit them. |
-| 97–113 local block | `cargo build --release`, raw pytest incl. `python -m pytest suites/ -v -m smoke` (111) | Replace with: `just build-release`; `export UNIMATRIX_BINARY="$PWD/target/release/unimatrix"`; `just infra-smoke  # smoke marker set, native, gate`; `just infra-suite SUITES=security  # named suites`; keep "Specific test" and "Single suite" raw pytest lines (no smoke marker) for debugging. |
+| 97–113 local block | `cargo build --release`, raw pytest incl. `python -m pytest suites/ -v -m smoke` (111) | Replace with: `just build-release`; `export UNIMATRIX_BINARY="$PWD/target/release/unimatrix"`; `just infra-smoke  # smoke marker set, native, gate`; `just infra-suite "security"  # named suites`; keep "Specific test" and "Single suite" raw pytest lines (no smoke marker) for debugging. |
 | 123 | PYTEST_ARGS row example "(e.g., `-m smoke`, `-k test_store`, `--tb=short`)" | "(e.g., `-k test_store`, `--tb=short`)" |
 | 146 | "alongside `cargo test`" | "alongside the workspace unit tests (`just rust-test`)" |
 | 148 | "Run `cargo test --lib` (unit tests — existing gate requirement)" | "Run `just ci-pr` (includes `just rust-test` and `just infra-smoke`)" |
-| 149 | raw pytest full run | "Run the relevant suites: `just infra-suite SUITES=<names>`" |
+| 149 | raw pytest full run | "Run the relevant suites: `just infra-suite "<names>"`" |
 | 162 | table row "Any change at all \| `smoke` (minimum gate)" | keep (no command) |
 | 164 | "**Minimum gate requirement:** `pytest -m smoke` must pass before Gate 3c." | "**Minimum gate requirement:** `just infra-smoke` (inside `just ci-pr`) must pass, and `just t1-evidence` must cite a green T1 run on HEAD before Gate 3c." |
 | 172 | "Run `cargo test --lib` (unit tests)" | "Run `just ci-pr`" |
