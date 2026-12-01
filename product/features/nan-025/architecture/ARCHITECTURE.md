@@ -152,7 +152,7 @@ Cell count: 12 + 8 + 6 + 3 Node-grid cells and the five single-cell inventory jo
   - pytest 0 with `collected > 0` → PASS.
   - pytest 1 with `summary.collected > 0` and `failed + error ≥ 1` in the JSON report → FAIL (exit 1). Per-test setup or fixture errors are test outcomes; they mean the test did not pass against this binary (R-31).
   - pytest 1 with no failed or errored test (a session-level abort, e.g. the GH#685 preflight), `collected == 0`, or pytest exit 2/3/4/5 → ERROR (exit 2).
-- `just infra-suite SUITES=...` runs named suites natively the same way (Stage 3c feature suites; local only).
+- `just infra-suite "<suites>"` runs named suites natively the same way (Stage 3c feature suites; local only).
 - Model cache: `scripts/ci/model.lock` lists each model directory and file sha256. Key `t1-model-v1-${{ hashFiles('scripts/ci/model.lock') }}`, path = `UNIMATRIX_MODEL_CACHE`. After restore, `just model-ensure`: verify sha256 → hit = no network. Miss or mismatch → `unimatrix model-download` (3 attempts, 120 s each, `::warning::model cache miss`) then verify; verify failure after download → exit 2.
 
 ### 3.7 init-temp-home and projectHash read-back (C7) — ADR-009

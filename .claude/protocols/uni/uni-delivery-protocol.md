@@ -361,7 +361,7 @@ Task(subagent_type: "uni-tester",
     - product/test/infra-001/USAGE-PROTOCOL.md
 
     Push the branch. Run `just ci-pr` (all Linux gates incl. `rust-test` and
-    `infra-smoke`) and the feature suites with `just infra-suite SUITES=...`
+    `infra-smoke`) and the feature suites with `just infra-suite "<suites>"`
     per test-plan/OVERVIEW.md. Write new integration tests identified in that
     plan. Triage any integration failures per USAGE-PROTOCOL.md rules. When
     T1 completes on HEAD, run `just t1-evidence` and cite the run ID.

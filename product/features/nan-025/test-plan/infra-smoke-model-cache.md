@@ -24,7 +24,7 @@ Feed `infra-smoke.sh` classification fixture `smoke-report.json` + pytest exit c
 | IS-4 | tamper `model.lock` sha -> `model-ensure` exit 2 after retries |
 | IS-5 | Python 3.10 interpreter -> `py-deps`/`infra-smoke` exit 2 naming 3.11 requirement (tomllib) |
 | IS-6 | `INFRA_SMOKE_MARK="nonexistentmark"` -> collected 0 -> ERROR |
-| IS-7 | Stage 3c suites: `just infra-suite SUITES="protocol tools lifecycle"` pass (lint remediation behavior-neutral) |
+| IS-7 | Stage 3c suites: `just infra-suite "protocol tools lifecycle"` pass (lint remediation behavior-neutral) |
 
 ## GH-RUN
 | ID | Assert |

@@ -307,7 +307,7 @@ Task(subagent_type: "uni-tester",
     Execute:
     1. The new bug-specific tests written by the developer (`cargo test -p <crate> <filter>`)
     2. Push the branch; run `just ci-pr` (fmt, clippy, rust-test, infra-smoke, ...)
-    3. Integration suites relevant to the bug area via `just infra-suite SUITES=...` (see USAGE-PROTOCOL.md suite table)
+    3. Integration suites relevant to the bug area via `just infra-suite "<suites>"` (see USAGE-PROTOCOL.md suite table)
     4. Wait for T1 on HEAD, then `just t1-evidence` and post the run ID
 
     INTEGRATION TEST FAILURE TRIAGE (CRITICAL):
