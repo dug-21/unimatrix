@@ -20,3 +20,11 @@
 ## Knowledge Stewardship
 - Queried: mcp__unimatrix__context_briefing / context_search -- unavailable (pool timeout); ADR content taken from ADR-INDEX.md one-liners + pseudocode.
 - Stored: nothing -- server unavailable; candidate pattern: nextest `--config-file` outside .config still writes junit to <target>/nextest/<profile>/.
+
+## Gate 3b rework (iteration 1)
+- rust-test.sh: `Q="${QUARANTINE_FILE:-scripts/ci/quarantine.json}"` (default unchanged, exit-2 semantics unchanged).
+- quarantine.test.js: runRustTest uses new fixture scripts/ci/test/fixtures/quarantine-empty.json; added override test (invalid override -> exit 2 quarantine; valid 1-entry override -> PASS quarantined=1).
+- `node --test scripts/ci/test/`: 153 pass / 0 fail (152 + new test).
+
+Unimatrix entries consulted: none (Unimatrix unavailable: pool timed out while waiting for an open connection).
+- `just rust-test` (real path): exit 0, `T1-GATE rust-test PASS quarantined=4 wall_s=38`.
