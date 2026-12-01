@@ -360,15 +360,17 @@ Task(subagent_type: "uni-tester",
     - product/features/{id}/ACCEPTANCE-MAP.md
     - product/test/infra-001/USAGE-PROTOCOL.md
 
-    Execute unit tests, integration smoke tests (mandatory gate), and
-    relevant integration suites per the integration harness plan in
-    test-plan/OVERVIEW.md. Write new integration tests identified in that
-    plan. Triage any integration failures per USAGE-PROTOCOL.md rules.
+    Push the branch. Run `just ci-pr` (all Linux gates incl. `rust-test` and
+    `infra-smoke`) and the feature suites with `just infra-suite SUITES=...`
+    per test-plan/OVERVIEW.md. Write new integration tests identified in that
+    plan. Triage any integration failures per USAGE-PROTOCOL.md rules. When
+    T1 completes on HEAD, run `just t1-evidence` and cite the run ID.
 
     Output:
     - testing/RISK-COVERAGE-REPORT.md (risk mapping, unit + integration counts, xfail references)
-    - All unit tests pass
-    - Integration smoke tests pass (xfail markers acceptable with GH Issues)
+    - `just ci-pr` table: every gate PASS/WARN
+    - `just t1-evidence` PASS on HEAD (run ID cited)
+    - xfail markers acceptable with GH Issues
 
     Return: test results summary, risk coverage gaps (if any), report path,
             any GH Issues filed for pre-existing failures.")
@@ -392,7 +394,8 @@ Task(subagent_type: "uni-validator",
     - Does system architecture match approved Architecture?
 
     INTEGRATION TEST VALIDATION (MANDATORY):
-    - Verify integration smoke tests (pytest -m smoke) passed
+    - Run `just ci-pr` and `just t1-evidence` on HEAD; both must pass (blockers: no run, SHA mismatch, missing cell, non-success gating cell, `gh` unauthenticated)
+    - One-time checks: compare the `t1-evidence` cell listing with the feature SCOPE inventory when the feature changes T1 jobs; grep `t1*.yml` and `t1-provision/action.yml` for `${{` inside `run:` (any hit = FAIL)
     - Verify relevant integration suites were run for this feature
     - Verify any @pytest.mark.xfail markers have corresponding GH Issues
     - Verify no integration tests were deleted or commented out
@@ -588,26 +591,22 @@ Original scope was wrong, technology doesn't work as assumed, architecture can't
 
 ---
 
-## Cargo Output Truncation (CRITICAL)
+## CI Commands and Output Truncation (CRITICAL)
 
-Always truncate cargo output:
+Always truncate output. CI runs only through `just` (same recipes locally and in T1):
 ```bash
 # Build: first error + summary
 cargo build --workspace 2>&1 | grep -A5 "^error" | head -20
 cargo build --workspace 2>&1 | tail -3
 
-# Test: hardened workspace run — own process group + hard ceiling + file-not-pipe (see rust-workspace.md).
-# CARGO_TEST_TIMEOUT_SECS: hard ceiling so an interrupted run cannot orphan cargo children
-log="$(mktemp -t uni-test.XXXXXX.log)"; setsid -w timeout "${CARGO_TEST_TIMEOUT_SECS:-600}" cargo test --workspace > "$log" 2>&1; rc=$?; tail -30 "$log"; rm -f "$log"; exit $rc
-# Never rewrite as a pipeline (`cargo test ... | tail`) or background it: rc=$? must
-# capture cargo test, not tail. timeout rc=124 = killed-at-ceiling (investigate the hang).
-
-# Clippy: first warnings only
-cargo clippy --workspace -- -D warnings 2>&1 | head -30
-
-# Dependency audit (run during Gate 3b)
-cargo audit 2>&1 | tail -20
+# Gates (the only CI method; same recipes as T1). Each prints a final `T1-GATE <gate> <result>` line.
+just rust-fmt        # formatting
+just rust-clippy     # clippy, -D warnings, pinned 1.89.0
+just rust-test       # nextest + quarantine + doctests; hardened timeout/setsid inside
+just deny            # cargo-deny advisories/bans/licenses (warn-only)
+just ci-pr           # whole Linux subset; prints the gate table + NOT RUN LOCALLY list
 ```
+Inner loop stays `cargo test -p <crate>` / `cargo check -p <crate>`.
 
 NEVER pipe full cargo output into context.
 

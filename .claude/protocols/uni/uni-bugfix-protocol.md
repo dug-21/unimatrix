@@ -305,12 +305,10 @@ Task(subagent_type: "uni-tester",
     Read: product/test/infra-001/USAGE-PROTOCOL.md
 
     Execute:
-    1. The new bug-specific tests written by the developer
-    2. Full workspace test suite (cargo test --workspace)
-    3. Clippy check (cargo clippy --workspace -- -D warnings)
-    4. Integration smoke tests (MANDATORY):
-       cd product/test/infra-001 && python -m pytest suites/ -v -m smoke --timeout=60
-    5. Integration suites relevant to the bug area (see USAGE-PROTOCOL.md suite table)
+    1. The new bug-specific tests written by the developer (`cargo test -p <crate> <filter>`)
+    2. Push the branch; run `just ci-pr` (fmt, clippy, rust-test, infra-smoke, ...)
+    3. Integration suites relevant to the bug area via `just infra-suite SUITES=...` (see USAGE-PROTOCOL.md suite table)
+    4. Wait for T1 on HEAD, then `just t1-evidence` and post the run ID
 
     INTEGRATION TEST FAILURE TRIAGE (CRITICAL):
     - CAUSED BY THIS BUG FIX → Report back to Bugfix Leader for rework.
@@ -323,7 +321,7 @@ Task(subagent_type: "uni-tester",
     a specific test), verify that specific test now passes and remove its
     @pytest.mark.xfail marker.
 
-    Return: test results summary, any failures, clippy warnings,
+    Return: `just ci-pr` table, `t1-evidence` run ID, any failures,
             integration test counts, any GH Issues filed.")
 ```
 
@@ -346,21 +344,20 @@ Task(subagent_type: "uni-validator",
     Issue: #{issue-number}
 
     Validate FROM ARTIFACTS — read the diff and the tester's already-posted results
-    (its GH Issue comment). Do NOT re-execute cargo/clippy/pytest suites yourself:
-    the tester (Phase 3) already ran them; re-running duplicates minutes of work and
-    risks the gate hanging mid-suite and never posting a verdict (lesson #5207).
-    If the tester's results are missing or ambiguous, return REWORKABLE FAIL rather
-    than re-running — the gap is the tester's to close.
+    (its GH Issue comment). Run only `just ci-pr` and `just t1-evidence` (FR-58/D-019);
+    do not run ad-hoc cargo, clippy, or pytest suites yourself. Gate needs `gh` auth;
+    branch must be pushed and T1 complete before validation. If the tester's results
+    are missing or ambiguous, return REWORKABLE FAIL rather than re-running — the gap
+    is the tester's to close.
 
     Validate:
     - Fix addresses the diagnosed root cause (not just symptoms)
     - No todo!(), unimplemented!(), TODO, FIXME, or placeholder functions
-    - All tests pass (new bug-specific tests + existing suite) — per the tester's posted results
-    - No new clippy warnings — per the tester's posted results
+    - `just ci-pr` passed (table posted)
     - No unsafe code introduced
     - Fix is minimal (no unrelated changes included)
     - New test(s) would have caught the original bug
-    - Integration smoke tests passed — per the tester's posted results
+    - `just t1-evidence` PASS on HEAD
     - Any xfail markers added have corresponding GH Issues
     - If bug was discovered by integration test, that test's xfail marker was removed
     - Knowledge stewardship: investigator, architect, and rust-dev phase comments each contain
@@ -536,25 +533,22 @@ Root cause is deeper than expected, fix requires architectural changes, bug is a
 
 ---
 
-## Cargo Output Truncation (CRITICAL)
+## CI Commands and Output Truncation (CRITICAL)
 
-Always truncate cargo output:
+Always truncate output. CI runs only through `just` (same recipes locally and in T1):
 ```bash
 # Build: first error + summary
 cargo build --workspace 2>&1 | grep -A5 "^error" | head -20
 cargo build --workspace 2>&1 | tail -3
 
-# Test: hardened workspace run — own process group + hard ceiling + file-not-pipe (see rust-workspace.md).
-# CARGO_TEST_TIMEOUT_SECS: hard ceiling so an interrupted run cannot orphan cargo children
-log="$(mktemp -t uni-test.XXXXXX.log)"; setsid -w timeout "${CARGO_TEST_TIMEOUT_SECS:-600}" cargo test --workspace > "$log" 2>&1; rc=$?; tail -30 "$log"; rm -f "$log"; exit $rc
-
-# Clippy: first warnings only
-cargo clippy --workspace -- -D warnings 2>&1 | head -30
+# Gates (the only CI method; same recipes as T1). Each prints a final `T1-GATE <gate> <result>` line.
+just rust-fmt        # formatting
+just rust-clippy     # clippy, -D warnings, pinned 1.89.0
+just rust-test       # nextest + quarantine + doctests; hardened timeout/setsid inside
+just deny            # cargo-deny advisories/bans/licenses (warn-only)
+just ci-pr           # whole Linux subset; prints the gate table + NOT RUN LOCALLY list
 ```
-
-Never rewrite the test line as a pipeline (`cargo test ... | tail`) or background it —
-`rc=$?` must capture `cargo test`, not `tail`. `timeout` rc=124 = killed-at-ceiling
-(investigate the hang), not an ordinary test failure.
+Inner loop stays `cargo test -p <crate>` / `cargo check -p <crate>`.
 
 NEVER pipe full cargo output into context.
 

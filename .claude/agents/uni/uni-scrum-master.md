@@ -183,26 +183,23 @@ Track rework iterations. If iteration count reaches 2 for any gate, escalate to 
 
 ---
 
-## Cargo Output Truncation (CRITICAL)
+## CI Commands and Output Truncation (CRITICAL)
 
-NEVER pipe full cargo output into context. Always truncate:
+NEVER pipe full cargo output into context. CI runs only through `just` (same recipes locally and in T1):
 
 ```bash
 # Build: first error + summary
 cargo build --workspace 2>&1 | grep -A5 "^error" | head -20
 cargo build --workspace 2>&1 | tail -3
 
-# Test: hardened workspace run — own process group + hard ceiling + file-not-pipe (see rust-workspace.md).
-# CARGO_TEST_TIMEOUT_SECS: hard ceiling so an interrupted run cannot orphan cargo children
-log="$(mktemp -t uni-test.XXXXXX.log)"; setsid -w timeout "${CARGO_TEST_TIMEOUT_SECS:-600}" cargo test --workspace > "$log" 2>&1; rc=$?; tail -30 "$log"; rm -f "$log"; exit $rc
-
-# Clippy: first warnings only
-cargo clippy --workspace -- -D warnings 2>&1 | head -30
+# Gates (the only CI method; same recipes as T1). Each prints a final `T1-GATE <gate> <result>` line.
+just rust-fmt        # formatting
+just rust-clippy     # clippy, -D warnings, pinned 1.89.0
+just rust-test       # nextest + quarantine + doctests; hardened timeout/setsid inside
+just deny            # cargo-deny advisories/bans/licenses (warn-only)
+just ci-pr           # whole Linux subset; prints the gate table + NOT RUN LOCALLY list
 ```
-
-Never rewrite the test line as a pipeline (`cargo test ... | tail`) or background it —
-`rc=$?` must capture `cargo test`, not `tail`. `timeout` rc=124 = killed-at-ceiling
-(investigate the hang), not an ordinary test failure.
+Inner loop stays `cargo test -p <crate>` / `cargo check -p <crate>`.
 
 ---
 

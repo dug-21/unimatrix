@@ -24,7 +24,7 @@ WORKDIR /app
 # sentinel link flag and the link fails. Both ldconfig and ORT_LIB_LOCATION are
 # required (not redundant): ORT_LIB_LOCATION is read by the ort-sys build script
 # at compile; ldconfig refreshes the loader cache for the link step and for
-# dlopen during `cargo test --lib`. Mirrors the root Dockerfile builder stage.
+# runtime dlopen. Mirrors the root Dockerfile builder stage.
 COPY --from=ort-libs /opt/ort/lib/ /usr/local/lib/
 RUN ldconfig && test -e /usr/local/lib/libonnxruntime.so
 ENV ORT_LIB_LOCATION=/usr/local/lib \
@@ -37,9 +37,6 @@ COPY patches/ patches/
 
 # Build release binary
 RUN cargo build --release --package unimatrix-server
-
-# Run unit tests as baseline gate
-RUN cargo test --lib --workspace
 
 # -- Stage 2: Test Runtime ---------------------------------------------
 FROM python:3.12-slim-bookworm AS test-runtime

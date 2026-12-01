@@ -106,7 +106,7 @@ Your spawn prompt tells you which gate you're running. Read it carefully.
    - Compiles without errors (`cargo build --workspace`)
    - No `todo!()`, `unimplemented!()`, `TODO`, `FIXME`, or placeholder functions
    - No `.unwrap()` in non-test code (use proper error handling)
-   - No source file exceeds 500 lines — flag any file over this limit as FAIL
+   - Gate 3b size rule: run `just size-ratchet-gate`. Exit 1 (a created or grown `.rs` file over its limit without an issue-linked `approved_raises` entry) = FAIL; exit 2 = blocker. Preconditions: network + git auth to `origin` (the recipe runs `git fetch origin main`).
 
 6. **Security** — Is the code free of common vulnerabilities?
    - No hardcoded secrets, API keys, or credentials (use env vars or config)
@@ -114,7 +114,7 @@ Your spawn prompt tells you which gate you're running. Read it carefully.
    - No path traversal vulnerabilities in file operations (reject `..`, normalize paths)
    - No command injection in any shell/process invocations
    - Serialization/deserialization validates input — malformed data must not panic or corrupt state
-   - `cargo audit` passes (no known CVEs in dependencies)
+   - `just deny` reported (warn-only; review any WARN)
 
 7. **Knowledge stewardship compliance** — Did implementation agents fulfill stewardship obligations?
    - Each rust-dev agent report contains a `## Knowledge Stewardship` section
@@ -148,6 +148,12 @@ Your spawn prompt tells you which gate you're running. Read it carefully.
    - Non-functional requirements verified where measurable
    - Acceptance criteria from ACCEPTANCE-MAP.md verified
 
+5. **CI evidence (Gate 3c, the only CI method)** — Preconditions: network + git auth to `origin`, `gh auth status` OK, branch pushed, T1 completed on HEAD.
+   - `just ci-pr` → attach the gate table (Linux subset; never read it as covering macOS/Windows)
+   - `just t1-evidence` → attach output (run ID, attempt, every cell; verdict success on `headSha` = HEAD; every gating cell success incl. macOS/Windows). No run on HEAD, SHA mismatch, missing cell, or non-success gating cell = FAIL (blocker)
+   - One-time checks (this feature; future features only when T1 jobs change): cell listing vs SCOPE inventory rows 1-10; `${{` grep inside `run:` bodies of `t1*.yml` and `t1-provision/action.yml` (any hit = FAIL); `git diff --exit-code origin/main -- .github/workflows/release.yml <release-shared files>` (byte-identity)
+   - Absence of any of these is a blocker, not a skip
+
 5. **Architecture compliance** — Does the system match the approved Architecture?
    - Component structure matches architecture design
    - Integration points work as specified
@@ -169,9 +175,9 @@ Your spawn prompt tells you which gate you're running. Read it carefully.
 
 2. **Fix minimality** — No unrelated changes, refactors, or features included. Diff is narrow.
 
-3. **Test completeness** — New test(s) would have caught the original bug. All existing tests pass (cargo test --workspace). No new clippy warnings (cargo clippy --workspace -- -D warnings).
+3. **Test completeness** — New test(s) would have caught the original bug. All existing tests pass and clippy clean: `just ci-pr` table (posted).
 
-4. **Integration smoke tests** — Smoke suite passed: `python -m pytest suites/ -v -m smoke`.
+4. **Gate 3c CI evidence** — `just t1-evidence` PASS on HEAD (needs `gh` auth).
 
 5. **xfail hygiene** — Any `@pytest.mark.xfail` markers added reference a corresponding GH Issue. If the bug was discovered by an integration test, its xfail marker has been removed.
 
@@ -268,18 +274,22 @@ Write glass box report to `product/features/{feature-id}/reports/gate-{3a|3b|3c}
 
 ---
 
-## Cargo Output Truncation (CRITICAL)
+## CI Commands and Output Truncation (CRITICAL)
 
-When checking compilation (Gate 3b):
+Always truncate output. CI runs only through `just` (same recipes locally and in T1):
 ```bash
 # Build: first error + summary
 cargo build --workspace 2>&1 | grep -A5 "^error" | head -20
 cargo build --workspace 2>&1 | tail -3
 
-# Tests: hardened workspace run — own process group + hard ceiling + file-not-pipe.
-# CARGO_TEST_TIMEOUT_SECS: hard ceiling so an interrupted run cannot orphan cargo children
-log="$(mktemp -t uni-test.XXXXXX.log)"; setsid -w timeout "${CARGO_TEST_TIMEOUT_SECS:-600}" cargo test --workspace > "$log" 2>&1; rc=$?; tail -30 "$log"; rm -f "$log"; exit $rc
+# Gates (the only CI method; same recipes as T1). Each prints a final `T1-GATE <gate> <result>` line.
+just rust-fmt        # formatting
+just rust-clippy     # clippy, -D warnings, pinned 1.89.0
+just rust-test       # nextest + quarantine + doctests; hardened timeout/setsid inside
+just deny            # cargo-deny advisories/bans/licenses (warn-only)
+just ci-pr           # whole Linux subset; prints the gate table + NOT RUN LOCALLY list
 ```
+Inner loop stays `cargo test -p <crate>` / `cargo check -p <crate>`.
 
 NEVER pipe full cargo output into context. NEVER rewrite the test line as a pipeline
 (`cargo test ... | tail`) or background it — `rc=$?` must capture `cargo test`, not `tail`,

@@ -135,9 +135,9 @@ Update these files with the new version:
 
 Run a build check to confirm the version change does not break compilation:
 ```bash
-cargo test --workspace --no-run
+just rust-test-build
 ```
-This compiles **and links test targets** — matching what the release workflow's `build-linux`
+This compiles **and links test targets** (no test run) — matching what the release workflow's `build-linux`
 jobs actually build (`cargo test`). A plain `cargo check --workspace` skips `#[cfg(test)]` and
 test-target code, so a test-only compile break slips past this gate and only surfaces *after* the
 tag is public — requiring tag surgery to recover (v0.11.1 incident, #937). Compiling test targets
@@ -288,4 +288,4 @@ CI pipeline: https://github.com/anthropic/unimatrix/actions
 | New version <= current version | Stop: "New version must be greater than {current}" |
 | Git tag already exists | Stop: "Tag v{version} already exists" |
 | Uncommitted changes in worktree | Stop: "Clean worktree required for release" |
-| `cargo test --workspace --no-run` fails | Stop: "Build check failed, review changes" |
+| `just rust-test-build` fails | Stop: "Build check failed, review changes" |

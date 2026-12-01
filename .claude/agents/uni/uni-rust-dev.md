@@ -101,8 +101,7 @@ If the server is unavailable, report it per Step 0 — never skip silently.
 
 ## Code Quality
 
-- `cargo fmt` before completing
-- `cargo clippy` — no warnings
+- `just rust-fmt` / `just rust-clippy` before completing (inner loop: `cargo fmt`, `cargo clippy -p <crate>`)
 - Error handling with `.map_err()` context
 - Logging uses `tracing` macros
 - No `.unwrap()` in non-test code
@@ -155,7 +154,7 @@ Include in your agent report:
 ## Self-Check (Run Before Returning Results)
 
 - [ ] `cargo build --workspace` passes (zero errors)
-- [ ] `cargo test --workspace` passes (no new failures) — run via the hardened convention in `.claude/rules/rust-workspace.md` (`log="$(mktemp -t uni-test.XXXXXX.log)"; setsid -w timeout "${CARGO_TEST_TIMEOUT_SECS:-600}" cargo test --workspace > "$log" 2>&1; rc=$?; tail -30 "$log"; rm -f "$log"; exit $rc`), never as a bare `cargo test ... | tail` pipe
+- [ ] `just rust-test` passes (no new failures); inner loop `cargo test -p <crate>`
 - [ ] No `todo!()`, `unimplemented!()`, `TODO`, `FIXME`, or `HACK` in non-test code
 - [ ] All modified files are within the scope defined in the brief
 - [ ] Error handling uses project error type with context, not `.unwrap()` in non-test code
