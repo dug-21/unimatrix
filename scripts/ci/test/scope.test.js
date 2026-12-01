@@ -224,3 +224,10 @@ test('REPO paths file is exactly the FR-48 glob list', () => {
     'packages/unimatrix/bin/**', 'packages/unimatrix/test/helpers/**', 'packages/unimatrix/package.json',
   ]);
 });
+
+test('REGRESSION negative-proof.sh never roots init-temp-home dirs at RUNNER_TEMP (NFR-05)', () => {
+  const src = fs.readFileSync(path.join(CI, 'negative-proof.sh'), 'utf8');
+  const code = src.split('\n').filter((l) => !l.trim().startsWith('#')).join('\n');
+  assert.ok(!/RUNNER_TEMP/.test(code), 'RUNNER_TEMP used in negative-proof.sh');
+  assert.match(code, /mktemp -d "\$\{TMPDIR:-\/tmp\}\/np\.XXXXXX"/);
+});

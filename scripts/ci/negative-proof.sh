@@ -20,7 +20,8 @@ REAL="${UNIMATRIX_BINARY:-}"
 REAL="$(cd "$(dirname "$REAL")" && pwd)/$(basename "$REAL")"
 [ -f "$(dirname "$REAL")/build-info.json" ] || gate_error "$G" env "build-info.json missing beside binary"
 
-W="$(mktemp -d "${RUNNER_TEMP:-${TMPDIR:-/tmp}}/np.XXXXXX")" || gate_error "$G" setup "mktemp failed"
+# Work dir must sit under os.tmpdir() (init-temp-home NFR-05): never RUNNER_TEMP.
+W="$(mktemp -d "${TMPDIR:-/tmp}/np.XXXXXX")" || gate_error "$G" setup "mktemp failed"
 trap 'rm -rf "$W"' EXIT
 t0=$(date +%s)
 results=()
