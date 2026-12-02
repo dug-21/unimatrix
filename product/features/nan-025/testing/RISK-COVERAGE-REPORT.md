@@ -1,7 +1,7 @@
 # Risk Coverage Report: nan-025
 
-HEAD 53d8da9c (tree dirty: STALLS.md, gate-3b-report.md docs only). Agent nan-025-agent-18-tester. Local host: Linux, 16 cores, Node v18.20.8.
-Evidence tags: [LOCAL] done here; [GH-RUN] needs `just t1-evidence` on HEAD (T1 run 46713309520 on 53d8da9c was *queued* at time of writing); [CANARY] from `testing/canary-evidence.md` (agent 17; **not yet present** - pending); [POST-MERGE] retro item.
+Final for HEAD f9df2cee (local gate runs below were on 53d8da9c; commits since: 7b22083a docs, 2db3de9b negative-proof TMPDIR, a5ffb588 t1-evidence fixes + real fixture, f9df2cee infra-smoke model check - all covered by the green T1 run on f9df2cee). Agent nan-025-agent-18-tester. Local host: Linux, 16 cores, Node v18.20.8.
+Evidence tags: [LOCAL] done here; [GH-RUN] T1 run 46780347155 on f9df2cee; [CANARY] `testing/canary-evidence.md` (16/16 meet expectation); [POST-MERGE] retro item.
 
 ## Local gate results (`just ci-pr`)
 
@@ -42,7 +42,7 @@ NOT RUN LOCALLY: node-hook-client macOS/Windows; node-package macOS; node-wiring
 ### Integration (infra-001)
 - smoke: 37/37 (275.5 s native, no docker).
 - `protocol tools lifecycle`: collected 362; 354 passed, 7 xfailed, 1 xpassed; 52m56s. xfails pre-existing (GH#405, GH#406, tick-dependent lifecycle xfails); infra-001 harness/suites byte-identical to main, so no new xfails. XPASS `test_inferred_edge_count_unchanged_by_cosine_supports` is pre-existing behaviour, non-strict.
-- **Defect found (feature docs):** `just infra-suite SUITES=security` (as written in `uni-tester.md:241`, `uni-delivery-protocol.md:364`, `uni-bugfix-protocol.md:310`, `USAGE-PROTOCOL.md:105,143`) passes the literal `SUITES=security` as the positional arg -> `T1-GATE infra-suite ERROR no such suite: suites/test_SUITES=protocol.py`. Working form: `just infra-suite "protocol tools lifecycle"`. Rework: fix the doc form (or make the recipe parameter accept the `SUITES=` form).
+- **Defect found (feature docs):** `just infra-suite SUITES=security` (as written in `uni-tester.md:241`, `uni-delivery-protocol.md:364`, `uni-bugfix-protocol.md:310`, `USAGE-PROTOCOL.md:105,143`) passes the literal `SUITES=security` as the positional arg -> `T1-GATE infra-suite ERROR no such suite: suites/test_SUITES=protocol.py`. Working form: `just infra-suite "protocol tools lifecycle"`. **Fixed in 7b22083a** (docs now use the positional form).
 
 ## Evidence checks (Gate 3c one-time)
 
@@ -72,41 +72,52 @@ NOT RUN LOCALLY: node-hook-client macOS/Windows; node-package macOS; node-wiring
 | 9 | latency-gate 3 OS / N22, continue-on-error | latency | 3 | report-only, coe=true | yes |
 | 10 | test-count (dup of 4d) | collapsed into node-audit | - | - | yes (D-005) |
 
-Rust jobs all on ubuntu labels. Static match only; AC-02/AC-03 GH-RUN cell listing via `t1-evidence` pending.
+Rust jobs all on ubuntu labels. Confirmed by the `t1-evidence` cell listing on HEAD (run 46780347155).
+
+
+## T1 evidence on HEAD
+
+`just t1-evidence` (HEAD f9df2ceed46223bd8ca50c4addd33e6d97543d6d): `T1-GATE t1-evidence PASS run=46780347155 attempt=1 sha=f9df2ceed46223bd8ca50c4addd33e6d97543d6d`. Every registry cell mapped and present; all gating cells success incl. node-hook-client 12 (3 OS x 18/20/22/24), node-package 8 (ubuntu/macos), node-wiring-e2e 6; latency x3 report-only success; deny warn; t1-verdict success.
+Prior green run: 46733828603 on 2db3de9b, attempt 4 (macOS cells cancelled "not acquired" on earlier attempts, rerun with `--failed`).
+
+### Wall clock vs 15-min warm budget (D-026, AC-16)
+
+Run 46780347155 (gh api jobs): first job created -> last job completed **18.0 min**. Critical path is execution, not queue: build 378 s exec (2 s queue, done +6.3 m) -> negative-proof 683 s exec (2 s queue, done +17.8 m). Other: rust-test 470 s, infra-smoke 454 s, rust-clippy 183 s. macOS queue up to 784 s (node-package macOS/20) but those cells end by +14.6 m, off the critical path.
+**This run was not warm:** negative-proof log shows `Cache not found for input keys: t1-model-v1-5b07cb41...` and `model cache miss` (model downloaded). Warm figure not yet measured on GH; the one measured run exceeds 15 min by ~3 min, driven by negative-proof (positive controls ~double, R-31). **Open for Delivery Leader / D-026:** either cite a warm (model-cache-hit) run <= 15 min or record the T1/T2 split decision. Negative-proof only runs on machinery PRs (scope=run), so non-machinery PRs drop that 11.4 min leg.
 
 ## Coverage Summary (risks)
 
 | Risk | Test(s) / evidence | Result | Coverage |
 |---|---|---|---|
-| R-01 | negative-proof local: per-case control PASS, shim count 41, failed+error 26 | PASS [LOCAL]; GH-RUN + CANARY (model-cache removal) pending | Partial |
+| R-01 | local controls + shim 41; GH-RUN 46780347155; canaries 10, 11 (attempt 2 run 46780369647), 12 | PASS | Full |
 | R-02 | Wave 1 3x triage (wave1-triage.md), rust-test 2 green runs here | PASS | Full |
 | R-03 | negative-proof shim_corruptions=41 >0 | PASS [LOCAL] | Full |
-| R-04 | verdict.test.js (selftest); CANARY break build | selftest PASS; canary pending | Partial |
-| R-05 | evidence.test.js; t1-evidence on HEAD | selftest PASS; GH-RUN pending | Partial |
-| R-06 | CANARY UO-01(iii) macOS/Windows hook-client red | pending | Pending |
-| R-07 | inventory comparison above | PASS (static); GH-RUN listing pending | Partial |
-| R-08 | scope.test.js; negative-proof-paths.txt | PASS | Full |
+| R-04 | verdict.test.js; canary 8 (consumers skipped, verdict names build), canaries 1,2,4,9 | PASS | Full |
+| R-05 | evidence.test.js + real fixture (a5ffb588, paginated jobs, no --commit); t1-evidence PASS on HEAD | PASS | Full |
+| R-06 | canary 3: all 12 node-hook-client cells red incl. macOS/Windows, none cancelled | PASS | Full |
+| R-07 | inventory table + t1-evidence cell listing on HEAD | PASS | Full (one-time) |
+| R-08 | scope.test.js; canary 15 run=true; canary 16 run=true explained (new-branch base); live run=false is UO-07 post-merge | PASS | Full (no-op live: post-merge) |
 | R-09 | positive controls a/b1/b2 PASS; run-1 missing py deps -> ERROR exit 2 (not false green) | PASS | Full |
-| R-10 | toolchain-guard PASS; cache classes on GH rerun | LOCAL PASS; GH-RUN pending | Partial |
+| R-10 | toolchain-guard green on GH-RUN | PASS | Full |
 | R-11 | guard.test.js mutation table; one-method-guard PASS | PASS | Full |
-| R-12 | AC-09 cache hit/miss | GH-RUN pending | Pending |
-| R-13 | infra-smoke.test.js classification; native smoke 37/37 | PASS [LOCAL]; GH runner pending | Partial |
+| R-12 | run 46780347155 model cache miss warning + download + verify; canary 11 (missing model -> ERROR) | miss path PASS; hit path not cited | Partial |
+| R-13 | native smoke green on GH runner; canary 16 FAIL failed=4 | PASS | Full |
 | R-14 | init-temp-home PASS (4 checks) | PASS [LOCAL] | Full |
 | R-15 | ratchet.test.js | PASS | Full |
 | R-16 | deny.test.js; 3 deny markers | PASS | Full |
 | R-17 | toolchain-guard parity | PASS | Full |
-| R-18 | CANARY non-v* tag; D-025 handoff | pending / handoff | Partial |
-| R-19 | protocol diffs; **infra-suite `SUITES=` doc defect** | FAIL (doc) | Partial |
+| R-18 | canary 14 (no run for non-v* tag); D-025 handoff | PASS / handoff | Full (future via handoff) |
+| R-19 | protocol diffs; infra-suite doc defect fixed 7b22083a | PASS | Full |
 | R-20 | quarantine.test.js; 4 entries validated, rust-test PASS | PASS | Full |
 | R-21 | ci-pr run 1 continued past FAIL/ERROR, exit 2 precedence, NOT RUN list printed | PASS | Full |
 | R-22 | node-package/hook-client PASS with UNIMATRIX_BINARY exported | PASS | Full |
 | R-23 | build-release reports dirty=true + binary-verify warning | PASS | Full |
 | R-24 | `${{` grep 0 | PASS | Full (one-time) |
 | R-25 | clippy/fmt PASS; rust-test PASS | PASS | Full |
-| R-26 | t1-provision on GH | GH-RUN pending | Pending |
+| R-26 | t1-provision exercised by every job in 46780347155; canary 11 | PASS | Full |
 | R-27 | accepted residual; Gate 3c inventory | static PASS | Accepted |
 | R-28 | rust-test serial-filter check PASS | PASS | Full |
-| R-29 | evidence.test.js name template | PASS (selftest) | Partial |
+| R-29 | evidence.test.js + real job-name fixture; t1-evidence mapped all cells | PASS | Full |
 | R-30 | eliminated | - | - |
 | R-31 | negative-proof wall 540 s | measured | Full |
 | R-32 | ratchet.test.js --feature-gate fixtures | PASS | Full |
@@ -115,41 +126,45 @@ Rust jobs all on ubuntu labels. Static match only; AC-02/AC-03 GH-RUN cell listi
 
 | AC | Status | Evidence |
 |---|---|---|
-| AC-01 | PENDING [GH-RUN][CANARY][POST-MERGE fork] | REPO: steps are checkout/t1-provision/upload/just |
-| AC-02 | PARTIAL | static inventory table PASS; t1-evidence listing pending |
-| AC-03 | PARTIAL | Rust jobs Linux; matrices 12/8/6; canary pending |
-| AC-04 | PASS | both files absent |
-| AC-05 | PENDING [GH-RUN][CANARY] | |
-| AC-06 | PASS [LOCAL]; GH-RUN pending | fmt/clippy PASS, toolchain-guard pin 1.89.0 |
-| AC-07 | PASS | quarantine.test.js; rust-test quarantined=4 all issue-linked |
-| AC-08 | PASS [LOCAL]; GH-RUN pending | native smoke 37/37, binary-verify PASS, no docker |
-| AC-09 | PENDING [GH-RUN] | |
-| AC-10 | PASS [LOCAL]; GH-RUN pending | 4 check ids PASS |
-| AC-11 | PASS | ratchet selftests; size-ratchet WARN exit 0 |
-| AC-11b | PASS | ratchet.test.js feature-gate fixtures |
-| AC-12 | PASS [LOCAL]; canary pending | 3 deny markers, warn-only |
-| AC-13 | PASS [LOCAL]; GH-RUN + CANARY pending | case a detected, shim 41 |
-| AC-14 | PASS [LOCAL]; canary pending | b1, b2 detected |
-| AC-15 | PASS (selftest); GH-RUN pending | scope.test.js |
-| AC-16 | PARTIAL | local timings below; GH cold/warm pending |
-| AC-17 | PASS [LOCAL]; GH-RUN pending | contract PASS 0 checks registered; verdict selftest |
-| AC-18 | PARTIAL | protocol edits present; `SUITES=` form broken (defect above) |
+| AC-01 | PASS (fork part POST-MERGE UO-13) | GH-RUN 46780347155 pre-PR incl. macOS/Windows; canary 14 tag no run; steps are checkout/t1-provision/upload/just; cancelled earlier runs on superseded pushes (46712711548, 46712432234); one-run-after-PR check at PR open |
+| AC-02 | PASS | inventory table + t1-evidence cell listing on HEAD |
+| AC-03 | PASS | Rust jobs ubuntu-22.04/latest; 12/8/6 cells; canary 3 |
+| AC-04 | PASS | ci.yml, nan-024-e2e.yml absent |
+| AC-05 | PASS | single build job in 46780347155; canary 8 |
+| AC-06 | PASS | local fmt/clippy rustc 1.89.0; toolchain-guard green on GH |
+| AC-07 | PASS | quarantine.test.js; canary 5 (exit 2 before tests); 4 issue-linked entries |
+| AC-08 | PASS | infra-smoke green on GH; local 37/37 native; canary 16 |
+| AC-09 | PARTIAL | miss path shown in 46780347155 (warning, download, verify); hit with no download not yet cited |
+| AC-10 | PASS | init-temp-home green GH + local 4 checks |
+| AC-11 | PASS | ratchet selftests; canary 6 |
+| AC-11b | PASS | feature-gate fixtures; canary 7 (rename not a raise) |
+| AC-12 | PASS | 3 deny markers GH; canary 13 WARN green |
+| AC-13 | PASS | GH-RUN negative-proof green; canaries 10, 11 (attempt 2), 16 |
+| AC-14 | PASS | local b1/b2; canaries 12, 15 (#1060 shape) |
+| AC-15 | PASS (live no-op POST-MERGE UO-07) | scope selftests; canary 15/16 run=true |
+| AC-16 | OPEN | figures recorded above; measured 18.0 min run was model-cache cold; warm <=15 min or split decision not yet recorded |
+| AC-17 | PASS | contract green GH; canary 9; verdict selftest |
+| AC-18 | PASS | protocol/validator/tester diffs; infra-suite doc fixed 7b22083a |
 | AC-19 | PASS | byte-identity diff empty |
-| AC-20 | PENDING [GH-RUN] | run 46713309520 queued on 53d8da9c |
-| AC-21 | PASS (static) | grep 0/0/0/0, contents: read x3 |
-| AC-22 | PASS (REPO) | Dockerfile per gate 3b; `Closes #979` in PR body pending |
-| AC-23 | PASS [LOCAL] | one-method-guard PASS; #1070 linked above |
+| AC-20 | PASS | t1-evidence PASS run=46780347155 sha=HEAD, all gating cells success |
+| AC-21 | PASS | grep 0/0/0/0; contents: read x3 |
+| AC-22 | PASS (REPO); `Closes #979` at PR body | |
+| AC-23 | PASS | one-method-guard PASS local + ci-selftest GH; #1070 linked |
 | AC-24 | PASS | brief line 279 |
 
 ## Timings and 15-min warm budget (AC-16)
 
-Local (warm caches, 16 cores): build-release 1 s (cache hit; cold not measured here), rust-test 39-42 s (Wave 1: ~40 s), rust-clippy within 3m11s run-1 total (not separately timed), native infra-smoke 275.5 s (~277 s), negative-proof 540 s (~547 s earlier), full sequential `ci-pr` 16m37s. In T1 jobs run in parallel; warm critical path is build + negative-proof (~9 min + build) - expected within 15 min, but the GH-RUN warm wall time is the deciding figure and is **pending**.
+Local (warm caches, 16 cores): build-release 1 s (cache hit; cold not measured here), rust-test 39-42 s (Wave 1: ~40 s), rust-clippy within 3m11s run-1 total (not separately timed), native infra-smoke 275.5 s (~277 s), negative-proof 540 s (~547 s earlier), full sequential `ci-pr` 16m37s. GH figures: see T1 evidence section (18.0 min, not warm).
 
 ## Gaps
-- All [GH-RUN] items: T1 run on HEAD not completed at writing; `just t1-evidence` not run.
-- All [CANARY] items: `testing/canary-evidence.md` absent; Delivery Leader to fill.
-- Defect: `just infra-suite SUITES=...` doc form (5 places) fails.
-- Local env: `just py-deps` blocked by PEP 668 (used venv); stale node_modules dir breaks 3 node gates locally (not in CI).
+- AC-16 / D-026: no warm (model-cache-hit) GH run cited; the measured run took 18.0 min (> 15). Needs a warm run citation or a recorded split decision.
+- AC-09: cache-hit path (no `model-download`) not yet cited from a GH run.
+- Post-merge only: UO-04, UO-07, UO-13.
+- Local env only (not CI): `just py-deps` blocked by PEP 668 (used a venv); old `node_modules/@dug-21/unimatrix-linux-x64` broke 3 node gates locally.
+
+## Rework log
+- Gate 3a: 1 rework. Gate 3b: 1 rework (QUARANTINE_FILE override, 53d8da9c).
+- Stage 3c findings fixed: infra-suite positional docs (7b22083a); negative-proof work dir under TMPDIR, found by real T1 run (2db3de9b); infra-smoke requires lock-verified model, exit 2 otherwise, found by canary 11 (f9df2cee). t1-evidence pagination/no --commit + real fixture (a5ffb588).
 
 ## Retro checklist
 - UO-04 (dispatch with t1.yml on main), UO-07 (live no-op negative-proof on unrelated change), UO-13 (fork PR single run, read-only, no secrets): POST-MERGE.
