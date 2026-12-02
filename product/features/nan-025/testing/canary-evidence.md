@@ -1,24 +1,33 @@
 # Canary Evidence: nan-025 (D-027, D-030, D-034)
 
-Base: feature/nan-025 @ 53d8da9c. Status: **HALTED after batch 1**. Feature HEAD T1 is red for reasons unrelated to canaries (see below), so further canaries would be confounded. Branches used: 4 of 16.
+Canaries 1, 2 and 4 were branched from 53d8da9c. The others were branched from 2db3de9b, where feature T1 run 46733828603 is green. 15 branches were used (canary 3 re-ran under the same branch name). Each branch, its worktree and the tag were deleted after capture. "rerun" means `gh run rerun --failed` after macOS cells were cancelled for runner capacity.
 
-| # | Branch | Change | Run | Expected | Observed | Result | Branch deleted |
-|---|--------|--------|-----|----------|----------|--------|----------------|
-| 1 | canary/nan-025-01-fmt | unformatted `pub const` in unimatrix-core lib.rs | [46713708820](https://github.com/dug-21/unimatrix/actions/runs/46713708820) | rust-fmt red, verdict red | rust-fmt failure, t1-verdict failure; also rust-test red from unrelated flake `unimatrix-vector index::tests::test_compact_search_consistency` | PASS (flake noted) | yes |
-| 2 | canary/nan-025-02-clippy | `x == x` (clippy eq_op) in unimatrix-core | [46713721470](https://github.com/dug-21/unimatrix/actions/runs/46713721470) | rust-clippy red, verdict red | rust-clippy failure, t1-verdict failure | PASS | yes |
-| 3 | canary/nan-025-03-hook-client-assert | failing assert appended to `hook-client/benchmark-spawn.test.js` | [46713735755](https://github.com/dug-21/unimatrix/actions/runs/46713735755) | all 12 node-hook-client cells red | all executed cells green | INVALID (canary error: file is in run-hook-client.js DEFAULT_EXCLUDE). Re-run needed on same branch name with a non-excluded file | yes |
-| 4 | canary/nan-025-04-unit-test-fail | `assert_eq!(1, 2)` test in unimatrix-core | [46713749706](https://github.com/dug-21/unimatrix/actions/runs/46713749706) | rust-test red | rust-test failure (`unimatrix-core canary_04::canary_04_deliberate_failure`), t1-verdict failure | PASS | yes |
-| 5-16 | — | not run | — | — | — | NOT RUN (halted) | n/a |
+| # | Branch | Change | Run | Expected | Observed | Result | Deleted |
+|---|--------|--------|-----|----------|----------|--------|---------|
+| 1 | canary/nan-025-01-fmt | unformatted `pub const` in unimatrix-core lib.rs | [46713708820](https://github.com/dug-21/unimatrix/actions/runs/46713708820) | rust-fmt red, verdict red | rust-fmt red, t1-verdict red (rust-test also red from unrelated flake, see Flakes) | PASS | yes |
+| 2 | canary/nan-025-02-clippy | `x == x` (eq_op) in unimatrix-core | [46713721470](https://github.com/dug-21/unimatrix/actions/runs/46713721470) | rust-clippy red, verdict red | rust-clippy red, t1-verdict red | PASS | yes |
+| 3 | canary/nan-025-03-hook-client-assert | failing `it()` in hook-client/state-canary.test.js (first attempt used excluded benchmark-spawn.test.js, run 46713735755, invalid) | [46745107230](https://github.com/dug-21/unimatrix/actions/runs/46745107230) (2 reruns) | 12 node-hook-client cells red incl. macOS + Windows, none cancelled | all 12 cells failure (ubuntu/macos/windows x node 18/20/22/24), none cancelled in final attempt; t1-verdict red | PASS | yes |
+| 4 | canary/nan-025-04-unit-test-fail | `assert_eq!(1, 2)` test in unimatrix-core | [46713749706](https://github.com/dug-21/unimatrix/actions/runs/46713749706) | rust-test red | rust-test red (canary_04_deliberate_failure), t1-verdict red | PASS | yes |
+| 5 | canary/nan-025-05-quarantine-no-issue | quarantine.json entry without `issue` | [46745120118](https://github.com/dug-21/unimatrix/actions/runs/46745120118) (2 reruns) | rust-test red, ERROR, exit 2 before tests | `T1-GATE rust-test ERROR quarantine invalid quarantine.json`, exit code 2, no tests run; t1-verdict red | PASS | yes |
+| 6 | canary/nan-025-06-size-ratchet-grow | +1 comment line on crates/unimatrix-embed/src/onnx.rs | [46745135452](https://github.com/dug-21/unimatrix/actions/runs/46745135452) (1 rerun) | size-ratchet WARN naming file; T1 green | `::warning::crates/unimatrix-embed/src/onnx.rs prod 535 > baseline 534`, `T1-GATE size-ratchet WARN`; run success | PASS | yes |
+| 7 | canary/nan-025-07-module-move | `git mv onnx.rs onnx/mod.rs` + baseline path fix | [46765050301](https://github.com/dug-21/unimatrix/actions/runs/46765050301) | T1 green; size-ratchet-gate exit 0 | run success (size-ratchet WARN 2 pre-existing); local `just size-ratchet-gate` on SHA: "rename, not a raise", PASS | PASS | yes |
+| 8 | canary/nan-025-08-build-break | `exit 1` at top of build-release.sh | [46765059291](https://github.com/dug-21/unimatrix/actions/runs/46765059291) (1 rerun) | consumers skipped; verdict red naming build | build red; contract, infra-smoke, init-temp-home, negative-proof, node-wiring-local, parity-layer2 skipped; verdict: "build failed: consumers skipped: ..." | PASS | yes |
+| 9 | canary/nan-025-09-contract-fail | justfile contract recipe prints FAIL, exits 1 | [46765071675](https://github.com/dug-21/unimatrix/actions/runs/46765071675) | contract red, verdict red | contract red, t1-verdict red; only justfile changed | PASS | yes |
+| 10 | canary/nan-025-10-infra-smoke-neutered | infra-smoke.sh prints PASS marker, exits 0 (ruling 5) | [46770104768](https://github.com/dug-21/unimatrix/actions/runs/46770104768) | negative-proof FAIL, verdict red | `T1-GATE negative-proof FAIL a injected run PASSED: MCP corruption not detected`; t1-verdict red | PASS | yes |
+| 11 | canary/nan-025-11-np-no-model-cache | removed `model: 'true'` from negative-proof provision in t1-jobs.yml | [46770114738](https://github.com/dug-21/unimatrix/actions/runs/46770114738) | negative-proof ERROR via positive control | `T1-GATE negative-proof PASS a b1 b2 detected (wall_s=537)`: controls passed without the model cache. Run red only from an unrelated rust-test flake | **FAIL** | yes |
+| 12 | canary/nan-025-12-legc-no-remote-json | init-temp-home.js removes leg C remote.json | [46770125773](https://github.com/dug-21/unimatrix/actions/runs/46770125773) | negative-proof ERROR via control | `T1-GATE negative-proof ERROR b control did not PASS (rc=1)`; init-temp-home red; t1-verdict red | PASS | yes |
+| 13 | canary/nan-025-13-deny-ban | deny.toml `deny = [{ crate = "serde" }]` | [46773932373](https://github.com/dug-21/unimatrix/actions/runs/46773932373) | deny-bans WARN; T1 green | `T1-GATE deny-bans WARN findings=1`; run success | PASS | yes |
+| 14 | tag canary-nan-025-14 | non-`v*` tag on 2db3de9b, pushed then deleted | none | no T1 run | no run for the tag ref or SHA beyond the pre-existing branch run 46733828603 (checked 90 s after push) | PASS | tag deleted |
+| 15 | canary/nan-025-15-install-layout-1060 | install-store.js writes `~/.unimatrix/bin/remote.json` (second credstore-shaped dir, #1060 shape) | [46773941890](https://github.com/dug-21/unimatrix/actions/runs/46773941890) | init-temp-home red (install-layout/read-back); negative-proof run=true, ERROR via control (ruling 6); verdict red | `T1-GATE init-temp-home FAIL read-back ... found 2`; negative-proof run=true, `ERROR b control did not PASS`; t1-verdict red. Also red: node-package (8 cells), node-hook-client windows/22 | PASS | yes |
+| 16 | canary/nan-025-16-mcp-status-broken | context_status returns internal_error (crates/unimatrix-server/src/mcp/tools.rs) | [46773951879](https://github.com/dug-21/unimatrix/actions/runs/46773951879) | infra-smoke FAIL failed+error>=1; negative-proof run=false; verdict red | `T1-GATE infra-smoke FAIL tests failed=4 error=0`; t1-verdict red. negative-proof **run=true** (ERROR a control). rust-fmt also red (canary edit not rustfmt-clean) | PASS on named gate; see note | yes |
 
-## Feature HEAD T1 red (unrelated to canaries)
+## Unexpected results
 
-Run [46713309520](https://github.com/dug-21/unimatrix/actions/runs/46713309520) on 53d8da9c: conclusion failure.
+1. **Canary 11 (AC-13) FAIL.** The case (a) control passed without the CI model cache, so negative-proof reported PASS instead of ERROR. A likely cause is that infra-smoke or the server downloads the model from the network when the cache is missing. In that case, removing the cache cannot make the positive control fail, and this canary cannot show detection of a missing model.
+2. **Canary 16, negative-proof scope.** The scope check returned run=true, but the test plan expected run=false. The likely cause is that, on a first push of a new branch, the scope diff includes the feature branch's own `scripts/ci/**` and `.github/**` changes, not just the canary edit. That run=false case is post-merge-only evidence (same class as UO-07). The named gate result (infra-smoke FAIL, verdict red) holds.
+3. **macOS capacity.** On canaries 3, 5, 6 and 8, the first attempt had macOS cells cancelled because no runner picked them up. Rerunning with `--failed` cleared them.
 
-1. `t1 / negative-proof` failure: case b control setup ERROR.
-   ```
-   T1-GATE init-temp-home-setup ERROR home NFR-05: test HOME is not under os.tmpdir()
-   case b: control setup did not PASS
-   T1-GATE negative-proof ERROR b control setup did not PASS
-   ```
-   negative-proof.sh creates its work dir under `$RUNNER_TEMP`; init-temp-home.js requires HOME under `os.tmpdir()` (/tmp on runner). Mismatch.
-2. macOS cells cancelled with no steps after ~60 min queued (node-package macos 20/22, node-hook-client macos 20, latency macos 22). Same pattern on every canary run: macOS runner capacity / job timeout. Canary 3's "no sibling cancelled" expectation cannot pass while this persists.
+## Flakes (unrelated, noted)
+
+- unimatrix-vector `index::tests::test_compact_search_consistency` (canary 1 run)
+- unimatrix-server `eval::corpus::fixtures_tests::test_ac14_scenario_search_returns_non_empty_ranked_list` (canary 11 run; canary changed a workflow file only)

@@ -20,3 +20,9 @@
 ## Knowledge Stewardship
 - Queried: context_briefing failed (pool timeout). context_get #6015 (ADR-010) and context_search for patterns returned #5192, #5180 (marker/exit-code gating), which were applied.
 - Stored: entry #6026 "gh run list/view --json may lack 'attempt'; read run_attempt via gh api" (pattern).
+
+## Wave 4 update — real fixture
+- The fixture is now a real capture of run 46733828603 (sha 2db3de9b825e4b1816a5d019f13cfac6ec7dd3cf, attempt 4, conclusion success): 46 jobs, all success. It came from `gh api --paginate .../runs/<id>/jobs?filter=latest&per_page=100`. The `_provenance` marker has been removed.
+- **Defect found and fixed in t1-evidence:** `gh run view --json jobs` stops at 30 jobs, so 16 cells were reported missing. t1-evidence now reads jobs from the paginated jobs API (latest attempt for each job). E-1 now checks that the fixture contains every registry cell (46).
+- **Defect found and fixed:** the installed gh has no `--commit` flag. The run list now relies on select() to filter by headSha; a run that is not found still produces a blocker.
+- Test results: `node --test scripts/ci/test/` passes 154/154. `just t1-evidence` on HEAD 2db3de9b exits 0 and prints `T1-GATE t1-evidence PASS run=46733828603 attempt=4 sha=2db3de9b…`.

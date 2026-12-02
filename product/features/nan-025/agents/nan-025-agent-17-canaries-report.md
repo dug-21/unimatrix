@@ -1,14 +1,15 @@
 # nan-025-agent-17-canaries report
 
-Halted after batch 1 (canaries 1-4) per instruction to report feature-HEAD T1 red immediately. Evidence: product/features/nan-025/testing/canary-evidence.md.
+All 16 canaries are done. Evidence is in product/features/nan-025/testing/canary-evidence.md.
 
-- Canaries 1, 2, 4: PASS. Canary 3: INVALID (my target file is excluded by run-hook-client.js); redo on the same branch name.
-- Feature HEAD run 46713309520 red: negative-proof case b control ERROR (HOME not under os.tmpdir(); RUNNER_TEMP vs /tmp), and macOS cells cancelled after ~60 min queued.
-- Unrelated flake seen: unimatrix-vector test_compact_search_consistency (canary 1 run), not quarantined.
-- All 4 branches and worktrees deleted. Feature branch untouched.
+- PASS: 1-10, 12, 13, 14, 15, 16 (16 passes on its named gate; negative-proof scope was run=true, not the planned run=false).
+- FAIL: 11. The negative-proof controls passed without the model cache (PASS, not ERROR). This needs triage: possible model fallback to a network download, so AC-13 is not shown by this canary.
+- Batch 1 halt: feature HEAD 53d8da9c had a red negative-proof (HOME not under os.tmpdir()). That is fixed at 2db3de9b.
+- Flakes: unimatrix-vector test_compact_search_consistency; unimatrix-server eval::corpus::fixtures_tests::test_ac14_scenario_search_returns_non_empty_ranked_list. Neither is quarantined.
+- 15 branches used, all deleted along with worktrees and the tag. The feature branch was never pushed to.
 
 Unimatrix entries consulted: #6022, #5998, #5915
 
 ## Knowledge Stewardship
-- Queried: mcp__unimatrix__context_briefing -- nan-025 ADR-003 trigger split (#6022), two-trigger pattern (#5998), CI evidence lesson (#5915)
-- Stored: nothing novel to store -- run halted before canaries completed; findings are feature-specific defects
+- Queried: mcp__unimatrix__context_briefing -- nan-025 ADR-003 (#6022), two-trigger pattern (#5998), CI-evidence lesson (#5915)
+- Stored: nothing novel to store -- results are feature-specific; canary-11 defect goes to SM for triage
