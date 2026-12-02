@@ -1,6 +1,6 @@
 # Risk Coverage Report: nan-025
 
-Final for HEAD f9df2cee (local gate runs below were on 53d8da9c; commits since: 7b22083a docs, 2db3de9b negative-proof TMPDIR, a5ffb588 t1-evidence fixes + real fixture, f9df2cee infra-smoke model check - all covered by the green T1 run on f9df2cee). Agent nan-025-agent-18-tester. Local host: Linux, 16 cores, Node v18.20.8.
+Final for 413c2541 (T1 run 46783151084; a report-only commit follows and its `just t1-evidence` citation is added after push); earlier HEAD f9df2cee (local gate runs below were on 53d8da9c; commits since: 7b22083a docs, 2db3de9b negative-proof TMPDIR, a5ffb588 t1-evidence fixes + real fixture, f9df2cee infra-smoke model check - all covered by the green T1 run on f9df2cee). Agent nan-025-agent-18-tester. Local host: Linux, 16 cores, Node v18.20.8.
 Evidence tags: [LOCAL] done here; [GH-RUN] T1 run 46780347155 on f9df2cee; [CANARY] `testing/canary-evidence.md` (16/16 meet expectation); [POST-MERGE] retro item.
 
 ## Local gate results (`just ci-pr`)
@@ -83,7 +83,7 @@ Prior green run: 46733828603 on 2db3de9b, attempt 4 (macOS cells cancelled "not 
 ### Wall clock vs 15-min warm budget (D-026, AC-16)
 
 Run 46780347155 (gh api jobs): first job created -> last job completed **18.0 min**. Critical path is execution, not queue: build 378 s exec (2 s queue, done +6.3 m) -> negative-proof 683 s exec (2 s queue, done +17.8 m). Other: rust-test 470 s, infra-smoke 454 s, rust-clippy 183 s. macOS queue up to 784 s (node-package macOS/20) but those cells end by +14.6 m, off the critical path.
-**This run was not warm:** negative-proof log shows `Cache not found for input keys: t1-model-v1-5b07cb41...` and `model cache miss` (model downloaded). Warm figure not yet measured on GH; the one measured run exceeds 15 min by ~3 min, driven by negative-proof (positive controls ~double, R-31). **Open for Delivery Leader / D-026:** either cite a warm (model-cache-hit) run <= 15 min or record the T1/T2 split decision. Negative-proof only runs on machinery PRs (scope=run), so non-machinery PRs drop that 11.4 min leg.
+**Cold run (model cache miss):** negative-proof log shows `Cache not found for input keys: t1-model-v1-5b07cb41...` and `model cache miss` (model downloaded). Warm figure not yet measured on GH; the one measured run exceeds 15 min by ~3 min, driven by negative-proof (positive controls ~double, R-31). **Warm run 46783151084 (413c2541, attempt 1, success):** created 00:56:43Z, updated 01:09:41Z = **13.0 min**. Build 00:56:47-00:59:58, negative-proof 01:00:00-01:09:21, infra-smoke 01:00:01-01:04:54; logs show `Cache hit for: t1-model-v1-5b07cb41...` and `T1-GATE model-ensure PASS cache hit (no network)`. **D-026 warm budget met (13.0 < 15 min); cold 18.0 min.** No split needed. Negative-proof only runs on machinery PRs (scope=run), so non-machinery PRs drop that 11.4 min leg.
 
 ## Coverage Summary (risks)
 
@@ -100,7 +100,7 @@ Run 46780347155 (gh api jobs): first job created -> last job completed **18.0 mi
 | R-09 | positive controls a/b1/b2 PASS; run-1 missing py deps -> ERROR exit 2 (not false green) | PASS | Full |
 | R-10 | toolchain-guard green on GH-RUN | PASS | Full |
 | R-11 | guard.test.js mutation table; one-method-guard PASS | PASS | Full |
-| R-12 | run 46780347155 model cache miss warning + download + verify; canary 11 (missing model -> ERROR) | miss path PASS; hit path not cited | Partial |
+| R-12 | miss path run 46780347155; hit path run 46783151084 (cache hit, no network); canary 11 | PASS | Full |
 | R-13 | native smoke green on GH runner; canary 16 FAIL failed=4 | PASS | Full |
 | R-14 | init-temp-home PASS (4 checks) | PASS [LOCAL] | Full |
 | R-15 | ratchet.test.js | PASS | Full |
@@ -134,7 +134,7 @@ Run 46780347155 (gh api jobs): first job created -> last job completed **18.0 mi
 | AC-06 | PASS | local fmt/clippy rustc 1.89.0; toolchain-guard green on GH |
 | AC-07 | PASS | quarantine.test.js; canary 5 (exit 2 before tests); 4 issue-linked entries |
 | AC-08 | PASS | infra-smoke green on GH; local 37/37 native; canary 16 |
-| AC-09 | PARTIAL | miss path shown in 46780347155 (warning, download, verify); hit with no download not yet cited |
+| AC-09 | PASS | miss: 46780347155 (warning, download, verify); hit: 46783151084 `Cache hit for: t1-model-v1-5b07cb41`, `model-ensure PASS cache hit (no network)` |
 | AC-10 | PASS | init-temp-home green GH + local 4 checks |
 | AC-11 | PASS | ratchet selftests; canary 6 |
 | AC-11b | PASS | feature-gate fixtures; canary 7 (rename not a raise) |
@@ -142,7 +142,7 @@ Run 46780347155 (gh api jobs): first job created -> last job completed **18.0 mi
 | AC-13 | PASS | GH-RUN negative-proof green; canaries 10, 11 (attempt 2), 16 |
 | AC-14 | PASS | local b1/b2; canaries 12, 15 (#1060 shape) |
 | AC-15 | PASS (live no-op POST-MERGE UO-07) | scope selftests; canary 15/16 run=true |
-| AC-16 | OPEN | figures recorded above; measured 18.0 min run was model-cache cold; warm <=15 min or split decision not yet recorded |
+| AC-16 | PASS | warm 13.0 min (46783151084) <= 15; cold 18.0 min (46780347155); no T1/T2 split |
 | AC-17 | PASS | contract green GH; canary 9; verdict selftest |
 | AC-18 | PASS | protocol/validator/tester diffs; infra-suite doc fixed 7b22083a |
 | AC-19 | PASS | byte-identity diff empty |
@@ -157,8 +157,6 @@ Run 46780347155 (gh api jobs): first job created -> last job completed **18.0 mi
 Local (warm caches, 16 cores): build-release 1 s (cache hit; cold not measured here), rust-test 39-42 s (Wave 1: ~40 s), rust-clippy within 3m11s run-1 total (not separately timed), native infra-smoke 275.5 s (~277 s), negative-proof 540 s (~547 s earlier), full sequential `ci-pr` 16m37s. GH figures: see T1 evidence section (18.0 min, not warm).
 
 ## Gaps
-- AC-16 / D-026: no warm (model-cache-hit) GH run cited; the measured run took 18.0 min (> 15). Needs a warm run citation or a recorded split decision.
-- AC-09: cache-hit path (no `model-download`) not yet cited from a GH run.
 - Post-merge only: UO-04, UO-07, UO-13.
 - Local env only (not CI): `just py-deps` blocked by PEP 668 (used a venv); old `node_modules/@dug-21/unimatrix-linux-x64` broke 3 node gates locally.
 
