@@ -16,7 +16,7 @@ const view = () => JSON.parse(fs.readFileSync(FIXTURE, 'utf8'));
 const runRow = (o) => ({ databaseId: 1, status: 'completed', conclusion: 'success', headSha: HEAD,
   event: 'push', headBranch: 'b', createdAt: '2026-12-01T10:00:00Z', url: 'u', ...o });
 
-// Stub `gh` on PATH: serves canned JSON per subcommand from files in its own directory.
+// Stub `gh` on PATH: serves canned JSON per subcommand (jobs API as ndjson, like --jq) from files in its own directory.
 function stubGh({ runs, jobs, attempt = '1', auth = 0 }) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'gh-stub-'));
   fs.writeFileSync(path.join(dir, 'runs.json'), JSON.stringify(runs));
@@ -24,7 +24,7 @@ function stubGh({ runs, jobs, attempt = '1', auth = 0 }) {
   const js = `const fs=require('fs'),p=require('path'),a=process.argv.slice(2),d=${JSON.stringify(dir)};
 if(a[0]==='auth')process.exit(${auth});
 if(a[0]==='run'&&a[1]==='list'){process.stdout.write(fs.readFileSync(p.join(d,'runs.json')));process.exit(0);}
-if(a[0]==='run'&&a[1]==='view'){process.stdout.write(fs.readFileSync(p.join(d,'view.json')));process.exit(0);}
+if(a[0]==='api'&&a.includes('--paginate')){for(const j of JSON.parse(fs.readFileSync(p.join(d,'view.json'))).jobs)process.stdout.write(JSON.stringify(j)+'\\n');process.exit(0);}
 if(a[0]==='api'){process.stdout.write(${JSON.stringify(attempt)}+'\\n');process.exit(0);}
 process.exit(3);`;
   fs.writeFileSync(path.join(dir, 'gh.js'), js);
@@ -47,6 +47,8 @@ function runEvidence(stub) {
 const blockers = (v) => classifyJobs(v.jobs, REGISTRY).blockers;
 
 test('E-1 fixture: every registry cell maps to exactly one job; exit 0', () => {
+  const cells = REGISTRY.jobs.reduce((n, j) => n + j.cells.length, 0);
+  assert.strictEqual(view().jobs.length, cells, 'fixture must hold every cell (gh run view truncates at 30)');
   assert.deepStrictEqual(blockers(view()), []);
   const r = runEvidence({ runs: [runRow({})], jobs: view() });
   assert.strictEqual(r.code, 0, r.out);

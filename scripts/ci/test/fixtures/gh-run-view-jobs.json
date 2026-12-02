@@ -1,1340 +1,464 @@
 {
- "_provenance": "PLACEHOLDER: schema-faithful synthetic capture of `gh run view <id> --json jobs,url` (field set copied from real run 46706031192 on feature/nan-025). To be replaced by a real green T1 run capture in Wave 4 (test-plan C11 evidence fixture); record the run id here.",
- "url": "https://github.com/OWNER/REPO/actions/runs/46706031192",
  "jobs": [
   {
-   "completedAt": "2026-12-01T17:55:00Z",
+   "completed_at": "2026-12-01T21:05:14Z",
    "conclusion": "success",
-   "databaseId": 142852290001,
-   "name": "t1 / build",
-   "startedAt": "2026-12-01T17:41:15Z",
-   "status": "completed",
-   "steps": [
-    {
-     "conclusion": "success",
-     "name": "Set up job",
-     "number": 1,
-     "status": "completed"
-    },
-    {
-     "conclusion": "success",
-     "name": "Run just build",
-     "number": 4,
-     "status": "completed"
-    },
-    {
-     "conclusion": "success",
-     "name": "Complete job",
-     "number": 9,
-     "status": "completed"
-    }
-   ],
-   "url": "https://github.com/OWNER/REPO/actions/runs/46706031192/job/142852290001"
-  },
-  {
-   "completedAt": "2026-12-01T17:55:00Z",
-   "conclusion": "success",
-   "databaseId": 142852290002,
-   "name": "t1 / rust-fmt",
-   "startedAt": "2026-12-01T17:41:15Z",
-   "status": "completed",
-   "steps": [
-    {
-     "conclusion": "success",
-     "name": "Set up job",
-     "number": 1,
-     "status": "completed"
-    },
-    {
-     "conclusion": "success",
-     "name": "Run just rust-fmt",
-     "number": 4,
-     "status": "completed"
-    },
-    {
-     "conclusion": "success",
-     "name": "Complete job",
-     "number": 9,
-     "status": "completed"
-    }
-   ],
-   "url": "https://github.com/OWNER/REPO/actions/runs/46706031192/job/142852290002"
-  },
-  {
-   "completedAt": "2026-12-01T17:55:00Z",
-   "conclusion": "success",
-   "databaseId": 142852290003,
-   "name": "t1 / rust-clippy",
-   "startedAt": "2026-12-01T17:41:15Z",
-   "status": "completed",
-   "steps": [
-    {
-     "conclusion": "success",
-     "name": "Set up job",
-     "number": 1,
-     "status": "completed"
-    },
-    {
-     "conclusion": "success",
-     "name": "Run just rust-clippy",
-     "number": 4,
-     "status": "completed"
-    },
-    {
-     "conclusion": "success",
-     "name": "Complete job",
-     "number": 9,
-     "status": "completed"
-    }
-   ],
-   "url": "https://github.com/OWNER/REPO/actions/runs/46706031192/job/142852290003"
-  },
-  {
-   "completedAt": "2026-12-01T17:55:00Z",
-   "conclusion": "success",
-   "databaseId": 142852290004,
-   "name": "t1 / rust-test",
-   "startedAt": "2026-12-01T17:41:15Z",
-   "status": "completed",
-   "steps": [
-    {
-     "conclusion": "success",
-     "name": "Set up job",
-     "number": 1,
-     "status": "completed"
-    },
-    {
-     "conclusion": "success",
-     "name": "Run just rust-test",
-     "number": 4,
-     "status": "completed"
-    },
-    {
-     "conclusion": "success",
-     "name": "Complete job",
-     "number": 9,
-     "status": "completed"
-    }
-   ],
-   "url": "https://github.com/OWNER/REPO/actions/runs/46706031192/job/142852290004"
-  },
-  {
-   "completedAt": "2026-12-01T17:55:00Z",
-   "conclusion": "success",
-   "databaseId": 142852290005,
-   "name": "t1 / infra-smoke",
-   "startedAt": "2026-12-01T17:41:15Z",
-   "status": "completed",
-   "steps": [
-    {
-     "conclusion": "success",
-     "name": "Set up job",
-     "number": 1,
-     "status": "completed"
-    },
-    {
-     "conclusion": "success",
-     "name": "Run just infra-smoke",
-     "number": 4,
-     "status": "completed"
-    },
-    {
-     "conclusion": "success",
-     "name": "Complete job",
-     "number": 9,
-     "status": "completed"
-    }
-   ],
-   "url": "https://github.com/OWNER/REPO/actions/runs/46706031192/job/142852290005"
-  },
-  {
-   "completedAt": "2026-12-01T17:55:00Z",
-   "conclusion": "success",
-   "databaseId": 142852290006,
-   "name": "t1 / init-temp-home",
-   "startedAt": "2026-12-01T17:41:15Z",
-   "status": "completed",
-   "steps": [
-    {
-     "conclusion": "success",
-     "name": "Set up job",
-     "number": 1,
-     "status": "completed"
-    },
-    {
-     "conclusion": "success",
-     "name": "Run just init-temp-home",
-     "number": 4,
-     "status": "completed"
-    },
-    {
-     "conclusion": "success",
-     "name": "Complete job",
-     "number": 9,
-     "status": "completed"
-    }
-   ],
-   "url": "https://github.com/OWNER/REPO/actions/runs/46706031192/job/142852290006"
-  },
-  {
-   "completedAt": "2026-12-01T17:55:00Z",
-   "conclusion": "success",
-   "databaseId": 142852290007,
-   "name": "t1 / node-wiring-local",
-   "startedAt": "2026-12-01T17:41:15Z",
-   "status": "completed",
-   "steps": [
-    {
-     "conclusion": "success",
-     "name": "Set up job",
-     "number": 1,
-     "status": "completed"
-    },
-    {
-     "conclusion": "success",
-     "name": "Run just node-wiring-local",
-     "number": 4,
-     "status": "completed"
-    },
-    {
-     "conclusion": "success",
-     "name": "Complete job",
-     "number": 9,
-     "status": "completed"
-    }
-   ],
-   "url": "https://github.com/OWNER/REPO/actions/runs/46706031192/job/142852290007"
-  },
-  {
-   "completedAt": "2026-12-01T17:55:00Z",
-   "conclusion": "success",
-   "databaseId": 142852290008,
-   "name": "t1 / parity-layer2",
-   "startedAt": "2026-12-01T17:41:15Z",
-   "status": "completed",
-   "steps": [
-    {
-     "conclusion": "success",
-     "name": "Set up job",
-     "number": 1,
-     "status": "completed"
-    },
-    {
-     "conclusion": "success",
-     "name": "Run just parity-layer2",
-     "number": 4,
-     "status": "completed"
-    },
-    {
-     "conclusion": "success",
-     "name": "Complete job",
-     "number": 9,
-     "status": "completed"
-    }
-   ],
-   "url": "https://github.com/OWNER/REPO/actions/runs/46706031192/job/142852290008"
-  },
-  {
-   "completedAt": "2026-12-01T17:55:00Z",
-   "conclusion": "success",
-   "databaseId": 142852290009,
-   "name": "t1 / contract",
-   "startedAt": "2026-12-01T17:41:15Z",
-   "status": "completed",
-   "steps": [
-    {
-     "conclusion": "success",
-     "name": "Set up job",
-     "number": 1,
-     "status": "completed"
-    },
-    {
-     "conclusion": "success",
-     "name": "Run just contract",
-     "number": 4,
-     "status": "completed"
-    },
-    {
-     "conclusion": "success",
-     "name": "Complete job",
-     "number": 9,
-     "status": "completed"
-    }
-   ],
-   "url": "https://github.com/OWNER/REPO/actions/runs/46706031192/job/142852290009"
-  },
-  {
-   "completedAt": "2026-12-01T17:55:00Z",
-   "conclusion": "success",
-   "databaseId": 142852290010,
-   "name": "t1 / negative-proof",
-   "startedAt": "2026-12-01T17:41:15Z",
-   "status": "completed",
-   "steps": [
-    {
-     "conclusion": "success",
-     "name": "Set up job",
-     "number": 1,
-     "status": "completed"
-    },
-    {
-     "conclusion": "success",
-     "name": "Run just negative-proof",
-     "number": 4,
-     "status": "completed"
-    },
-    {
-     "conclusion": "success",
-     "name": "Complete job",
-     "number": 9,
-     "status": "completed"
-    }
-   ],
-   "url": "https://github.com/OWNER/REPO/actions/runs/46706031192/job/142852290010"
-  },
-  {
-   "completedAt": "2026-12-01T17:55:00Z",
-   "conclusion": "success",
-   "databaseId": 142852290011,
-   "name": "t1 / inference-sites",
-   "startedAt": "2026-12-01T17:41:15Z",
-   "status": "completed",
-   "steps": [
-    {
-     "conclusion": "success",
-     "name": "Set up job",
-     "number": 1,
-     "status": "completed"
-    },
-    {
-     "conclusion": "success",
-     "name": "Run just inference-sites",
-     "number": 4,
-     "status": "completed"
-    },
-    {
-     "conclusion": "success",
-     "name": "Complete job",
-     "number": 9,
-     "status": "completed"
-    }
-   ],
-   "url": "https://github.com/OWNER/REPO/actions/runs/46706031192/job/142852290011"
-  },
-  {
-   "completedAt": "2026-12-01T17:55:00Z",
-   "conclusion": "success",
-   "databaseId": 142852290012,
-   "name": "t1 / toolchain-guard",
-   "startedAt": "2026-12-01T17:41:15Z",
-   "status": "completed",
-   "steps": [
-    {
-     "conclusion": "success",
-     "name": "Set up job",
-     "number": 1,
-     "status": "completed"
-    },
-    {
-     "conclusion": "success",
-     "name": "Run just toolchain-guard",
-     "number": 4,
-     "status": "completed"
-    },
-    {
-     "conclusion": "success",
-     "name": "Complete job",
-     "number": 9,
-     "status": "completed"
-    }
-   ],
-   "url": "https://github.com/OWNER/REPO/actions/runs/46706031192/job/142852290012"
-  },
-  {
-   "completedAt": "2026-12-01T17:55:00Z",
-   "conclusion": "success",
-   "databaseId": 142852290013,
-   "name": "t1 / size-ratchet",
-   "startedAt": "2026-12-01T17:41:15Z",
-   "status": "completed",
-   "steps": [
-    {
-     "conclusion": "success",
-     "name": "Set up job",
-     "number": 1,
-     "status": "completed"
-    },
-    {
-     "conclusion": "success",
-     "name": "Run just size-ratchet",
-     "number": 4,
-     "status": "completed"
-    },
-    {
-     "conclusion": "success",
-     "name": "Complete job",
-     "number": 9,
-     "status": "completed"
-    }
-   ],
-   "url": "https://github.com/OWNER/REPO/actions/runs/46706031192/job/142852290013"
-  },
-  {
-   "completedAt": "2026-12-01T17:55:00Z",
-   "conclusion": "success",
-   "databaseId": 142852290014,
-   "name": "t1 / deny",
-   "startedAt": "2026-12-01T17:41:15Z",
-   "status": "completed",
-   "steps": [
-    {
-     "conclusion": "success",
-     "name": "Set up job",
-     "number": 1,
-     "status": "completed"
-    },
-    {
-     "conclusion": "success",
-     "name": "Run just deny",
-     "number": 4,
-     "status": "completed"
-    },
-    {
-     "conclusion": "success",
-     "name": "Complete job",
-     "number": 9,
-     "status": "completed"
-    }
-   ],
-   "url": "https://github.com/OWNER/REPO/actions/runs/46706031192/job/142852290014"
-  },
-  {
-   "completedAt": "2026-12-01T17:55:00Z",
-   "conclusion": "success",
-   "databaseId": 142852290015,
-   "name": "t1 / ci-selftest",
-   "startedAt": "2026-12-01T17:41:15Z",
-   "status": "completed",
-   "steps": [
-    {
-     "conclusion": "success",
-     "name": "Set up job",
-     "number": 1,
-     "status": "completed"
-    },
-    {
-     "conclusion": "success",
-     "name": "Run just ci-selftest",
-     "number": 4,
-     "status": "completed"
-    },
-    {
-     "conclusion": "success",
-     "name": "Complete job",
-     "number": 9,
-     "status": "completed"
-    }
-   ],
-   "url": "https://github.com/OWNER/REPO/actions/runs/46706031192/job/142852290015"
-  },
-  {
-   "completedAt": "2026-12-01T17:55:00Z",
-   "conclusion": "success",
-   "databaseId": 142852290016,
-   "name": "t1 / node-hook-client (os=ubuntu-latest, node=18)",
-   "startedAt": "2026-12-01T17:41:15Z",
-   "status": "completed",
-   "steps": [
-    {
-     "conclusion": "success",
-     "name": "Set up job",
-     "number": 1,
-     "status": "completed"
-    },
-    {
-     "conclusion": "success",
-     "name": "Run just node-hook-client",
-     "number": 4,
-     "status": "completed"
-    },
-    {
-     "conclusion": "success",
-     "name": "Complete job",
-     "number": 9,
-     "status": "completed"
-    }
-   ],
-   "url": "https://github.com/OWNER/REPO/actions/runs/46706031192/job/142852290016"
-  },
-  {
-   "completedAt": "2026-12-01T17:55:00Z",
-   "conclusion": "success",
-   "databaseId": 142852290017,
-   "name": "t1 / node-hook-client (os=ubuntu-latest, node=20)",
-   "startedAt": "2026-12-01T17:41:15Z",
-   "status": "completed",
-   "steps": [
-    {
-     "conclusion": "success",
-     "name": "Set up job",
-     "number": 1,
-     "status": "completed"
-    },
-    {
-     "conclusion": "success",
-     "name": "Run just node-hook-client",
-     "number": 4,
-     "status": "completed"
-    },
-    {
-     "conclusion": "success",
-     "name": "Complete job",
-     "number": 9,
-     "status": "completed"
-    }
-   ],
-   "url": "https://github.com/OWNER/REPO/actions/runs/46706031192/job/142852290017"
-  },
-  {
-   "completedAt": "2026-12-01T17:55:00Z",
-   "conclusion": "success",
-   "databaseId": 142852290018,
-   "name": "t1 / node-hook-client (os=ubuntu-latest, node=22)",
-   "startedAt": "2026-12-01T17:41:15Z",
-   "status": "completed",
-   "steps": [
-    {
-     "conclusion": "success",
-     "name": "Set up job",
-     "number": 1,
-     "status": "completed"
-    },
-    {
-     "conclusion": "success",
-     "name": "Run just node-hook-client",
-     "number": 4,
-     "status": "completed"
-    },
-    {
-     "conclusion": "success",
-     "name": "Complete job",
-     "number": 9,
-     "status": "completed"
-    }
-   ],
-   "url": "https://github.com/OWNER/REPO/actions/runs/46706031192/job/142852290018"
-  },
-  {
-   "completedAt": "2026-12-01T17:55:00Z",
-   "conclusion": "success",
-   "databaseId": 142852290019,
-   "name": "t1 / node-hook-client (os=ubuntu-latest, node=24)",
-   "startedAt": "2026-12-01T17:41:15Z",
-   "status": "completed",
-   "steps": [
-    {
-     "conclusion": "success",
-     "name": "Set up job",
-     "number": 1,
-     "status": "completed"
-    },
-    {
-     "conclusion": "success",
-     "name": "Run just node-hook-client",
-     "number": 4,
-     "status": "completed"
-    },
-    {
-     "conclusion": "success",
-     "name": "Complete job",
-     "number": 9,
-     "status": "completed"
-    }
-   ],
-   "url": "https://github.com/OWNER/REPO/actions/runs/46706031192/job/142852290019"
-  },
-  {
-   "completedAt": "2026-12-01T17:55:00Z",
-   "conclusion": "success",
-   "databaseId": 142852290020,
-   "name": "t1 / node-hook-client (os=macos-latest, node=18)",
-   "startedAt": "2026-12-01T17:41:15Z",
-   "status": "completed",
-   "steps": [
-    {
-     "conclusion": "success",
-     "name": "Set up job",
-     "number": 1,
-     "status": "completed"
-    },
-    {
-     "conclusion": "success",
-     "name": "Run just node-hook-client",
-     "number": 4,
-     "status": "completed"
-    },
-    {
-     "conclusion": "success",
-     "name": "Complete job",
-     "number": 9,
-     "status": "completed"
-    }
-   ],
-   "url": "https://github.com/OWNER/REPO/actions/runs/46706031192/job/142852290020"
-  },
-  {
-   "completedAt": "2026-12-01T17:55:00Z",
-   "conclusion": "success",
-   "databaseId": 142852290021,
-   "name": "t1 / node-hook-client (os=macos-latest, node=20)",
-   "startedAt": "2026-12-01T17:41:15Z",
-   "status": "completed",
-   "steps": [
-    {
-     "conclusion": "success",
-     "name": "Set up job",
-     "number": 1,
-     "status": "completed"
-    },
-    {
-     "conclusion": "success",
-     "name": "Run just node-hook-client",
-     "number": 4,
-     "status": "completed"
-    },
-    {
-     "conclusion": "success",
-     "name": "Complete job",
-     "number": 9,
-     "status": "completed"
-    }
-   ],
-   "url": "https://github.com/OWNER/REPO/actions/runs/46706031192/job/142852290021"
-  },
-  {
-   "completedAt": "2026-12-01T17:55:00Z",
-   "conclusion": "success",
-   "databaseId": 142852290022,
-   "name": "t1 / node-hook-client (os=macos-latest, node=22)",
-   "startedAt": "2026-12-01T17:41:15Z",
-   "status": "completed",
-   "steps": [
-    {
-     "conclusion": "success",
-     "name": "Set up job",
-     "number": 1,
-     "status": "completed"
-    },
-    {
-     "conclusion": "success",
-     "name": "Run just node-hook-client",
-     "number": 4,
-     "status": "completed"
-    },
-    {
-     "conclusion": "success",
-     "name": "Complete job",
-     "number": 9,
-     "status": "completed"
-    }
-   ],
-   "url": "https://github.com/OWNER/REPO/actions/runs/46706031192/job/142852290022"
-  },
-  {
-   "completedAt": "2026-12-01T17:55:00Z",
-   "conclusion": "success",
-   "databaseId": 142852290023,
-   "name": "t1 / node-hook-client (os=macos-latest, node=24)",
-   "startedAt": "2026-12-01T17:41:15Z",
-   "status": "completed",
-   "steps": [
-    {
-     "conclusion": "success",
-     "name": "Set up job",
-     "number": 1,
-     "status": "completed"
-    },
-    {
-     "conclusion": "success",
-     "name": "Run just node-hook-client",
-     "number": 4,
-     "status": "completed"
-    },
-    {
-     "conclusion": "success",
-     "name": "Complete job",
-     "number": 9,
-     "status": "completed"
-    }
-   ],
-   "url": "https://github.com/OWNER/REPO/actions/runs/46706031192/job/142852290023"
-  },
-  {
-   "completedAt": "2026-12-01T17:55:00Z",
-   "conclusion": "success",
-   "databaseId": 142852290024,
-   "name": "t1 / node-hook-client (os=windows-latest, node=18)",
-   "startedAt": "2026-12-01T17:41:15Z",
-   "status": "completed",
-   "steps": [
-    {
-     "conclusion": "success",
-     "name": "Set up job",
-     "number": 1,
-     "status": "completed"
-    },
-    {
-     "conclusion": "success",
-     "name": "Run just node-hook-client",
-     "number": 4,
-     "status": "completed"
-    },
-    {
-     "conclusion": "success",
-     "name": "Complete job",
-     "number": 9,
-     "status": "completed"
-    }
-   ],
-   "url": "https://github.com/OWNER/REPO/actions/runs/46706031192/job/142852290024"
-  },
-  {
-   "completedAt": "2026-12-01T17:55:00Z",
-   "conclusion": "success",
-   "databaseId": 142852290025,
-   "name": "t1 / node-hook-client (os=windows-latest, node=20)",
-   "startedAt": "2026-12-01T17:41:15Z",
-   "status": "completed",
-   "steps": [
-    {
-     "conclusion": "success",
-     "name": "Set up job",
-     "number": 1,
-     "status": "completed"
-    },
-    {
-     "conclusion": "success",
-     "name": "Run just node-hook-client",
-     "number": 4,
-     "status": "completed"
-    },
-    {
-     "conclusion": "success",
-     "name": "Complete job",
-     "number": 9,
-     "status": "completed"
-    }
-   ],
-   "url": "https://github.com/OWNER/REPO/actions/runs/46706031192/job/142852290025"
-  },
-  {
-   "completedAt": "2026-12-01T17:55:00Z",
-   "conclusion": "success",
-   "databaseId": 142852290026,
-   "name": "t1 / node-hook-client (os=windows-latest, node=22)",
-   "startedAt": "2026-12-01T17:41:15Z",
-   "status": "completed",
-   "steps": [
-    {
-     "conclusion": "success",
-     "name": "Set up job",
-     "number": 1,
-     "status": "completed"
-    },
-    {
-     "conclusion": "success",
-     "name": "Run just node-hook-client",
-     "number": 4,
-     "status": "completed"
-    },
-    {
-     "conclusion": "success",
-     "name": "Complete job",
-     "number": 9,
-     "status": "completed"
-    }
-   ],
-   "url": "https://github.com/OWNER/REPO/actions/runs/46706031192/job/142852290026"
-  },
-  {
-   "completedAt": "2026-12-01T17:55:00Z",
-   "conclusion": "success",
-   "databaseId": 142852290027,
-   "name": "t1 / node-hook-client (os=windows-latest, node=24)",
-   "startedAt": "2026-12-01T17:41:15Z",
-   "status": "completed",
-   "steps": [
-    {
-     "conclusion": "success",
-     "name": "Set up job",
-     "number": 1,
-     "status": "completed"
-    },
-    {
-     "conclusion": "success",
-     "name": "Run just node-hook-client",
-     "number": 4,
-     "status": "completed"
-    },
-    {
-     "conclusion": "success",
-     "name": "Complete job",
-     "number": 9,
-     "status": "completed"
-    }
-   ],
-   "url": "https://github.com/OWNER/REPO/actions/runs/46706031192/job/142852290027"
-  },
-  {
-   "completedAt": "2026-12-01T17:55:00Z",
-   "conclusion": "success",
-   "databaseId": 142852290028,
-   "name": "t1 / node-package (os=ubuntu-latest, node=18)",
-   "startedAt": "2026-12-01T17:41:15Z",
-   "status": "completed",
-   "steps": [
-    {
-     "conclusion": "success",
-     "name": "Set up job",
-     "number": 1,
-     "status": "completed"
-    },
-    {
-     "conclusion": "success",
-     "name": "Run just node-package",
-     "number": 4,
-     "status": "completed"
-    },
-    {
-     "conclusion": "success",
-     "name": "Complete job",
-     "number": 9,
-     "status": "completed"
-    }
-   ],
-   "url": "https://github.com/OWNER/REPO/actions/runs/46706031192/job/142852290028"
-  },
-  {
-   "completedAt": "2026-12-01T17:55:00Z",
-   "conclusion": "success",
-   "databaseId": 142852290029,
-   "name": "t1 / node-package (os=ubuntu-latest, node=20)",
-   "startedAt": "2026-12-01T17:41:15Z",
-   "status": "completed",
-   "steps": [
-    {
-     "conclusion": "success",
-     "name": "Set up job",
-     "number": 1,
-     "status": "completed"
-    },
-    {
-     "conclusion": "success",
-     "name": "Run just node-package",
-     "number": 4,
-     "status": "completed"
-    },
-    {
-     "conclusion": "success",
-     "name": "Complete job",
-     "number": 9,
-     "status": "completed"
-    }
-   ],
-   "url": "https://github.com/OWNER/REPO/actions/runs/46706031192/job/142852290029"
-  },
-  {
-   "completedAt": "2026-12-01T17:55:00Z",
-   "conclusion": "success",
-   "databaseId": 142852290030,
-   "name": "t1 / node-package (os=ubuntu-latest, node=22)",
-   "startedAt": "2026-12-01T17:41:15Z",
-   "status": "completed",
-   "steps": [
-    {
-     "conclusion": "success",
-     "name": "Set up job",
-     "number": 1,
-     "status": "completed"
-    },
-    {
-     "conclusion": "success",
-     "name": "Run just node-package",
-     "number": 4,
-     "status": "completed"
-    },
-    {
-     "conclusion": "success",
-     "name": "Complete job",
-     "number": 9,
-     "status": "completed"
-    }
-   ],
-   "url": "https://github.com/OWNER/REPO/actions/runs/46706031192/job/142852290030"
-  },
-  {
-   "completedAt": "2026-12-01T17:55:00Z",
-   "conclusion": "success",
-   "databaseId": 142852290031,
-   "name": "t1 / node-package (os=ubuntu-latest, node=24)",
-   "startedAt": "2026-12-01T17:41:15Z",
-   "status": "completed",
-   "steps": [
-    {
-     "conclusion": "success",
-     "name": "Set up job",
-     "number": 1,
-     "status": "completed"
-    },
-    {
-     "conclusion": "success",
-     "name": "Run just node-package",
-     "number": 4,
-     "status": "completed"
-    },
-    {
-     "conclusion": "success",
-     "name": "Complete job",
-     "number": 9,
-     "status": "completed"
-    }
-   ],
-   "url": "https://github.com/OWNER/REPO/actions/runs/46706031192/job/142852290031"
-  },
-  {
-   "completedAt": "2026-12-01T17:55:00Z",
-   "conclusion": "success",
-   "databaseId": 142852290032,
-   "name": "t1 / node-package (os=macos-latest, node=18)",
-   "startedAt": "2026-12-01T17:41:15Z",
-   "status": "completed",
-   "steps": [
-    {
-     "conclusion": "success",
-     "name": "Set up job",
-     "number": 1,
-     "status": "completed"
-    },
-    {
-     "conclusion": "success",
-     "name": "Run just node-package",
-     "number": 4,
-     "status": "completed"
-    },
-    {
-     "conclusion": "success",
-     "name": "Complete job",
-     "number": 9,
-     "status": "completed"
-    }
-   ],
-   "url": "https://github.com/OWNER/REPO/actions/runs/46706031192/job/142852290032"
-  },
-  {
-   "completedAt": "2026-12-01T17:55:00Z",
-   "conclusion": "success",
-   "databaseId": 142852290033,
-   "name": "t1 / node-package (os=macos-latest, node=20)",
-   "startedAt": "2026-12-01T17:41:15Z",
-   "status": "completed",
-   "steps": [
-    {
-     "conclusion": "success",
-     "name": "Set up job",
-     "number": 1,
-     "status": "completed"
-    },
-    {
-     "conclusion": "success",
-     "name": "Run just node-package",
-     "number": 4,
-     "status": "completed"
-    },
-    {
-     "conclusion": "success",
-     "name": "Complete job",
-     "number": 9,
-     "status": "completed"
-    }
-   ],
-   "url": "https://github.com/OWNER/REPO/actions/runs/46706031192/job/142852290033"
-  },
-  {
-   "completedAt": "2026-12-01T17:55:00Z",
-   "conclusion": "success",
-   "databaseId": 142852290034,
-   "name": "t1 / node-package (os=macos-latest, node=22)",
-   "startedAt": "2026-12-01T17:41:15Z",
-   "status": "completed",
-   "steps": [
-    {
-     "conclusion": "success",
-     "name": "Set up job",
-     "number": 1,
-     "status": "completed"
-    },
-    {
-     "conclusion": "success",
-     "name": "Run just node-package",
-     "number": 4,
-     "status": "completed"
-    },
-    {
-     "conclusion": "success",
-     "name": "Complete job",
-     "number": 9,
-     "status": "completed"
-    }
-   ],
-   "url": "https://github.com/OWNER/REPO/actions/runs/46706031192/job/142852290034"
-  },
-  {
-   "completedAt": "2026-12-01T17:55:00Z",
-   "conclusion": "success",
-   "databaseId": 142852290035,
-   "name": "t1 / node-package (os=macos-latest, node=24)",
-   "startedAt": "2026-12-01T17:41:15Z",
-   "status": "completed",
-   "steps": [
-    {
-     "conclusion": "success",
-     "name": "Set up job",
-     "number": 1,
-     "status": "completed"
-    },
-    {
-     "conclusion": "success",
-     "name": "Run just node-package",
-     "number": 4,
-     "status": "completed"
-    },
-    {
-     "conclusion": "success",
-     "name": "Complete job",
-     "number": 9,
-     "status": "completed"
-    }
-   ],
-   "url": "https://github.com/OWNER/REPO/actions/runs/46706031192/job/142852290035"
-  },
-  {
-   "completedAt": "2026-12-01T17:55:00Z",
-   "conclusion": "success",
-   "databaseId": 142852290036,
-   "name": "t1 / node-audit",
-   "startedAt": "2026-12-01T17:41:15Z",
-   "status": "completed",
-   "steps": [
-    {
-     "conclusion": "success",
-     "name": "Set up job",
-     "number": 1,
-     "status": "completed"
-    },
-    {
-     "conclusion": "success",
-     "name": "Run just node-audit",
-     "number": 4,
-     "status": "completed"
-    },
-    {
-     "conclusion": "success",
-     "name": "Complete job",
-     "number": 9,
-     "status": "completed"
-    }
-   ],
-   "url": "https://github.com/OWNER/REPO/actions/runs/46706031192/job/142852290036"
-  },
-  {
-   "completedAt": "2026-12-01T17:55:00Z",
-   "conclusion": "success",
-   "databaseId": 142852290037,
-   "name": "t1 / node-wiring-e2e (os=ubuntu-latest, node=20)",
-   "startedAt": "2026-12-01T17:41:15Z",
-   "status": "completed",
-   "steps": [
-    {
-     "conclusion": "success",
-     "name": "Set up job",
-     "number": 1,
-     "status": "completed"
-    },
-    {
-     "conclusion": "success",
-     "name": "Run just node-wiring-e2e",
-     "number": 4,
-     "status": "completed"
-    },
-    {
-     "conclusion": "success",
-     "name": "Complete job",
-     "number": 9,
-     "status": "completed"
-    }
-   ],
-   "url": "https://github.com/OWNER/REPO/actions/runs/46706031192/job/142852290037"
-  },
-  {
-   "completedAt": "2026-12-01T17:55:00Z",
-   "conclusion": "success",
-   "databaseId": 142852290038,
-   "name": "t1 / node-wiring-e2e (os=ubuntu-latest, node=24)",
-   "startedAt": "2026-12-01T17:41:15Z",
-   "status": "completed",
-   "steps": [
-    {
-     "conclusion": "success",
-     "name": "Set up job",
-     "number": 1,
-     "status": "completed"
-    },
-    {
-     "conclusion": "success",
-     "name": "Run just node-wiring-e2e",
-     "number": 4,
-     "status": "completed"
-    },
-    {
-     "conclusion": "success",
-     "name": "Complete job",
-     "number": 9,
-     "status": "completed"
-    }
-   ],
-   "url": "https://github.com/OWNER/REPO/actions/runs/46706031192/job/142852290038"
-  },
-  {
-   "completedAt": "2026-12-01T17:55:00Z",
-   "conclusion": "success",
-   "databaseId": 142852290039,
+   "html_url": "https://github.com/dug-21/unimatrix/actions/runs/46733828603/job/142988074798",
+   "id": 142988074798,
    "name": "t1 / node-wiring-e2e (os=macos-latest, node=20)",
-   "startedAt": "2026-12-01T17:41:15Z",
-   "status": "completed",
-   "steps": [
-    {
-     "conclusion": "success",
-     "name": "Set up job",
-     "number": 1,
-     "status": "completed"
-    },
-    {
-     "conclusion": "success",
-     "name": "Run just node-wiring-e2e",
-     "number": 4,
-     "status": "completed"
-    },
-    {
-     "conclusion": "success",
-     "name": "Complete job",
-     "number": 9,
-     "status": "completed"
-    }
-   ],
-   "url": "https://github.com/OWNER/REPO/actions/runs/46706031192/job/142852290039"
+   "run_attempt": 4,
+   "started_at": "2026-12-01T21:04:34Z",
+   "status": "completed"
   },
   {
-   "completedAt": "2026-12-01T17:55:00Z",
+   "completed_at": "2026-12-01T20:06:41Z",
    "conclusion": "success",
-   "databaseId": 142852290040,
-   "name": "t1 / node-wiring-e2e (os=macos-latest, node=24)",
-   "startedAt": "2026-12-01T17:41:15Z",
-   "status": "completed",
-   "steps": [
-    {
-     "conclusion": "success",
-     "name": "Set up job",
-     "number": 1,
-     "status": "completed"
-    },
-    {
-     "conclusion": "success",
-     "name": "Run just node-wiring-e2e",
-     "number": 4,
-     "status": "completed"
-    },
-    {
-     "conclusion": "success",
-     "name": "Complete job",
-     "number": 9,
-     "status": "completed"
-    }
-   ],
-   "url": "https://github.com/OWNER/REPO/actions/runs/46706031192/job/142852290040"
+   "html_url": "https://github.com/dug-21/unimatrix/actions/runs/46733828603/job/142988075321",
+   "id": 142988075321,
+   "name": "t1 / rust-fmt",
+   "run_attempt": 4,
+   "started_at": "2026-12-01T20:06:15Z",
+   "status": "completed"
   },
   {
-   "completedAt": "2026-12-01T17:55:00Z",
+   "completed_at": "2026-12-01T20:06:24Z",
    "conclusion": "success",
-   "databaseId": 142852290041,
-   "name": "t1 / node-wiring-e2e (os=windows-latest, node=20)",
-   "startedAt": "2026-12-01T17:41:15Z",
-   "status": "completed",
-   "steps": [
-    {
-     "conclusion": "success",
-     "name": "Set up job",
-     "number": 1,
-     "status": "completed"
-    },
-    {
-     "conclusion": "success",
-     "name": "Run just node-wiring-e2e",
-     "number": 4,
-     "status": "completed"
-    },
-    {
-     "conclusion": "success",
-     "name": "Complete job",
-     "number": 9,
-     "status": "completed"
-    }
-   ],
-   "url": "https://github.com/OWNER/REPO/actions/runs/46706031192/job/142852290041"
+   "html_url": "https://github.com/dug-21/unimatrix/actions/runs/46733828603/job/142988076250",
+   "id": 142988076250,
+   "name": "t1 / node-audit",
+   "run_attempt": 4,
+   "started_at": "2026-12-01T20:06:04Z",
+   "status": "completed"
   },
   {
-   "completedAt": "2026-12-01T17:55:00Z",
+   "completed_at": "2026-12-01T20:06:40Z",
    "conclusion": "success",
-   "databaseId": 142852290042,
-   "name": "t1 / node-wiring-e2e (os=windows-latest, node=24)",
-   "startedAt": "2026-12-01T17:41:15Z",
-   "status": "completed",
-   "steps": [
-    {
-     "conclusion": "success",
-     "name": "Set up job",
-     "number": 1,
-     "status": "completed"
-    },
-    {
-     "conclusion": "success",
-     "name": "Run just node-wiring-e2e",
-     "number": 4,
-     "status": "completed"
-    },
-    {
-     "conclusion": "success",
-     "name": "Complete job",
-     "number": 9,
-     "status": "completed"
-    }
-   ],
-   "url": "https://github.com/OWNER/REPO/actions/runs/46706031192/job/142852290042"
+   "html_url": "https://github.com/dug-21/unimatrix/actions/runs/46733828603/job/142988076832",
+   "id": 142988076832,
+   "name": "t1 / deny",
+   "run_attempt": 4,
+   "started_at": "2026-12-01T20:06:03Z",
+   "status": "completed"
   },
   {
-   "completedAt": "2026-12-01T17:55:00Z",
+   "completed_at": "2026-12-01T20:06:29Z",
    "conclusion": "success",
-   "databaseId": 142852290043,
+   "html_url": "https://github.com/dug-21/unimatrix/actions/runs/46733828603/job/142988077053",
+   "id": 142988077053,
    "name": "t1 / latency (os=ubuntu-latest, node=22)",
-   "startedAt": "2026-12-01T17:41:15Z",
-   "status": "completed",
-   "steps": [
-    {
-     "conclusion": "success",
-     "name": "Set up job",
-     "number": 1,
-     "status": "completed"
-    },
-    {
-     "conclusion": "success",
-     "name": "Run just latency",
-     "number": 4,
-     "status": "completed"
-    },
-    {
-     "conclusion": "success",
-     "name": "Complete job",
-     "number": 9,
-     "status": "completed"
-    }
-   ],
-   "url": "https://github.com/OWNER/REPO/actions/runs/46706031192/job/142852290043"
+   "run_attempt": 4,
+   "started_at": "2026-12-01T20:06:03Z",
+   "status": "completed"
   },
   {
-   "completedAt": "2026-12-01T17:55:00Z",
+   "completed_at": "2026-12-01T20:12:43Z",
    "conclusion": "success",
-   "databaseId": 142852290044,
-   "name": "t1 / latency (os=macos-latest, node=22)",
-   "startedAt": "2026-12-01T17:41:15Z",
-   "status": "completed",
-   "steps": [
-    {
-     "conclusion": "success",
-     "name": "Set up job",
-     "number": 1,
-     "status": "completed"
-    },
-    {
-     "conclusion": "success",
-     "name": "Run just latency",
-     "number": 4,
-     "status": "completed"
-    },
-    {
-     "conclusion": "success",
-     "name": "Complete job",
-     "number": 9,
-     "status": "completed"
-    }
-   ],
-   "url": "https://github.com/OWNER/REPO/actions/runs/46706031192/job/142852290044"
+   "html_url": "https://github.com/dug-21/unimatrix/actions/runs/46733828603/job/142988077068",
+   "id": 142988077068,
+   "name": "t1 / node-package (os=macos-latest, node=22)",
+   "run_attempt": 4,
+   "started_at": "2026-12-01T20:11:37Z",
+   "status": "completed"
   },
   {
-   "completedAt": "2026-12-01T17:55:00Z",
+   "completed_at": "2026-12-01T20:07:34Z",
    "conclusion": "success",
-   "databaseId": 142852290045,
+   "html_url": "https://github.com/dug-21/unimatrix/actions/runs/46733828603/job/142988077217",
+   "id": 142988077217,
    "name": "t1 / latency (os=windows-latest, node=22)",
-   "startedAt": "2026-12-01T17:41:15Z",
-   "status": "completed",
-   "steps": [
-    {
-     "conclusion": "success",
-     "name": "Set up job",
-     "number": 1,
-     "status": "completed"
-    },
-    {
-     "conclusion": "success",
-     "name": "Run just latency",
-     "number": 4,
-     "status": "completed"
-    },
-    {
-     "conclusion": "success",
-     "name": "Complete job",
-     "number": 9,
-     "status": "completed"
-    }
-   ],
-   "url": "https://github.com/OWNER/REPO/actions/runs/46706031192/job/142852290045"
+   "run_attempt": 4,
+   "started_at": "2026-12-01T20:06:04Z",
+   "status": "completed"
   },
   {
-   "completedAt": "2026-12-01T17:55:00Z",
+   "completed_at": "2026-12-01T20:07:43Z",
    "conclusion": "success",
-   "databaseId": 142852290046,
+   "html_url": "https://github.com/dug-21/unimatrix/actions/runs/46733828603/job/142988077402",
+   "id": 142988077402,
+   "name": "t1 / node-package (os=ubuntu-latest, node=20)",
+   "run_attempt": 4,
+   "started_at": "2026-12-01T20:06:43Z",
+   "status": "completed"
+  },
+  {
+   "completed_at": "2026-12-01T20:22:07Z",
+   "conclusion": "success",
+   "html_url": "https://github.com/dug-21/unimatrix/actions/runs/46733828603/job/142988077433",
+   "id": 142988077433,
+   "name": "t1 / node-hook-client (os=macos-latest, node=24)",
+   "run_attempt": 4,
+   "started_at": "2026-12-01T20:21:26Z",
+   "status": "completed"
+  },
+  {
+   "completed_at": "2026-12-01T20:07:01Z",
+   "conclusion": "success",
+   "html_url": "https://github.com/dug-21/unimatrix/actions/runs/46733828603/job/142988077452",
+   "id": 142988077452,
+   "name": "t1 / node-package (os=ubuntu-latest, node=24)",
+   "run_attempt": 4,
+   "started_at": "2026-12-01T20:06:03Z",
+   "status": "completed"
+  },
+  {
+   "completed_at": "2026-12-01T20:49:33Z",
+   "conclusion": "success",
+   "html_url": "https://github.com/dug-21/unimatrix/actions/runs/46733828603/job/142988077486",
+   "id": 142988077486,
+   "name": "t1 / node-hook-client (os=macos-latest, node=20)",
+   "run_attempt": 4,
+   "started_at": "2026-12-01T20:48:50Z",
+   "status": "completed"
+  },
+  {
+   "completed_at": "2026-12-01T20:07:32Z",
+   "conclusion": "success",
+   "html_url": "https://github.com/dug-21/unimatrix/actions/runs/46733828603/job/142988077549",
+   "id": 142988077549,
+   "name": "t1 / node-package (os=ubuntu-latest, node=22)",
+   "run_attempt": 4,
+   "started_at": "2026-12-01T20:06:27Z",
+   "status": "completed"
+  },
+  {
+   "completed_at": "2026-12-01T20:06:34Z",
+   "conclusion": "success",
+   "html_url": "https://github.com/dug-21/unimatrix/actions/runs/46733828603/job/142988077703",
+   "id": 142988077703,
+   "name": "t1 / node-hook-client (os=ubuntu-latest, node=24)",
+   "run_attempt": 4,
+   "started_at": "2026-12-01T20:06:03Z",
+   "status": "completed"
+  },
+  {
+   "completed_at": "2026-12-01T20:17:15Z",
+   "conclusion": "success",
+   "html_url": "https://github.com/dug-21/unimatrix/actions/runs/46733828603/job/142988078389",
+   "id": 142988078389,
+   "name": "t1 / node-hook-client (os=macos-latest, node=22)",
+   "run_attempt": 4,
+   "started_at": "2026-12-01T20:16:38Z",
+   "status": "completed"
+  },
+  {
+   "completed_at": "2026-12-01T20:14:06Z",
+   "conclusion": "success",
+   "html_url": "https://github.com/dug-21/unimatrix/actions/runs/46733828603/job/142988078400",
+   "id": 142988078400,
+   "name": "t1 / node-package (os=macos-latest, node=20)",
+   "run_attempt": 4,
+   "started_at": "2026-12-01T20:12:45Z",
+   "status": "completed"
+  },
+  {
+   "completed_at": "2026-12-01T20:22:29Z",
+   "conclusion": "success",
+   "html_url": "https://github.com/dug-21/unimatrix/actions/runs/46733828603/job/142988078456",
+   "id": 142988078456,
+   "name": "t1 / negative-proof",
+   "run_attempt": 4,
+   "started_at": "2026-12-01T20:13:14Z",
+   "status": "completed"
+  },
+  {
+   "completed_at": "2026-12-01T20:19:04Z",
+   "conclusion": "success",
+   "html_url": "https://github.com/dug-21/unimatrix/actions/runs/46733828603/job/142988078496",
+   "id": 142988078496,
+   "name": "t1 / node-package (os=macos-latest, node=18)",
+   "run_attempt": 4,
+   "started_at": "2026-12-01T20:17:47Z",
+   "status": "completed"
+  },
+  {
+   "completed_at": "2026-12-01T20:06:58Z",
+   "conclusion": "success",
+   "html_url": "https://github.com/dug-21/unimatrix/actions/runs/46733828603/job/142988078782",
+   "id": 142988078782,
+   "name": "t1 / node-hook-client (os=windows-latest, node=22)",
+   "run_attempt": 4,
+   "started_at": "2026-12-01T20:06:03Z",
+   "status": "completed"
+  },
+  {
+   "completed_at": "2026-12-01T20:06:54Z",
+   "conclusion": "success",
+   "html_url": "https://github.com/dug-21/unimatrix/actions/runs/46733828603/job/142988078840",
+   "id": 142988078840,
+   "name": "t1 / node-hook-client (os=windows-latest, node=18)",
+   "run_attempt": 4,
+   "started_at": "2026-12-01T20:06:03Z",
+   "status": "completed"
+  },
+  {
+   "completed_at": "2026-12-01T20:13:40Z",
+   "conclusion": "success",
+   "html_url": "https://github.com/dug-21/unimatrix/actions/runs/46733828603/job/142988078885",
+   "id": 142988078885,
+   "name": "t1 / node-wiring-local",
+   "run_attempt": 4,
+   "started_at": "2026-12-01T20:13:14Z",
+   "status": "completed"
+  },
+  {
+   "completed_at": "2026-12-01T20:25:18Z",
+   "conclusion": "success",
+   "html_url": "https://github.com/dug-21/unimatrix/actions/runs/46733828603/job/142988078940",
+   "id": 142988078940,
+   "name": "t1 / node-package (os=macos-latest, node=24)",
+   "run_attempt": 4,
+   "started_at": "2026-12-01T20:24:10Z",
+   "status": "completed"
+  },
+  {
+   "completed_at": "2026-12-01T20:18:29Z",
+   "conclusion": "success",
+   "html_url": "https://github.com/dug-21/unimatrix/actions/runs/46733828603/job/142988079326",
+   "id": 142988079326,
+   "name": "t1 / infra-smoke",
+   "run_attempt": 4,
+   "started_at": "2026-12-01T20:13:14Z",
+   "status": "completed"
+  },
+  {
+   "completed_at": "2026-12-01T20:13:34Z",
+   "conclusion": "success",
+   "html_url": "https://github.com/dug-21/unimatrix/actions/runs/46733828603/job/142988079579",
+   "id": 142988079579,
+   "name": "t1 / contract",
+   "run_attempt": 4,
+   "started_at": "2026-12-01T20:13:14Z",
+   "status": "completed"
+  },
+  {
+   "completed_at": "2026-12-01T20:13:42Z",
+   "conclusion": "success",
+   "html_url": "https://github.com/dug-21/unimatrix/actions/runs/46733828603/job/142988079974",
+   "id": 142988079974,
+   "name": "t1 / parity-layer2",
+   "run_attempt": 4,
+   "started_at": "2026-12-01T20:13:14Z",
+   "status": "completed"
+  },
+  {
+   "completed_at": "2026-12-01T20:07:04Z",
+   "conclusion": "success",
+   "html_url": "https://github.com/dug-21/unimatrix/actions/runs/46733828603/job/142988080218",
+   "id": 142988080218,
+   "name": "t1 / node-hook-client (os=windows-latest, node=20)",
+   "run_attempt": 4,
+   "started_at": "2026-12-01T20:06:04Z",
+   "status": "completed"
+  },
+  {
+   "completed_at": "2026-12-01T20:13:40Z",
+   "conclusion": "success",
+   "html_url": "https://github.com/dug-21/unimatrix/actions/runs/46733828603/job/142988080730",
+   "id": 142988080730,
+   "name": "t1 / init-temp-home",
+   "run_attempt": 4,
+   "started_at": "2026-12-01T20:13:14Z",
+   "status": "completed"
+  },
+  {
+   "completed_at": "2026-12-01T20:06:53Z",
+   "conclusion": "success",
+   "html_url": "https://github.com/dug-21/unimatrix/actions/runs/46733828603/job/142988081046",
+   "id": 142988081046,
+   "name": "t1 / node-hook-client (os=windows-latest, node=24)",
+   "run_attempt": 4,
+   "started_at": "2026-12-01T20:06:04Z",
+   "status": "completed"
+  },
+  {
+   "completed_at": "2026-12-01T20:06:20Z",
+   "conclusion": "success",
+   "html_url": "https://github.com/dug-21/unimatrix/actions/runs/46733828603/job/142988136545",
+   "id": 142988136545,
+   "name": "t1 / ci-selftest",
+   "run_attempt": 4,
+   "started_at": "2026-12-01T20:06:03Z",
+   "status": "completed"
+  },
+  {
+   "completed_at": "2026-12-01T20:22:17Z",
+   "conclusion": "success",
+   "html_url": "https://github.com/dug-21/unimatrix/actions/runs/46733828603/job/142988139967",
+   "id": 142988139967,
+   "name": "t1 / node-hook-client (os=macos-latest, node=18)",
+   "run_attempt": 4,
+   "started_at": "2026-12-01T20:21:27Z",
+   "status": "completed"
+  },
+  {
+   "completed_at": "2026-12-01T20:06:24Z",
+   "conclusion": "success",
+   "html_url": "https://github.com/dug-21/unimatrix/actions/runs/46733828603/job/142988140159",
+   "id": 142988140159,
+   "name": "t1 / node-wiring-e2e (os=ubuntu-latest, node=20)",
+   "run_attempt": 4,
+   "started_at": "2026-12-01T20:06:04Z",
+   "status": "completed"
+  },
+  {
+   "completed_at": "2026-12-01T20:07:45Z",
+   "conclusion": "success",
+   "html_url": "https://github.com/dug-21/unimatrix/actions/runs/46733828603/job/142988141648",
+   "id": 142988141648,
+   "name": "t1 / node-package (os=ubuntu-latest, node=18)",
+   "run_attempt": 4,
+   "started_at": "2026-12-01T20:06:41Z",
+   "status": "completed"
+  },
+  {
+   "completed_at": "2026-12-01T20:06:38Z",
+   "conclusion": "success",
+   "html_url": "https://github.com/dug-21/unimatrix/actions/runs/46733828603/job/142988144960",
+   "id": 142988144960,
+   "name": "t1 / node-hook-client (os=ubuntu-latest, node=20)",
+   "run_attempt": 4,
+   "started_at": "2026-12-01T20:06:03Z",
+   "status": "completed"
+  },
+  {
+   "completed_at": "2026-12-01T20:12:46Z",
+   "conclusion": "success",
+   "html_url": "https://github.com/dug-21/unimatrix/actions/runs/46733828603/job/142988145819",
+   "id": 142988145819,
+   "name": "t1 / rust-test",
+   "run_attempt": 4,
+   "started_at": "2026-12-01T20:06:44Z",
+   "status": "completed"
+  },
+  {
+   "completed_at": "2026-12-01T20:06:20Z",
+   "conclusion": "success",
+   "html_url": "https://github.com/dug-21/unimatrix/actions/runs/46733828603/job/142988146562",
+   "id": 142988146562,
+   "name": "t1 / size-ratchet",
+   "run_attempt": 4,
+   "started_at": "2026-12-01T20:06:04Z",
+   "status": "completed"
+  },
+  {
+   "completed_at": "2026-12-01T20:06:34Z",
+   "conclusion": "success",
+   "html_url": "https://github.com/dug-21/unimatrix/actions/runs/46733828603/job/142988148089",
+   "id": 142988148089,
+   "name": "t1 / node-hook-client (os=ubuntu-latest, node=18)",
+   "run_attempt": 4,
+   "started_at": "2026-12-01T20:06:03Z",
+   "status": "completed"
+  },
+  {
+   "completed_at": "2026-12-01T20:06:56Z",
+   "conclusion": "success",
+   "html_url": "https://github.com/dug-21/unimatrix/actions/runs/46733828603/job/142988149206",
+   "id": 142988149206,
+   "name": "t1 / toolchain-guard",
+   "run_attempt": 4,
+   "started_at": "2026-12-01T20:06:44Z",
+   "status": "completed"
+  },
+  {
+   "completed_at": "2026-12-01T20:17:44Z",
+   "conclusion": "success",
+   "html_url": "https://github.com/dug-21/unimatrix/actions/runs/46733828603/job/142988151348",
+   "id": 142988151348,
+   "name": "t1 / node-wiring-e2e (os=macos-latest, node=24)",
+   "run_attempt": 4,
+   "started_at": "2026-12-01T20:17:18Z",
+   "status": "completed"
+  },
+  {
+   "completed_at": "2026-12-01T20:06:57Z",
+   "conclusion": "success",
+   "html_url": "https://github.com/dug-21/unimatrix/actions/runs/46733828603/job/142988155236",
+   "id": 142988155236,
+   "name": "t1 / node-wiring-e2e (os=windows-latest, node=20)",
+   "run_attempt": 4,
+   "started_at": "2026-12-01T20:06:04Z",
+   "status": "completed"
+  },
+  {
+   "completed_at": "2026-12-01T20:07:07Z",
+   "conclusion": "success",
+   "html_url": "https://github.com/dug-21/unimatrix/actions/runs/46733828603/job/142988166095",
+   "id": 142988166095,
+   "name": "t1 / node-wiring-e2e (os=ubuntu-latest, node=24)",
+   "run_attempt": 4,
+   "started_at": "2026-12-01T20:06:45Z",
+   "status": "completed"
+  },
+  {
+   "completed_at": "2026-12-01T20:13:11Z",
+   "conclusion": "success",
+   "html_url": "https://github.com/dug-21/unimatrix/actions/runs/46733828603/job/142988167570",
+   "id": 142988167570,
+   "name": "t1 / build",
+   "run_attempt": 4,
+   "started_at": "2026-12-01T20:06:26Z",
+   "status": "completed"
+  },
+  {
+   "completed_at": "2026-12-01T20:06:41Z",
+   "conclusion": "success",
+   "html_url": "https://github.com/dug-21/unimatrix/actions/runs/46733828603/job/142988169213",
+   "id": 142988169213,
+   "name": "t1 / node-hook-client (os=ubuntu-latest, node=22)",
+   "run_attempt": 4,
+   "started_at": "2026-12-01T20:06:04Z",
+   "status": "completed"
+  },
+  {
+   "completed_at": "2026-12-01T20:06:43Z",
+   "conclusion": "success",
+   "html_url": "https://github.com/dug-21/unimatrix/actions/runs/46733828603/job/142988171441",
+   "id": 142988171441,
+   "name": "t1 / node-wiring-e2e (os=windows-latest, node=24)",
+   "run_attempt": 4,
+   "started_at": "2026-12-01T20:06:04Z",
+   "status": "completed"
+  },
+  {
+   "completed_at": "2026-12-01T20:20:02Z",
+   "conclusion": "success",
+   "html_url": "https://github.com/dug-21/unimatrix/actions/runs/46733828603/job/142988177217",
+   "id": 142988177217,
+   "name": "t1 / latency (os=macos-latest, node=22)",
+   "run_attempt": 4,
+   "started_at": "2026-12-01T20:19:07Z",
+   "status": "completed"
+  },
+  {
+   "completed_at": "2026-12-01T20:06:13Z",
+   "conclusion": "success",
+   "html_url": "https://github.com/dug-21/unimatrix/actions/runs/46733828603/job/142988178180",
+   "id": 142988178180,
+   "name": "t1 / inference-sites",
+   "run_attempt": 4,
+   "started_at": "2026-12-01T20:06:03Z",
+   "status": "completed"
+  },
+  {
+   "completed_at": "2026-12-01T20:07:55Z",
+   "conclusion": "success",
+   "html_url": "https://github.com/dug-21/unimatrix/actions/runs/46733828603/job/142988178528",
+   "id": 142988178528,
+   "name": "t1 / rust-clippy",
+   "run_attempt": 4,
+   "started_at": "2026-12-01T20:06:03Z",
+   "status": "completed"
+  },
+  {
+   "completed_at": "2026-12-01T21:05:33Z",
+   "conclusion": "success",
+   "html_url": "https://github.com/dug-21/unimatrix/actions/runs/46733828603/job/142991891939",
+   "id": 142991891939,
    "name": "t1 / t1-verdict",
-   "startedAt": "2026-12-01T17:41:15Z",
-   "status": "completed",
-   "steps": [
-    {
-     "conclusion": "success",
-     "name": "Set up job",
-     "number": 1,
-     "status": "completed"
-    },
-    {
-     "conclusion": "success",
-     "name": "Run just t1-verdict",
-     "number": 4,
-     "status": "completed"
-    },
-    {
-     "conclusion": "success",
-     "name": "Complete job",
-     "number": 9,
-     "status": "completed"
-    }
-   ],
-   "url": "https://github.com/OWNER/REPO/actions/runs/46706031192/job/142852290046"
+   "run_attempt": 4,
+   "started_at": "2026-12-01T21:05:17Z",
+   "status": "completed"
   }
  ]
 }

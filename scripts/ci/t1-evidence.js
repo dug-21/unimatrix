@@ -110,8 +110,9 @@ function main() {
     lib.error(GATE, 'registry', lib.ghEscape(`cannot load registry: ${e.message}`));
   }
   const head = run('git', ['rev-parse', 'HEAD']).trim();
+  // No `--commit`: older gh lacks it; select() filters by headSha (absent -> blocker, fail-safe).
   const wf = process.env.T1_EVIDENCE_FORK === '1' ? 't1-pr.yml' : 't1.yml';
-  const runs = parse(run('gh', ['run', 'list', '--workflow', wf, '--commit', head, '--limit', '50',
+  const runs = parse(run('gh', ['run', 'list', '--workflow', wf, '--limit', '100',
     '--json', 'databaseId,status,conclusion,headSha,event,headBranch,createdAt,url']), 'gh run list');
   const sel = select(runs, head);
   if (!sel.run) {
@@ -120,10 +121,13 @@ function main() {
   }
   for (const o of sel.others) console.log(`older run ${o.databaseId} (${o.event}) ${o.conclusion}`);
   const id = String(sel.run.databaseId);
-  const view = parse(run('gh', ['run', 'view', id, '--json', 'jobs,url']), 'gh run view');
+  // Paginated jobs API, latest attempt per job: `gh run view --json jobs` truncates at 30 jobs.
+  const jobs = parse(`[${run('gh', ['api', '--paginate', `repos/{owner}/{repo}/actions/runs/${id}/jobs?filter=latest&per_page=100`,
+    '--jq', '.jobs[] | {id, name, status, conclusion, run_attempt, started_at, completed_at, html_url}'])
+    .trim().split('\n').filter(Boolean).join(',')}]`, 'gh api jobs');
   const attempt = run('gh', ['api', `repos/{owner}/{repo}/actions/runs/${id}`, '--jq', '.run_attempt']).trim() || '?';
-  console.log(`run ${id} attempt ${attempt} event ${sel.run.event} ${view.url || sel.run.url || ''}`);
-  const cls = classifyJobs(view.jobs, registry);
+  console.log(`run ${id} attempt ${attempt} event ${sel.run.event} ${sel.run.url || ''}`);
+  const cls = classifyJobs(jobs, registry);
   for (const r of cls.rows) console.log(`${r.name.padEnd(56)} ${r.mode.padEnd(11)} ${r.conclusion || r.status}`);
   const blockers = [...sel.blockers, ...cls.blockers];
   if (blockers.length) {
