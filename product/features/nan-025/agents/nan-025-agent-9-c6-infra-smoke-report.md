@@ -28,3 +28,19 @@ No edits to the justfile, the infra-001 harness, suites or pytest.ini, or gate-l
 ## Knowledge Stewardship
 - Queried: mcp__unimatrix__context_briefing failed with "pool timed out while waiting for an open connection", so Unimatrix was unavailable. The ADR index was read from the file (ADR-008 #5989 applies).
 - Stored: nothing. The json-report collected/deselected trap is worth storing as a pattern (topic infra-001), but Unimatrix was unavailable.
+
+## Stage 3c rework 1 (R-01/R-26, AC-13, canary 11)
+Defect: infra-smoke ran without a lock-verified model, so the negative-proof positive control passed with no model cache.
+Fix:
+- `model-ensure.sh --verify-only`: read-only presence and sha256 check. It never runs mkdir and never downloads; any miss gives ERROR (exit 2). The download-on-miss mode is unchanged.
+- `infra-smoke.sh` runs that check before the python checks, so it works without pytest. On failure it prints `T1-GATE infra-smoke ERROR model <reason>` and exits 2. The same applies to infra-suite.
+- `MODEL_LOCK` env override, used only by selftests.
+- New selftests: model missing gives ERROR, sha mismatch gives ERROR, a verified model proceeds.
+- C6 pseudocode and test plan updated (S-8, S-9, IS-6b).
+
+Results:
+- `node --test scripts/ci/test/`: 157 pass, 0 fail.
+- Empty cache: `just infra-smoke` exits 2 with `ERROR model verify locked model not in cache (missing .../model.onnx)`. The cache stayed empty (no download).
+- Warm cache: `just infra-smoke` PASS, 37 of 37, 276 s.
+- `just negative-proof` with the cache: PASS for a, b1, b2, 540 s.
+- t1-jobs.yml: both infra-smoke (line 123) and negative-proof (line 222) provision `model: 'true'`. No job runs infra-suite.

@@ -19,13 +19,17 @@ fi
 
 need_cmd "$GATE" python3
 need_cmd "$GATE" node
+[ -n "${UNIMATRIX_BINARY:-}" ] || gate_error "$GATE" env "UNIMATRIX_BINARY unset"
+[ -x "$UNIMATRIX_BINARY" ] || gate_error "$GATE" env "UNIMATRIX_BINARY not executable"
+[ -n "${UNIMATRIX_MODEL_CACHE:-}" ] || gate_error "$GATE" env "UNIMATRIX_MODEL_CACHE unset"
+# Missing model is a missing prerequisite (FR-29/30): read-only verify, never download.
+mv_out=$(bash scripts/ci/model-ensure.sh --verify-only 2>&1) \
+  || gate_error "$GATE" model "$(gh_escape "$(tail -n1 <<<"$mv_out" | sed 's/^T1-GATE model-ensure ERROR //')")"
+
 python3 -c 'import sys; sys.exit(sys.version_info < (3, 11))' \
   || gate_error "$GATE" prereq "python>=3.11 required (tomllib)"
 python3 -c 'import pytest, pytest_timeout, pytest_jsonreport' 2>/dev/null \
   || gate_error "$GATE" prereq "pytest deps missing; run just py-deps"
-[ -n "${UNIMATRIX_BINARY:-}" ] || gate_error "$GATE" env "UNIMATRIX_BINARY unset"
-[ -x "$UNIMATRIX_BINARY" ] || gate_error "$GATE" env "UNIMATRIX_BINARY not executable"
-[ -n "${UNIMATRIX_MODEL_CACHE:-}" ] || gate_error "$GATE" env "UNIMATRIX_MODEL_CACHE unset"
 
 OUT="${T1_OUT:-$ROOT/target/t1-out}"
 mkdir -p "$OUT" || gate_error "$GATE" out "cannot create T1_OUT"

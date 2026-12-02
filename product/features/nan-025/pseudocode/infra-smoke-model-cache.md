@@ -14,6 +14,7 @@ need_cmd $GATE python3
 python3 -c 'import sys; sys.exit(sys.version_info < (3,11))' || gate_error $GATE prereq "python>=3.11 required"
 python3 -c 'import pytest, pytest_timeout, pytest_jsonreport' || gate_error $GATE prereq "run just py-deps"
 [ -n "$UNIMATRIX_BINARY" ] || gate_error $GATE env "UNIMATRIX_BINARY unset"   # binary-verify ran as recipe dep
+bash model-ensure.sh --verify-only || gate_error $GATE model "<reason>"   # read-only; never downloads (FR-29/30, R-26; Stage 3c rework 1)
 OUT=$T1_OUT; mkdir -p $OUT; R=$OUT/smoke-report.json; rm -f $R
 sel=( suites/ -m "$INFRA_SMOKE_MARK" )
 [ -f scripts/ci/infra-smoke-deselect.txt ] && for id in non-comment lines: sel+=( --deselect "$id" )
@@ -57,7 +58,8 @@ Implementer: obtain hashes by running `unimatrix model-download` into an empty `
 ```
 source gate-lib.sh
 C="$UNIMATRIX_MODEL_CACHE"; [ -n "$C" ] || gate_error model-ensure env "UNIMATRIX_MODEL_CACHE unset"
-L=scripts/ci/model.lock
+L=${MODEL_LOCK:-scripts/ci/model.lock}   # override: selftests only
+--verify-only: no mkdir, no download; any miss -> gate_error model-ensure verify (exit 2)
 verify(): node -e over L: for each model, file: compute sha256 of C/dir/file;
           prints "ok" / "missing <f>" / "mismatch <f>"; exit 0 all ok, 1 any miss/mismatch, 2 lock invalid
 verify; v=$?

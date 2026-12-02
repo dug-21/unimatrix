@@ -14,6 +14,8 @@ Feed `infra-smoke.sh` classification fixture `smoke-report.json` + pytest exit c
 | S-5 | 0 or 5 | collected 0 | ERROR, exit 2 |
 | S-6 | 2, 3, 4 | any | ERROR, exit 2 |
 | S-7 | 1 | report file missing | ERROR, exit 2 |
+| S-8 | — | model missing / sha mismatch in `UNIMATRIX_MODEL_CACHE` | `T1-GATE infra-smoke ERROR model`, exit 2, pytest not run (R-26) |
+| S-9 | — | lock-verified model | proceeds past model check |
 
 ## LOCAL
 | ID | Assert |
@@ -23,6 +25,7 @@ Feed `infra-smoke.sh` classification fixture `smoke-report.json` + pytest exit c
 | IS-3 (R-12 s3) | corrupt one file in model cache -> `just model-ensure` re-downloads, verify PASS |
 | IS-4 | tamper `model.lock` sha -> `model-ensure` exit 2 after retries |
 | IS-5 | Python 3.10 interpreter -> `py-deps`/`infra-smoke` exit 2 naming 3.11 requirement (tomllib) |
+| IS-6b (R-26 s4, canary 11) | `UNIMATRIX_MODEL_CACHE` = empty dir -> `just infra-smoke` ERROR model, exit 2, no download |
 | IS-6 | `INFRA_SMOKE_MARK="nonexistentmark"` -> collected 0 -> ERROR |
 | IS-7 | Stage 3c suites: `just infra-suite "protocol tools lifecycle"` pass (lint remediation behavior-neutral) |
 
