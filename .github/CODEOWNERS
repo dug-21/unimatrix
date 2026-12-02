@@ -1,0 +1,4 @@
+# CI machinery is reviewed by the repo owner (D-042).
+/.github/ @dug-21
+/scripts/ci/ @dug-21
+/justfile @dug-21

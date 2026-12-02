@@ -36,3 +36,13 @@
 | D-032 | design | Brief NOT-in-scope drops beyond D-024 | Shim selftest drop accepted (covered by canary 11 + shim-log assertion). Override validation KEPT: every nextest serial-group filter must match ≥1 test | human | D-024 | Renamed test silently leaving serial group causes flakes |
 | D-033 | design | D-022 follow-up issue | Must actually be filed before delivery; brief must cite its number | human | D-022 | Brief claimed "filed"; no issue existed |
 | D-034 | design | Canary branch count (D-027 ~9 vs 16 scenarios after D-030) | Approve up to 16 short-lived canary branches (one per scenario); deleted after evidence captured. Amends D-027; ratifies D-030 | human | D-027; D-030 | Isolated, readable failures |
+| D-035 | delivery | Quarantine entries reuse existing issues #757/#833 (plus new #1072/#1073) rather than one new issue per entry | Accept: each quarantine entry is issue-linked | uni-zero-delivery | ADR-007 #6023; D-014 | Requirement is issue linkage, consumable by nan-029 |
+| D-036 | delivery | rustfmt 1.89.0 pin grew cycle_review_index.rs by 6 lines | Accept approved_raises entry linked to #1071 | uni-zero-delivery | D-023; D-028 | Rule permits raise with linked issue |
+| D-037 | delivery | macOS cells cancelled by GitHub runner capacity; cleared by `gh run rerun --failed` | Not a gate waiver: every cell passed on rerun; final HEAD f50d0185 all checks pass (t1-pr skipped by design for same-repo heads) | uni-zero-delivery | ADR-003 #6022; D-025 | Evidence is green, nothing waived |
+| D-038 | delivery | Security finding 1: checkout persists job token | Fix in PR #1075: `persist-credentials: false` on every checkout | human | — | PR code never runs with a token on disk |
+| D-039 | delivery | Security finding 2: py-deps without hashes | Defer to #1076 | human | — | CI-only deps, versions pinned |
+| D-040 | delivery | Security finding 3: cargo-deny advisories warn-only | Defer to #1076 | human | — | 24 current advisories need triage before deny |
+| D-041 | delivery | Security finding 4: #757 TLS convergence test quarantined | Defer; quarantine stands; relabel #757 as `bug` + `goal:personal-cloud` | human | — | Possible first-boot race hits N7; not a flake |
+| D-042 | delivery | Security finding 5: T1 not required, no CODEOWNERS | Add CODEOWNERS (.github/**, scripts/ci/**, justfile) in PR #1075; human makes `t1 / t1-verdict` required at merge; PL-SHIP not proven until required | human | — | Last step of nan-025's goal |
+| D-043 | delivery | Security finding 6: justfile arg interpolation | Accept | human | — | Local-only, operator-supplied input |
+| D-044 | delivery | #1076 labelling | Add `goal:platform` | human | — | Visibility in goal view |
