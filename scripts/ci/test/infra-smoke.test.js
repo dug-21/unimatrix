@@ -98,3 +98,59 @@ test('CLI: exit code and marker match verdict; timing file written', () => {
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+// Model prerequisite (FR-29/30, R-26): infra-smoke must ERROR, never run, without a verified model.
+function smokeWithModel(setup) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'smoke-model-'));
+  try {
+    const bin = path.join(dir, 'bin');
+    fs.mkdirSync(bin);
+    // Stub python3 fails the version gate, so a run that clears the model check stops there.
+    fs.writeFileSync(path.join(bin, 'python3'), '#!/bin/sh\nexit 1\n', { mode: 0o755 });
+    const cache = path.join(dir, 'cache');
+    fs.mkdirSync(cache);
+    const lock = path.join(dir, 'model.lock');
+    setup(cache, lock);
+    const env = {
+      ...process.env,
+      PATH: `${bin}${path.delimiter}${process.env.PATH}`,
+      UNIMATRIX_BINARY: process.execPath,
+      UNIMATRIX_MODEL_CACHE: cache,
+      MODEL_LOCK: lock,
+      T1_OUT: path.join(dir, 'out'),
+    };
+    const p = spawnSync('bash', [path.join(__dirname, '..', 'infra-smoke.sh')], { encoding: 'utf8', env });
+    return { status: p.status, marker: p.stdout.trim().split('\n').pop() };
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+function writeLock(lock, sha) {
+  fs.writeFileSync(lock, JSON.stringify({ version: 1, models: [{ dir: 'm', source: 's', files: { 'f.bin': sha } }] }));
+}
+
+test('model missing from cache -> infra-smoke ERROR model, exit 2', () => {
+  const r = smokeWithModel((cache, lock) => writeLock(lock, 'a'.repeat(64)));
+  assert.strictEqual(r.status, 2);
+  assert.match(r.marker, /^T1-GATE infra-smoke ERROR model /);
+});
+
+test('model sha mismatch -> infra-smoke ERROR model, exit 2', () => {
+  const r = smokeWithModel((cache, lock) => {
+    fs.mkdirSync(path.join(cache, 'm'));
+    fs.writeFileSync(path.join(cache, 'm', 'f.bin'), 'tampered');
+    writeLock(lock, 'a'.repeat(64));
+  });
+  assert.strictEqual(r.status, 2);
+  assert.match(r.marker, /^T1-GATE infra-smoke ERROR model /);
+});
+
+test('verified model -> infra-smoke proceeds past the model check', () => {
+  const r = smokeWithModel((cache, lock) => {
+    fs.mkdirSync(path.join(cache, 'm'));
+    fs.writeFileSync(path.join(cache, 'm', 'f.bin'), 'weights');
+    writeLock(lock, require('crypto').createHash('sha256').update('weights').digest('hex'));
+  });
+  assert.match(r.marker, /^T1-GATE infra-smoke ERROR prereq python/);
+});
