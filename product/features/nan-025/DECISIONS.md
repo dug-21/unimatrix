@@ -46,3 +46,7 @@
 | D-042 | delivery | Security finding 5: T1 not required, no CODEOWNERS | Add CODEOWNERS (.github/**, scripts/ci/**, justfile) in PR #1075; human makes `t1 / t1-verdict` required at merge; PL-SHIP not proven until required | human | — | Last step of nan-025's goal |
 | D-043 | delivery | Security finding 6: justfile arg interpolation | Accept | human | — | Local-only, operator-supplied input |
 | D-044 | delivery | #1076 labelling | Add `goal:platform` | human | — | Visibility in goal view |
+| D-045 | delivery | AC-10 real-HOME isolation check narrowed to install.json/bin/pkg metadata + absence of test hash dirs (absent-case = full guarantee on CI) | Accept | human | — | Covers everything init writes; full-dir compare fails on dev hosts |
+| D-046 | delivery | AC-14 canary 15 expectation: negative-proof ERROR via positive control (not PASS) | Accept; update AC-14 text | human | — | Broken control correctly reports ERROR; bug caught at init-temp-home |
+| D-047 | delivery | Quarantine #833, #1072, #1073 | Accept | human | ADR-007 #6023 | Test-quality flakes; required gate needs stable signal |
+| D-048 | delivery | Gate 3c "not feature defects" (vector compact search, server eval corpus) | Pending: rerun both on main first; then human decides | human | — | Evidence before H8 classification |
