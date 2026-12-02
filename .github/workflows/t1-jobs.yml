@@ -23,6 +23,8 @@ jobs:
       mode: gating
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
       - uses: ./.github/actions/t1-provision
         with:
           rust: 'true'
@@ -47,6 +49,8 @@ jobs:
       mode: gating
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
       - uses: ./.github/actions/t1-provision
         with:
           rust: 'true'
@@ -61,6 +65,8 @@ jobs:
       mode: gating
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
       - uses: ./.github/actions/t1-provision
         with:
           rust: 'true'
@@ -76,6 +82,8 @@ jobs:
       mode: gating
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
       - uses: ./.github/actions/t1-provision
         with:
           rust: 'true'
@@ -99,6 +107,8 @@ jobs:
       mode: warn
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
       - uses: ./.github/actions/t1-provision
         with:
           nextest-deny: 'true'
@@ -116,6 +126,8 @@ jobs:
       mode: gating
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
       - uses: ./.github/actions/t1-provision
         with:
           ort: 'true'
@@ -139,6 +151,8 @@ jobs:
       mode: gating
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
       - uses: ./.github/actions/t1-provision
         with:
           ort: 'true'
@@ -156,6 +170,8 @@ jobs:
       mode: gating
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
       - uses: ./.github/actions/t1-provision
         with:
           ort: 'true'
@@ -173,6 +189,8 @@ jobs:
       mode: gating
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
       - uses: ./.github/actions/t1-provision
         with:
           ort: 'true'
@@ -190,6 +208,8 @@ jobs:
       mode: gating
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
       - uses: ./.github/actions/t1-provision
         with:
           ort: 'true'
@@ -206,6 +226,7 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
+          persist-credentials: false
           fetch-depth: 0
       - uses: ./.github/actions/t1-provision
       - id: scope
@@ -235,6 +256,8 @@ jobs:
       mode: gating
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
       - uses: ./.github/actions/t1-provision
       - run: just inference-sites
 
@@ -246,6 +269,8 @@ jobs:
       mode: gating
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
       - uses: ./.github/actions/t1-provision
       - run: just toolchain-guard
 
@@ -258,6 +283,7 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
+          persist-credentials: false
           fetch-depth: 0
       - uses: ./.github/actions/t1-provision
         with:
@@ -274,6 +300,7 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
+          persist-credentials: false
           fetch-depth: 0
       - uses: ./.github/actions/t1-provision
         with:
@@ -296,6 +323,8 @@ jobs:
       mode: gating
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
       - uses: ./.github/actions/t1-provision
         with:
           node: 'true'
@@ -315,6 +344,8 @@ jobs:
       mode: gating
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
       - uses: ./.github/actions/t1-provision
         with:
           node: 'true'
@@ -329,6 +360,8 @@ jobs:
       mode: gating
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
       - uses: ./.github/actions/t1-provision
         with:
           node: 'true'
@@ -351,6 +384,8 @@ jobs:
       mode: gating
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
       - uses: ./.github/actions/t1-provision
         with:
           node: 'true'
@@ -374,6 +409,8 @@ jobs:
       mode: report-only
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
       - uses: ./.github/actions/t1-provision
         with:
           node: 'true'
@@ -416,6 +453,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
       - uses: ./.github/actions/t1-provision
         with:
           node: 'true'
