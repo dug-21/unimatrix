@@ -18,3 +18,4 @@ Unimatrix entries consulted: #6018, #6015, #5915.
 ## Finalization (2026-12-02)
 - `just t1-evidence` on HEAD f9df2cee: PASS run=46780347155 attempt=1.
 - Canaries 16/16 meet expectation (canary-evidence.md). All ACs PASS except AC-16 OPEN (measured 18.0 min, model cache cold) and AC-09 PARTIAL (cache-hit path not cited). UO-04/07/13 post-merge.
+- Update: AC-09, AC-16 closed by warm run 46783151084 (413c2541, 13.0 min, model cache hit). All 25 ACs PASS; R-12 Full. t1-evidence citation for the report-only commit to be added after push.
