@@ -14,3 +14,7 @@ Unimatrix entries consulted: #6018, #6015, #5915.
 ## Knowledge Stewardship
 - Queried: mcp__unimatrix__context_briefing -- ADR-014 #6018, ADR-010 #6015, lesson #5915 (GH-RUN not config inspection)
 - Stored: nothing novel to store -- findings are feature-specific; doc defect is a rework item.
+
+## Finalization (2026-12-02)
+- `just t1-evidence` on HEAD f9df2cee: PASS run=46780347155 attempt=1.
+- Canaries 16/16 meet expectation (canary-evidence.md). All ACs PASS except AC-16 OPEN (measured 18.0 min, model cache cold) and AC-09 PARTIAL (cache-hit path not cited). UO-04/07/13 post-merge.
