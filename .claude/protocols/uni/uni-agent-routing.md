@@ -188,7 +188,6 @@ Phase 5:      Summary + outcome recording — RETRO ENDS
 |-------|------|-----|
 | `/uni-query-patterns` | BEFORE designing or implementing | uni-architect, uni-pseudocode, uni-rust-dev |
 | `/uni-store-adr` | AFTER each design decision | uni-architect |
-| `/uni-record-outcome` | END of every session | uni-scrum-master (coordinator), `/uni-review-pr`, `/uni-retro` |
 | `/uni-store-procedure` | After successful sessions (reusable techniques) | uni-scrum-master (coordinator), uni-bug-investigator |
 | `/uni-store-lesson` | After failures | uni-bug-investigator, uni-validator, uni-scrum-master (coordinator) |
 | `/uni-knowledge-search` | Exploring what's known | Any agent |

@@ -155,7 +155,6 @@ These are produced in Session 1 and validated against throughout Session 2:
 ├── uni-git/SKILL.md           # Git conventions
 ├── query-patterns/SKILL.md    # Check existing patterns before work
 ├── store-adr/SKILL.md         # Store architectural decisions
-├── record-outcome/SKILL.md    # Record session outcomes
 ├── store-procedure/SKILL.md   # Store reusable techniques
 ├── store-lesson/SKILL.md      # Store failure lessons
 ├── knowledge-search/SKILL.md  # Semantic search
