@@ -1,117 +1,114 @@
-# Unimatrix V2 — PRFAQ
+# The Development Farm — PRFAQ (with Unimatrix V2 implications)
 
-> **Status: DRAFT 0.1** — first pass for iteration. Launch framed at **GA** (external self-serve). Quotes are illustrative, not real customers. Open choices are marked **[?]** and collected at the end.
+> **Status: DRAFT 0.3.** Reframed again: working backwards from the **development farm** — ideas and research in, things the owner uses out, learning compounding throughout. Unimatrix is the farm's knowledge and learning layer; V2 is whatever Unimatrix must become for the farm to work. Requirements layered in: **secure** and **efficient**. Quotes illustrative. Open choices **[?]**.
+>
+> History: 0.1 framed external SaaS GA; 0.2 framed an organization of Programs; 0.3 frames the farm.
 
 ---
 
 ## Press Release
 
-### Unimatrix launches hosted memory that AI agents can trust — and that gets better every time they work
+### An idea goes in. A working, proven thing comes out. Every pass makes the farm smarter.
 
-*Sign in, run one command, and every agent on your project — in your editor, your CI pipeline, and your chat apps — shares one attributed, tamper-evident memory that learns what matters from how your team actually works.*
+*The development farm turns the owner's ideas, wild schemes and incoming research into tools they use, answers they wanted, and capabilities they need — with every step attributed, every claim backed by evidence, and every lesson available to the next idea.*
 
-**[City] — [GA date] [?]** — Unimatrix today announced general availability of Unimatrix, a hosted knowledge engine for AI agents. Teams building with coding agents, autonomous pipelines and chat assistants can now give all of them a shared, durable memory of decisions, patterns and lessons — with every entry attributed to who wrote it, chained so it cannot be silently altered, and correctable with full history. Unimatrix learns from real usage which knowledge helps, and when an agent says where it is in its work, Unimatrix delivers the relevant knowledge before the agent asks.
+**[Date] [?]** — The farm is wired end to end. The owner drops in an idea, a news item or a research lead. The garage scans and triages it, the proving grounds prove or kill it with real artifacts, design and delivery turn the survivors into working software, and the results land back with the owner. Each Program — Unimatrix, Jurati, collective, the garage, Med Search, whatever comes next — does its part independently and hands off through shared, governed channels instead of the owner carrying context between them by hand.
 
-**The problem.** AI agents forget everything between sessions. Teams compensate with hand-maintained files — `CLAUDE.md`, rules files, wikis — that go stale, contradict each other, and say nothing about who decided what or whether it still holds. Each agent re-learns the same lessons, relitigates settled decisions, and confidently repeats past mistakes. The knowledge an agent produces in CI never reaches the agent in the editor. And when an agent acts on bad knowledge, nobody can tell where it came from. Self-hosted memory tools ask teams to run and secure infrastructure; hosted ones ask them to trust a black box.
+**The problem.** The parts exist but are not connected. The garage finds a Unimatrix bug, and the owner carries it across. A lesson Jurati learns about gates stays in Jurati. Starting a new Program means a repo, a Unimatrix project, tokens, config and a collective adoption, all done by hand. Agents identify themselves by a name they type, so the farm can't enforce who may do what. Every Program re-pays the same token cost to rediscover context the farm already has. The owner is the integration layer — and the bottleneck.
 
-**The solution.** Unimatrix makes knowledge curation part of the work itself. Agents search, store and correct knowledge as they go: an architect agent records a decision, a reviewer agent captures a lesson from a failed gate, a CI job stores a finding. Every write is tied to an authenticated person, pipeline or service — not a name the agent typed. Knowledge is typed and linked (this supersedes that, this contradicts that), so agents see why something is true, not just that it was retrieved. Usage signals tune ranking per project, automatically. And because each project is its own isolated store, a project's knowledge and learning never leak into anyone else's.
+**The solution.** Three layers, each owned once:
+- **Direction and delivery (Jurati, owner):** intent, missions, delivery structure, attested agent identity.
+- **Governance and membership (collective):** which Programs exist, their identities, the shared vocabulary and versioned rules they adopt.
+- **Knowledge and learning (Unimatrix):** what every Program has decided, learned, proven and killed. Isolated per Program, shared by explicit grant, trustworthy by construction, and better ranked with every use.
 
-**How it works.** A developer runs `npx unimatrix init`, signs in with GitHub, and their project is attached — no server to run, no secrets in the repo. Claude Code, other MCP-capable agents, GitHub Actions (via OIDC, no stored tokens) and claude.ai connectors all reach the same project. Owners invite Writers, Readers and Auditors. Domain solutions — a delivery harness, a research pipeline, a medical-literature service — configure the engine through a versioned project contract instead of forking it. Any team can export its project, audit chain included, and leave.
+The wiring is knowledge: a finding published in one Program becomes discoverable in the Programs granted to read it. Unimatrix answers questions; it never initiates. The flow is driven by Jurati and the owner.
 
-> "Our agents used to argue with decisions we made three months ago. Now they cite them — with who made the call and when it was last corrected. The knowledge our CI agents capture shows up in the editor the next morning." — *[Illustrative: engineering lead, team of 6 using Claude Code + GitHub Actions]*
+**Secure.** Every call comes from an authenticated principal (owner, CI pipeline via OIDC, or a Jurati-attested agent). An agent's declared name only narrows what it can do. Every change is audited in the same transaction and hash-chained. No secrets live in any database. The farm is private by default. Public-facing Programs (Med Search) run in a separate deployment, never next to the farm's knowledge.
 
-> "We serve medical-research answers to the public. We need to show exactly which source supports an answer, pull a retracted paper everywhere at once, and guarantee the public can't skew what we return. Unimatrix gives us that out of the box." — *[Illustrative: Med Search, β tenant]*
+**Efficient.** One binary, minimal infrastructure, sized for one owner. Agents start with the knowledge the farm already has, delivered before they ask. That cuts the tokens and rework spent rediscovering it. Background learning is bounded and measured.
 
-> "Agents are only as good as what they remember. We built Unimatrix so that memory is something you can trust, audit and own — and so it improves every time you use it." — *[Spokesperson]*
-
-**Availability.** Unimatrix is available today at [URL] [?]. [Pricing / free tier [?]]. Get started: `npx unimatrix init`.
-
----
-
-## External FAQ (customers)
-
-**1. Who is this for?**
-Developers and small teams running AI coding agents (Claude Code and other MCP clients) who want those agents to stop forgetting; teams whose CI pipelines and chat assistants should share that memory; and builders of domain solutions who want a trusted knowledge layer instead of building one. **[?] primary customer — see Q-A.**
-
-**2. How is this different from a `CLAUDE.md` or rules file?**
-Those are static instructions you maintain by hand. Unimatrix holds the *living* layer — decisions, lessons, patterns — that agents write and correct themselves as they work, with attribution, history, typed links and usage-based ranking. Keep your static instructions where they are; Unimatrix doesn't host them.
-
-**3. How is this different from vector-DB or agent-memory products?**
-Three things. (a) **Trust:** every entry and every change is attributed to an authenticated principal and hash-chained; you can verify your own chain head without trusting us. (b) **Workflow awareness:** declare your cycle, phase and goal, and Unimatrix delivers knowledge proactively; don't, and you get the full engine anyway. (c) **Curation as a first-class act:** correct, supersede, deprecate and quarantine are core operations with provenance, not deletes.
-
-**4. Does it work if I don't use a structured workflow?**
-Yes. Workflow context is additive. Without it, search, store, correct and the integrity guarantees work identically — tested for parity.
-
-**5. Which clients are supported?**
-Any MCP client over HTTPS (Claude Code, OpenCode, others); GitHub Actions via OIDC exchange; claude.ai custom connectors; the Node SDK. Read-only public access for published projects. **[?] confirm K5 public read is GA scope.**
-
-**6. Is my data isolated from other customers?**
-Each project is a physically separate store — its own database, vector index, chains, audit log and learned state. No query spans two stores. Isolation is tested in both directions on every change, including while a project moves between servers.
-
-**7. Does Unimatrix train on my data?**
-Learning stays inside your project. Nothing learned from one project influences another, and per project you can choose **adaptive**, **curated** (learning off, human-ranked) or **deterministic** (same query, same answer) mode. **[?] confirm no operator-level model training stance.**
-
-**8. Can my agents be impersonated?**
-Every call carries an authenticated identity — a user via OAuth, a pipeline via OIDC, or a scoped service token. The `agent_id` an agent declares can only *narrow* what it may do, never widen it. Attested agent identity (signed per-tool-call) is available for Claude Code and OpenCode. **[?] T2 at GA?**
-
-**9. What does "tamper-evident" mean in practice?**
-Every change to your knowledge is written to an audit log in the same transaction — if the audit write fails, the change doesn't happen. The log is a hash chain anchored outside your store. You can fetch your chain heads and verify them yourself, and they ride along in exports.
-
-**10. Can I leave?**
-Yes. Export includes every entry, edge and audit column plus chain heads. Purge removes the whole project and is itself audited.
-
-**11. What about availability and data loss?**
-[RPO ≤ 60 s; HA posture per D3; region [?]]. Background jobs are fair-shared so another tenant's load cannot degrade yours beyond a published bound.
-
-**12. How much does it cost?** **[?]**
-
-**13. I use Unimatrix V1 self-hosted. What happens?**
-Migrate with the importer; you get a receipt with your V1 audit digest, your new genesis chain head, and any declared history gaps. Local single-project mode remains available for development and exit, unsupported.
-
-**14. Can I share knowledge across projects?**
-Within your organization, yes — through shared spaces with explicit, accepted grants and published provenance. Across organizations, not yet.
+> "I used to be the wire between my own projects. Now the garage's verdict on a technique is in front of the delivery agents the next time it matters, and I find out what got built — not what got lost." — *Owner [illustrative]*
 
 ---
 
-## Internal FAQ (stakeholders)
+## FAQ — the owner
 
-**1. Why hosted, and why now?**
-V1 proved the engine (agentic delivery, autonomous research). Its adoption ceiling is the operator burden: run a container, issue bearer tokens, register slugs, restart. The customers with the strongest pull (CI agents, chat apps, a second-tenant domain like Med Search) can't or won't self-host. Hosting is also where trusted identity becomes real: V1's self-asserted `agent_id` cannot be fixed without a server-side identity authority.
+**1. Who is the customer?**
+The owner, as the sole operator of a development farm. Nobody else is a constituency until demand is proven (consistent with Jurati's and the garage's posture).
 
-**2. What is the riskiest assumption?**
-That teams will put agent memory in a third-party service. Integrity guarantees, tenant-verifiable chain heads, isolation by construction and full export are the answer — they must be visible in the product, not only in the architecture. **[?] Is there evidence beyond the founder's own use? See Q-B.**
+**2. What does "wired" mean, concretely?** **[?] Q-1**
+Candidate definition: one idea traverses intake → garage triage → proving grounds → design → delivery → used, with each handoff visible as attributed knowledge, without the owner copying context between repos. Measured on a real idea, not a demo.
 
-**3. What must be true before GA?**
-KC1 cost (100 mixed projects on one 16-core cell); KC2 bidirectional isolation across two cells including a project move; trusted audit (census test: every mutating path → exactly one in-transaction row); fair-share and cold-start bounds measured; α (own projects, V1 retired) and β (Med Search) exited; HA, erasure/retention, region, pricing and a security review settled.
+**3. What is Unimatrix's job in the wiring, and what isn't?**
+Unimatrix's job: per-Program memory; shared spaces with explicit grants and provenance; federated search across a Program's own store and its granted spaces; capability map (goal → capability → evidence); identity-enforced writes; trusted audit; one-call project creation.
+Not Unimatrix's job: routing work, notifications, queues, task state, scheduling. Those belong to Jurati/collective.
 
-**4. Why not rewrite?**
-Refactor-then-evolve (D20): same binary, same codebase on `main`. The engine is the asset; the V2 work is tenancy, identity, audit and scale-out around it.
+**4. How does a new idea become a new Program?**
+Owner or Jurati triggers it. Collective registers identity and the adopted baseline. Unimatrix creates the project bound to that identity and grants default shared-space reads. The repo is created from a template. Unimatrix supplies one step of this, not the whole flow. **[?] Q-2: who owns the flow.**
 
-**5. What does it cost to run, and what does it cost to build?**
-Standard cell 8 vCPU / 32 GB after Stage 1; Hetzner recommended (D28). Build effort for Stages 1–3 and the hosted AS are **unsized** — KC4 re-confirms GO after sizing. One maintainer across two release lines is risk R8.
+**5. How is it secure, specifically?**
+- Identity: OAuth for the owner, OIDC for CI, Jurati attestation for agents. No self-asserted capability.
+- Isolation: one store per Program. Cross-Program reads only via grant. Public tenants in a separate deployment.
+- Integrity: same-transaction audit, hash chains, verifiable heads.
+- Exposure: private network access by default. **[?] Q-3: private network vs public HTTPS + OAuth.**
+- Secrets: never in any database or repo.
 
-**6. Why would someone choose this over a generic memory API?**
-Generic memory stores what you give it. Unimatrix's differentiation is the combination of (a) provenance-grade integrity, (b) a typed graph of why knowledge relates, (c) per-project self-learning ranking, and (d) workflow-conditioned proactive delivery. If customers only value (b)–(c), we're competing on retrieval quality alone. **[?] Q-C.**
-
-**7. What are we explicitly not doing?**
-Orchestration, task state, locks, queues, notifications, webhooks, hosting harness definitions, supported self-hosting, cross-tenant sharing, Kubernetes. Unimatrix answers; it never initiates.
-
-**8. What's the platform story, concretely?**
-Three presented seams: **L1** the project contract (PCD: categories, relation vocabulary, domain packs); **L2** identity and attestation; **L3** MCP + Node SDK. Med Search is the proof: a different domain, deterministic mode, public read, retraction — no engine fork.
-
-**9. What would make us stop?**
-KC1–KC4 (cost, isolation, backup, effort). An isolation defect is a cross-customer incident (R5) — the KC2 gate exists because that risk ends the product.
-
-**10. How will we know it's working?**
-**[?] Q-D** — candidate metrics: time from `init` to first useful retrieval; % of sessions where proactively delivered knowledge is used; correction/supersede rate; retrieval-quality delta in adaptive projects over 30 days; weekly active projects; export-and-leave rate.
+**6. How is it efficient?**
+- Compute: one instance and one binary, with background ML bounded (KC1).
+- Tokens: the right knowledge delivered up front, fewer rediscovery loops, measured.
+- Owner time: no manual setup per Program, no hand-carried context.
 
 ---
 
-## Open choices to iterate
+## Internal FAQ — evaluating how to get there
 
-- **Q-A — Primary customer.** Solo developer / small team with coding agents? Domain-solution builders (Med Search-type)? Both are in the docs; a PRFAQ should lead with one.
-- **Q-B — Launch moment.** GA (external self-serve) as drafted, or β (Med Search) as a narrower, more provable story?
-- **Q-C — Lead differentiator.** Trust/integrity, self-learning relevance, or proactive workflow-aware delivery? The vision says workflow-awareness; the V2 work is mostly trust and tenancy.
-- **Q-D — Success metrics.** None are defined in the V2 docs.
-- **Q-E — Name and pricing.** "Unimatrix" vs a hosted product name; free tier shape.
-- **Q-F — GA scope edges.** K5 public read, T2 attested identity, shared spaces, Auditor viewer UI — in or out of the launch story.
+**1. Is "build the platform, then wire" the right order?**
+Not by working backwards. The current V2 plan builds a GA-shaped multi-tenant SaaS (cells, router, fair-share, tenant plane, pricing seams) before anything is wired. Stages 1–3 are unsized, plus ≈28 refactor sessions. That's a large investment made before the farm runs end to end once, so it's made without evidence of which wiring actually matters.
+
+**2. What are the alternatives?**
+
+| Option | What | Secure | Efficient | Risk |
+|---|---|---|---|---|
+| **A — V2 as planned** | Hosted multi-tenant SaaS, GA-shaped, scale-out cells | Strong design, but a large public attack surface and in-process multi-tenancy | Heavy: cells, router, sagas for one owner | Long time to any wiring value; builds for a customer that's deprioritized |
+| **B — Farm instance** | One private, single-owner instance, many Program stores. Shared spaces, identity, trusted audit, project-create API, capability map. Med Search as a separate deployment of the same binary. Tenancy/cells kept as seams only | Smaller surface; isolation between farm and public by deployment | One box, fewer moving parts | Re-plan cost; GA becomes a later re-entry |
+| **C — Wire first** | Run one real idea end to end on today's V1 personal cloud plus minimal additions (cross-project read, project-create script). Let measured friction set V2 scope | V1 identity gap remains (accepted, private) | Cheapest path to evidence | Some throwaway glue; V1 audit is untrusted |
+
+**Recommendation:** C, then B. Stage 0 debt continues in parallel either way. Wire one idea through the farm first. That is the firewall principle applied to the plan: no artifact, no claim. Then build B with the friction the wiring revealed. Keep A's seams (two-level authority, qualified ids, router↔cell boundary) only where they are cheap. **[?] Q-4.**
+
+**3. What from the current V2 plan survives under B?**
+Survives: trusted audit (G18), vectors in SQLite with inference-free rebuild, the tick cost fix (KC1), the generic inference seam, OAuth/OIDC, attested identity (T2), PCD per project, deterministic/curated/adaptive modes, shared spaces (pulled forward), migration with receipts, export.
+Becomes a seam: tenant plane beyond Platform/Owner, cells and router, fair-share across tenants, quotas and pricing, self-serve signup, blast-radius caps, region.
+
+**3a. Shared knowledge — what has to be decided early?**
+Two motivations: enterprise cross-team knowledge (platform/shared-services → app teams), and the farm itself. Two shapes:
+- *In-engine:* shared stores in one Unimatrix, grants, federated search (current Stage 6).
+- *Federated:* every store is just another project/instance; agents hold read claims; a query router fans out and merges.
+
+The expensive-to-retrofit part is the same for both, and it is narrow: qualified ids `(store_id, entry_id)` on the wire, grant-checked reads, cross-store provenance, and "learning never crosses a store". Get those into Stage 1–2 and in-engine vs. router becomes a deployment choice, decided when a use case exists. The plan already reserves the qualified-id wire format in Stage 2. **[?] Q-7: confirm that's the only early commitment.**
+
+**4. Does B weaken the platform/OSS story?**
+No. The extension surface (PCD, identity seam, MCP + SDK) is unchanged. Multi-tenant hosting is a deployment shape that can come later on the same seams.
+
+**5. What's the riskiest assumption?**
+That cross-Program knowledge measurably helps: a garage verdict changes a delivery decision, a Jurati lesson prevents a repeat elsewhere. It's untested because nothing is wired yet. Option C tests it cheapest.
+
+**6. What would make us stop or change course?**
+The wire-first run shows cross-Program knowledge is rarely used, or that the friction is orchestration rather than memory. In that case Unimatrix V2 shrinks to integrity, identity and efficiency, and the investment goes to Jurati/collective. KC1–KC4 still apply.
+
+**7. Success metrics** **[?] Q-5**
+- Idea → first proven artifact, elapsed time and owner minutes.
+- Hand-carried context events per idea (target → 0).
+- Cross-Program knowledge hits that are acted on.
+- Tokens per delivered outcome (trend down).
+- Committed-without-audit writes = 0, and unauthenticated or self-asserted writes = 0.
+
+---
+
+## Open choices
+
+- **Q-1 — Definition of "wired."** One idea end to end? Which idea?
+- **Q-2 — Flow ownership.** Jurati, collective tooling, or a script to start?
+- **Q-3 — Exposure.** Private network (e.g. WireGuard/Tailscale) vs public HTTPS + OAuth. This affects how claude.ai connectors and GitHub Actions reach it.
+- **Q-4 — Path.** A, B, C, or C→B.
+- **Q-5 — Metrics.** Pick 3.
+- **Q-6 — Med Search.** Separate deployment (recommended for security), or a tenant on the farm instance?
