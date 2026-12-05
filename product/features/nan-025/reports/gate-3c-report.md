@@ -42,3 +42,7 @@ None.
 ## Notes (non-blocking)
 - The RISK-COVERAGE-REPORT header cites runs on earlier SHAs; the HEAD citation (46785089425) is verified here, not in the report text. Recommend the report-only commit add it.
 - Working tree has unrelated uncommitted edits (STALLS.md, PRFAQ.md); not part of the T1 evidence.
+
+## Addendum D-049
+
+The two flakes seen in canary runs (unimatrix-vector `index::tests::test_compact_search_consistency`; unimatrix-server `eval::corpus::fixtures_tests::test_ac14_scenario_search_returns_non_empty_ranked_list`) are classified as existing flakes, not nan-025 defects, per human decision D-049 (resolves D-048). Evidence: testing/flake-baseline-d048.md, each failed 1/5 isolated on origin/main f6901acc. Quarantined in PR #1075 with #1077 and #1078; quarantine count becomes 6 once those entries land (#757, #833, #1072, #1073, #1077, #1078). Related human decisions: D-045 (AC-10), D-046 (AC-14), D-047 (#833/#1072/#1073). The Gate 3c result is unchanged.
