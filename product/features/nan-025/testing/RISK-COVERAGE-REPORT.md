@@ -35,7 +35,7 @@ NOT RUN LOCALLY: node-hook-client macOS/Windows; node-package macOS; node-wiring
 ## Test Results
 
 ### Unit
-- Rust nextest: 7240 / 7240 passed, 35 skipped, 4 quarantined (#757, #1072, #833, #1073).
+- Rust nextest: 7240 / 7240 passed, 35 skipped, 4 quarantined (#757, #1072, #833, #1073). Quarantine accepted by human D-047 (#833, #1072, #1073). D-049 adds #1077 (unimatrix-vector `index::tests::test_compact_search_consistency`) and #1078 (unimatrix-server `eval::corpus::fixtures_tests::test_ac14_scenario_search_returns_non_empty_ranked_list`): 6 quarantined once those entries land in `scripts/ci/quarantine.json` (4 present at time of writing).
 - `scripts/ci/test/` node tests: 153 / 153 pass (deny, evidence, guard, infra-smoke, quarantine, ratchet, scope, verdict).
 - Node package suites: see table above.
 
@@ -168,3 +168,9 @@ Local (warm caches, 16 cores): build-release 1 s (cache hit; cold not measured h
 - UO-04 (dispatch with t1.yml on main), UO-07 (live no-op negative-proof on unrelated change), UO-13 (fork PR single run, read-only, no secrets): POST-MERGE.
 - Correct Unimatrix #5973 (budget is warm-run only; D-026).
 - PL-SHIP (#5980): not proven; do not mark.
+
+## Decisions D-045..D-049 (human, DECISIONS.md)
+- D-045: AC-10 narrowed real-HOME isolation check accepted.
+- D-046: AC-14 canary 15 expectation = negative-proof ERROR via positive control.
+- D-047: quarantine of #833, #1072, #1073 accepted.
+- D-048 -> resolved by D-049: canary flakes `test_compact_search_consistency` (canary 1 run) and `test_ac14_scenario_search_returns_non_empty_ranked_list` (canary 11 run) are existing flakes, not nan-025 defects: each failed 1/5 isolated on origin/main f6901acc (testing/flake-baseline-d048.md). Quarantined, #1077 and #1078.

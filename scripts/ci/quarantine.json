@@ -2,5 +2,7 @@
   {"binary_id": "unimatrix-server::cert_provisioner", "test": "test_concurrent_first_boot_converges", "issue": 757, "reason": "pre-existing flake: concurrent first-boot TLS race; nextest-amplified (2/4 nextest runs vs 0/2 cargo test, nan-025 triage)", "added": "2026-12-01"},
   {"binary_id": "unimatrix-vector", "test": "index::tests::test_self_search_50_entries", "issue": 1072, "reason": "pre-existing flake: HNSW approximate self-search returns neighbour (1/4 nextest runs, nan-025 triage)", "added": "2026-12-01"},
   {"binary_id": "unimatrix-server", "test": "eval::runner::sweep_tests::test_ac14_correlated_sweep_non_vacuous", "issue": 833, "reason": "pre-existing flake under parallelism (1/2 cargo test runs, 0/4 nextest, nan-025 triage); dup #1038", "added": "2026-12-01"},
-  {"binary_id": "unimatrix-store::sqlite_parity_specialized", "test": "test_wal_mode_creates_wal_file", "issue": 1073, "reason": "pre-existing flake: WAL file absent after close() (1/5 nextest runs, 0/2 cargo test, nan-025 triage)", "added": "2026-12-01"}
+  {"binary_id": "unimatrix-store::sqlite_parity_specialized", "test": "test_wal_mode_creates_wal_file", "issue": 1073, "reason": "pre-existing flake: WAL file absent after close() (1/5 nextest runs, 0/2 cargo test, nan-025 triage)", "added": "2026-12-01"},
+  {"binary_id": "unimatrix-vector", "test": "index::tests::test_compact_search_consistency", "issue": 1077, "reason": "pre-existing flake on main (~1/5 isolated, nan-025 D-048/D-049)", "added": "2026-12-05"},
+  {"binary_id": "unimatrix-server", "test": "eval::corpus::fixtures_tests::test_ac14_scenario_search_returns_non_empty_ranked_list", "issue": 1078, "reason": "pre-existing flake on main (~1/5 isolated, nan-025 D-048/D-049)", "added": "2026-12-05"}
 ]}
