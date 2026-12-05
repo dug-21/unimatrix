@@ -1,6 +1,6 @@
 # nan-025 Architecture — CI tier T1 (PR gate)
 
-ADRs live in Unimatrix only. See `ADR-INDEX.md` in this directory. IDs: ADR-001 #5982, ADR-002 #5983, ADR-003 #6022, ADR-004 #6024, ADR-005 #5986, ADR-006 #6005, ADR-007 #6023, ADR-008 #5989, ADR-009 #5990, ADR-010 #6015, ADR-011 #6021, ADR-012 #6020, ADR-013 #5994, ADR-014 #6018.
+ADRs live in Unimatrix only. See `ADR-INDEX.md` in this directory. IDs: ADR-001 #5982, ADR-002 #5983, ADR-003 #6022, ADR-004 #6043, ADR-005 #5986, ADR-006 #6005, ADR-007 #6044, ADR-008 #6045, ADR-009 #6046, ADR-010 #6015, ADR-011 #6047, ADR-012 #6020, ADR-013 #5994, ADR-014 #6048 (ADR-004/007/008/009/011/014 corrected post-delivery to match what shipped).
 
 ## 1. System Overview
 
@@ -157,7 +157,8 @@ Cell count: 12 + 8 + 6 + 3 Node-grid cells and the five single-cell inventory jo
 
 ### 3.7 init-temp-home and projectHash read-back (C7) — ADR-009
 
-- `just init-temp-home` = `init-temp-home-setup <tmp>` then `init-temp-home-verify <tmp>`; temp dir under `${RUNNER_TEMP:-$TMPDIR}`, removed on exit; HOME, USERPROFILE set to `<tmp>/home`; never touches the real `~/.unimatrix` (asserted: real-home mtime/listing unchanged).
+- `just init-temp-home` = `init-temp-home-setup <tmp>` then `init-temp-home-verify <tmp>`; temp dir `mktemp -d "${TMPDIR:-/tmp}/t1-init.XXXXXX"`, removed on exit. Never `RUNNER_TEMP`: the e2e helpers' `assertTmpHome` requires HOME under `os.tmpdir()`. HOME, USERPROFILE set to `<tmp>/home`; paths are realpath'd so a symlinked TMPDIR gives matching hashes.
+- Real-HOME isolation (D-045): the real `~/.unimatrix` is snapshotted before and after (presence plus the top-level entries init writes: `install.json`, `bin/`, `pkg/`), and no test project hash dir may appear there (`home-isolation`). When the real `~/.unimatrix` is absent (CI), absent-before/absent-after is the full guarantee.
 - Setup (`scripts/ci/init-temp-home.js`, reusing `packages/unimatrix/test/helpers/e2e-harness.js` and `wire-fixture.js` `stagedCli()`):
   - Leg L (local, built binary): stage `UNIMATRIX_BINARY` as the platform package, run real `bin/unimatrix.js init --project-dir <projL>` into the temp HOME. Produces the nan-024 install layout (`bin/`, `pkg/`, `install.json`).
   - Leg C (cloud): start the e2e HTTPS stub, run real `init --bundle <bundle> --project-dir <projC>` into the same HOME. Produces `<projectHash>/remote.json` beside the leg-L siblings (the #1060 condition).
@@ -169,6 +170,7 @@ Cell count: 12 + 8 + 6 + 3 Node-grid cells and the five single-cell inventory jo
 - `just negative-proof-scope`: `scripts/ci/negative-proof-scope.sh` → `run=true|false` (to `$GITHUB_OUTPUT` when set) plus logged base, changed paths, matched patterns.
   - Base: `git merge-base origin/main HEAD` (job checks out with `fetch-depth: 0`); on `main` pushes: `github.event.before`. Diff: `git diff --name-only --no-renames <base> HEAD -- <pathspecs from scripts/ci/negative-proof-paths.txt>` with `:(glob)` magic.
   - Any error (no base, zero SHA, git failure, unreadable path file) → `run=true` with reason. Empty match → `run=false`.
+  - Because the base is `origin/main`, a branch cut from an unmerged branch that touches machinery also sees that branch's changes and runs the proof (canary 16). This is fail-safe by design; live no-op evidence is post-merge only (UO-07).
   - Logged paths are neutralized before printing: each line is prefixed with `  path: `, and any `::` is replaced with `:​:`, so a filename cannot inject workflow commands (R-24).
   - Path set (`negative-proof-paths.txt`, broad globs per D-024; no self-audit):
     - `.github/**`, `justfile`, `scripts/ci/**`
@@ -181,6 +183,9 @@ Cell count: 12 + 8 + 6 + 3 Node-grid cells and the five single-cell inventory jo
   3. **Fault-specific assertion.**
 
   A control that does not pass makes the proof ERROR (exit 2). A wrong-reason red therefore cannot satisfy the proof.
+  - The controls run real product code (infra-smoke on the real binary; real `init` in setup). A real regression there fails the control, so the proof reports ERROR and the regression's own gate is red too. That is the expected outcome for a real-source break in control code (canary 15, D-046).
+  - Work dir: `mktemp -d "${TMPDIR:-/tmp}/np.XXXXXX"`, never `RUNNER_TEMP` (same `assertTmpHome` constraint as §3.7).
+  - The control only catches under-provisioning because gates refuse missing prerequisites: infra-smoke verifies the locked model (`model-ensure.sh --verify-only`) and exits 2 if absent, never letting the server download it (canary 11, f9df2cee; ADR-008).
   - **(a) MCP.**
     - Control: `just infra-smoke` on the real binary must PASS.
     - Inject: stage `<tmp>/np-bin/unimatrix`, a mode-0755 copy of `scripts/ci/negative-proof/mcp-corrupt-shim.py`, with the real `build-info.json` copied beside it. Run `UNIMATRIX_BINARY=<tmp>/np-bin/unimatrix NEGATIVE_PROOF_REAL_BINARY=<real> NEGATIVE_PROOF_SHIM_LOG=<tmp>/shim.log just infra-smoke`. `binary-verify` is unchanged and passes: it reads the copied `build-info.json`, and the shim passes `version` through.
@@ -262,22 +267,23 @@ Cell count: 12 + 8 + 6 + 3 Node-grid cells and the five single-cell inventory jo
 ### 3.12 Gate 3c and the single CI method (C12, C13) — ADR-014
 
 - The Stage 3c tester and the Gate 3c validator (delivery and bugfix check sets) run `just ci-pr`, then `just t1-evidence` (`scripts/ci/t1-evidence.js`, R-05). `t1-evidence` works as follows:
-  1. Lists runs with `gh run list --workflow t1.yml --commit $(git rev-parse HEAD) --json databaseId,attempt,status,conclusion,headSha,event,headBranch,createdAt`. For a fork PR it uses `t1-pr.yml`.
+  1. Checks `gh auth status` (exit 2 if unauthenticated). Lists runs with `gh run list --workflow t1.yml --limit 100 --json databaseId,status,conclusion,headSha,event,headBranch,createdAt` and keeps runs whose `headSha == git rev-parse HEAD`, filtered in code (the installed gh has no `--commit`, and some versions reject `--json attempt`). For a fork PR (`T1_EVIDENCE_FORK=1`) it uses `t1-pr.yml`. No run on HEAD → blocker.
   2. Any run on HEAD still `in_progress` or `queued` → blocker: "T1 still running on HEAD".
   3. Selects the newest completed run by `createdAt`. A run counts once; `gh` reports its latest attempt, so a "re-run failed jobs" attempt replaces the earlier one. Older runs on the same SHA (another branch, dispatch, a `main` seed) are listed with their conclusions but never selected over the newest. No cherry-picking.
-  4. `gh run view <id> --json jobs` gives the latest attempt's jobs. Each job is classified through the registry:
+  4. Jobs come from `gh api --paginate "repos/{owner}/{repo}/actions/runs/<id>/jobs?filter=latest&per_page=100"` (latest attempt per job; `gh run view --json jobs` stops at 30 jobs and would report cells missing). The attempt comes from `gh api repos/{owner}/{repo}/actions/runs/<id> --jq .run_attempt`. Each job is classified through the registry:
      - Gating and warn jobs must have conclusion `success`.
      - Report-only `latency` cells may be `failure`; they are shown but do not block.
      - Every expected cell must be present.
      - `t1 / t1-verdict` must be `success`.
      - Name mapping (R-29): job names come from the explicit template `<id> (os=<os>, node=<node>)` (§3.2), parsed by regex, not by matrix-key order. The reusable-workflow prefix `t1 / ` is required. Every registry cell must map to exactly one job, and an unmapped `t1 / ` job is a blocker.
      - The fixture `scripts/ci/test/fixtures/gh-run-view-jobs.json` is captured from a real T1 run on the feature branch (Wave 4), not hand-written. With it, `ci-selftest` covers: newest failed while an older run passed; a re-run attempt; `in_progress`; a missing cell.
-  5. Prints the run ID, attempt and every job/cell conclusion.
+  5. Prints `T1-GATE t1-evidence PASS run=<id> attempt=<n> sha=<HEAD>` and every job/cell conclusion. Any later commit (including report-only) needs a fresh citation.
 
   No run, a SHA mismatch, a missing cell or a non-success gating cell → blocker with a named reason. "Will run on PR" is never PASS.
 - At Gate 3c the validator also:
   - compares the cell listing with SCOPE inventory rows 1–10 (AC-02/AC-03, once; see §3.11);
-  - greps `t1*.yml` and the composite action for `${{` inside `run:` (R-24).
+  - greps `t1*.yml` and the composite action for `${{` inside `run:` (R-24);
+  - never classifies a failing test as pre-existing in prose: that needs an issue, an N ≥ 5 baseline on `origin/main` and a human register decision, then a `quarantine.json` entry if the test is in the gate selection (D-048, D-049; ADR-007).
 - Gate 3b (validator) runs `just size-ratchet-gate` (D-023, §3.9).
 - No draft PR is needed: a branch push runs T1.
 

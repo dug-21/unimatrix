@@ -15,15 +15,15 @@
 - Corrected #5921 → #6036 (clippy gate is `just rust-clippy` at 1.89.0; stable-toolchain output is not triage evidence).
 - Left: #5071 (dev-iteration cargo usage, does not claim to be the gate), #4781, #5406.
 
-## 3. ADR validation (flag only)
+## 3. ADR validation and corrections (human-approved)
 Valid as shipped: ADR-001 #5982, ADR-002 #5983, ADR-003 #6022, ADR-005 #5986, ADR-006 #6005, ADR-010 #6015, ADR-012 #6020, ADR-013 #5994.
-Flags:
-- ADR-004 #6024: no mention of `persist-credentials: false` on every checkout or CODEOWNERS (D-038/D-042); Context "nothing is a required check" is now false (D-050).
-- ADR-007 #6023: no route for admitting a main-baseline flake (D-048/D-049); 6 entries now.
-- ADR-008 #5989: consumers must verify-only and exit 2 on a missing locked model (canary 11 fix f9df2cee); the ADR has verification only in provisioning.
-- ADR-009 #5990 and ARCHITECTURE §3.7: the temp base is `${TMPDIR:-/tmp}`, not RUNNER_TEMP (assertTmpHome). The real-HOME assertion was narrowed (D-045).
-- ADR-011 #6021: the positive control runs real install/product code, so a real regression there makes the proof ERROR, not FAIL (canary 15, D-046). The scope check returns run=true on a new branch's first push off an unmerged feature branch (canary 16). The work dir moved under TMPDIR.
-- ADR-014 #6018 and ARCHITECTURE §3.12: `t1-evidence` does not use `gh run list --commit` or `gh run view --json jobs`. It filters headSha in code and reads jobs from the paginated REST jobs API.
+Corrected to match what shipped (ADR-INDEX.md and ARCHITECTURE.md §3.7/§3.8/§3.12 updated):
+- ADR-004 #6024 → #6043: persist-credentials false, CODEOWNERS (D-038/D-042); sole strict required check (D-050).
+- ADR-007 #6023 → #6044: quarantine admission = issue + main baseline/triage + human decision (D-048/D-049); 6 entries.
+- ADR-008 #5989 → #6045: consumers verify-only, exit 2 on missing locked model (canary 11, f9df2cee).
+- ADR-009 #5990 → #6046: temp HOME under TMPDIR, never RUNNER_TEMP (2db3de9b); narrowed real-HOME check (D-045).
+- ADR-011 #6021 → #6047: control-code regression = proof ERROR (canary 15, D-046); new-branch scope run=true (canary 16); TMPDIR work dir.
+- ADR-014 #6018 → #6048: t1-evidence filters headSha in code, paginated REST jobs API, attempt via gh api (a5ffb588); register-backed flake classification (D-048/D-049).
 
 ## 4. Lessons
 - New #6040: flake classification at a gate needs an issue, an N≥5 main baseline and a check that the test is in the gate selection (H8).
@@ -33,11 +33,11 @@ Flags:
 - Corrected #5915 → #6031: the draft-PR remedy was replaced by a T1 push run + `just t1-evidence`.
 
 ## 5. Edges
-- #6040 Supports #6023: a future agent quarantining under ADR-007 must apply the main-baseline rule first.
+- #6040 Supports #6044 (ADR-007; edge carried from #6023 by the correction): a future agent quarantining under ADR-007 must apply the main-baseline rule first.
 - No others met the bar.
 
 ## Knowledge Stewardship
 - Queried: mcp__unimatrix__context_briefing -- nan-025 ADRs #6018, #6015; related nan-021/022 decisions; context_search/lookup over nan-025 entries, CI/gate/flake/watcher/stall lessons.
-- Stored: #6038 procedure, #6039 pattern, #6040/#6041/#6042 lessons; corrections #6029, #6030, #6031, #6032, #6033, #6035, #6036, #6037.
+- Stored: #6038 procedure, #6039 pattern, #6040/#6041/#6042 lessons; corrections #6029, #6030, #6031, #6032, #6033, #6035, #6036, #6037; ADR corrections #6043, #6044, #6045, #6046, #6047, #6048.
 
 Unimatrix entries consulted: #6018, #6015, #6021, #6023, #6024, #5989, #5990, #6028, #5973, #840, #5071, #5915, #5918, #5102, #6000, #5998, #6025, #6026, #6027, #5921, #3257, #5406, #4781
