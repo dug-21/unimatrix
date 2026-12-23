@@ -296,10 +296,12 @@ describe("vnc-050 C11 headless smoke (docs recipe, local CA, real server)", { sk
     assert.ok(n > 0, "http_access rows for token:ci-rw survive revoke");
   });
 
-  it("docs_contain_legacy_baseline_and_gh_actions_example", () => {
+  it("docs_contain_host_token_opt_in_and_gh_actions_example", () => {
     assert.match(md, /UNIMATRIX_PROJECT_ROOT/);
-    assert.match(md, /legacy_token_enabled = false/);
-    assert.match(md, /UNIMATRIX_LEGACY_TOKEN_ENABLED=false/);
+    // GH #1088: the host token is refused by default; the docs show only the opt-in.
+    assert.match(md, /refuses it by default \(`401`, `legacy token disabled`\)/);
+    assert.match(md, /legacy_token_enabled = true/);
+    assert.match(md, /UNIMATRIX_LEGACY_TOKEN_ENABLED=true/);
     assert.match(md, /```yaml\n[\s\S]*UNIMATRIX_BUNDLE: \$\{\{ secrets\./);
     for (const s of ["--headless --mode read", "--list", "--revoke", "--trust ca", "UNIMATRIX_REMOTE_HEADERS", "NODE_EXTRA_CA_CERTS"]) {
       assert.ok(md.includes(s), "doc mentions " + s);

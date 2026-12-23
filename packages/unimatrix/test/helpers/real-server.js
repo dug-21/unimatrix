@@ -19,6 +19,10 @@
 // PreCompact text/plain body (what `contiguous_tail` serves), not by reading
 // struct fields. See real-server.js `precompact()` and parity-layer2.test.js.
 //
+// GH #1088: `token` is the slug-bound token from `client-bundle` output, the
+// credential a real client holds. The host-wide {dataDir}/token is refused by a
+// default server and is exposed separately as `hostToken`.
+//
 // Pattern #4768 (abort-safe stub) and #4774 (async spawn, never spawnSync) are
 // honoured: the server is a detached child; all I/O is async; the harness never
 // blocks the libuv loop.
@@ -44,6 +48,7 @@ const { requireLocalMode } = require("./linux-local.js");
 // Layer 2 UDS round-trip / FNF / delta-merge / cross-transport tests drive it
 // through this real transport — cumulative infra, never a parallel framer.
 const transportUds = require("../../lib/hook-client/transport-uds");
+const { decodeBundle } = require("../../lib/hook-client/bundle");
 
 // Resolve the cargo-built binary. `UNIMATRIX_BINARY` wins (nan-025 build-once
 // artifact); set-but-missing is a hard error, never a silent fallback. Otherwise
@@ -250,10 +255,13 @@ function postObserve(base, token, frameObj, accept) {
  *   pinnedFp       sha256:<hex> pin of the served self-signed leaf — pass as
  *                  config.pinnedFp for HTTPS in-process client transport
  *   slug           the registered harness slug the HTTP listener is bound for
- *   token          64-hex bearer token (the value the client uses)
+ *   token          64-hex bearer token issued by `client-bundle` for `slug`
+ *   hostToken      host-wide {dataDir}/token; accepted only when the server runs
+ *                  with env UNIMATRIX_LEGACY_TOKEN_ENABLED=true (GH #1088)
  *   home           temp HOME (data dir lives under {home}/.unimatrix/{hash}/)
  *   projectDir     the project root passed to the server (--project-dir)
- *   post(frame, accept)  raw POST to /v1/{slug}/observe (test helper)
+ *   post(frame, accept, bearer)  raw POST to /v1/{slug}/observe (test helper);
+ *                  bearer defaults to `token`
  *   precompact(sessionId, opts)  drive the wire PreCompact restoration block
  *   close()        SIGTERM the child, await exit, rm the temp tree
  */
@@ -310,7 +318,10 @@ async function startRealServer(opts) {
     UNIMATRIX_CONFIG: path.join(dataDir, "config.toml"),
     // vnc-050 C11: bundles carry real URLs (no <EDIT-ME>) when requested.
     UNIMATRIX_PUBLIC_URL: options.publicUrl ? "https://" + bind + ":" + port : "",
-  }, options.env || {});
+  });
+  // An ambient opt-in must not change which credentials a default server accepts.
+  delete env.UNIMATRIX_LEGACY_TOKEN_ENABLED;
+  Object.assign(env, options.env || {});
 
   // vnc-038 (ADR-003/ADR-004/ADR-007): the HTTP/cloud listener only binds when a
   // project slug is registered in `[[projects]]`; with none, `serve` boots as the
@@ -340,12 +351,12 @@ async function startRealServer(opts) {
   const baseUrl = "https://" + bind + ":" + port;
   const observeUrl = baseUrl + observePath();
 
-  // Token is generated lazily by load_or_generate_token on HTTP startup; poll
+  // The host token is generated lazily by load_or_generate_token on HTTP startup; poll
   // the file, then poll the listener.
   const tokenPath = path.join(dataDir, "token");
   const startTimeoutMs = options.startTimeoutMs || 30000;
   const tokenDeadline = Date.now() + startTimeoutMs;
-  let token = null;
+  let hostToken = null;
   for (;;) {
     if (exited) {
       throw new Error(
@@ -360,7 +371,7 @@ async function startRealServer(opts) {
     try {
       const raw = fs.readFileSync(tokenPath, "utf8").trim();
       if (/^[0-9a-f]{64}$/.test(raw)) {
-        token = raw;
+        hostToken = raw;
         break;
       }
     } catch (_e) {
@@ -377,7 +388,7 @@ async function startRealServer(opts) {
     await sleep(50);
   }
 
-  await waitForServer(baseUrl, token, Math.max(1000, tokenDeadline - Date.now()));
+  await waitForServer(baseUrl, hostToken, Math.max(1000, tokenDeadline - Date.now()));
 
   // vnc-027: the hook UDS listener binds {dataDir}/unimatrix.sock during serve
   // startup (paths.socket_path). Poll the socket file into existence so Layer 2
@@ -408,6 +419,18 @@ async function startRealServer(opts) {
   // handshake and trusts the cert by pin — the OSS trust model, no CA.
   const pinnedFp = readCertFingerprint(path.join(dataDir, "tls", "cert.pem"));
 
+  // GH #1088: issue the client credential the way an operator does.
+  const issued = await runCli(
+    bin,
+    projectDir,
+    Object.assign({}, env, { UNIMATRIX_PUBLIC_URL: baseUrl }),
+    ["client-bundle", OBSERVE_SLUG]
+  );
+  if (issued.code !== 0) {
+    throw new Error("`client-bundle " + OBSERVE_SLUG + "` exited " + issued.code + "\n" + issued.stderr);
+  }
+  const token = decodeBundle(issued.stdout.trim()).token;
+
   return {
     // The full per-slug observe URL the client posts to verbatim (ADR-001).
     // Tests pass this as UNIMATRIX_REMOTE_URL / config.url for the spawned client.
@@ -420,6 +443,7 @@ async function startRealServer(opts) {
     // The harness slug the HTTP listener is registered/bound for (ADR-007).
     slug: OBSERVE_SLUG,
     token,
+    hostToken,
     dataDir,
     /** vnc-050 C11: run a `unimatrix` CLI subcommand against this data dir. */
     cli(args, extraEnv) {
@@ -456,8 +480,8 @@ async function startRealServer(opts) {
         sock.once("error", reject);
       });
     },
-    post(frame, accept) {
-      return postObserve(baseUrl, token, frame, accept);
+    post(frame, accept, bearer) {
+      return postObserve(baseUrl, bearer || token, frame, accept);
     },
     /**
      * Drive the wire-observable PreCompact restoration block for a session.

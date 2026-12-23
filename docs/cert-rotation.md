@@ -79,11 +79,10 @@ docker compose exec unimatrix unimatrix --project-dir /data client-bundle <slug>
 If the cert is rotated but a client is **not** re-bundled, that client is still pinned to the **old** fingerprint. On its next connection it surfaces a **clear, diagnosable fingerprint-mismatch error** — not an opaque TLS handshake failure. The error names the **expected** (pinned) and **presented** (served) `sha256:` fingerprints and points you back to this runbook:
 
 ```
-TLS pin mismatch: the server certificate changed.
+pinned certificate fingerprint mismatch — the server cert was likely rotated.
   expected (pinned):  sha256:<old-hex>
   presented (server): sha256:<new-hex>
-The server certificate was rotated. Re-run `client-bundle` on the server and
-`init --remote <new-bundle>` on this client to re-pin.
+  Fix: run `unimatrix client-bundle <slug>` on the server, then `init --bundle <new-bundle>` on this client.
 ```
 
 This legibility is by design (ADR-002 + the client's `checkServerIdentity` pin check) — it is what makes rotation a three-step fix instead of an opaque outage.

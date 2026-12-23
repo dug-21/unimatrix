@@ -165,7 +165,7 @@ describe("cert pin — checkServerIdentity (R-02 / AC-W1-C2 / AC-CT-ROT)", () =>
     assert.ok(result.message.includes(presented), "names presented (server) fp");
     assert.ok(
       result.message.includes("client-bundle") &&
-        result.message.includes("init --remote"),
+        result.message.includes("init --bundle <new-bundle>"),
       "points at re-bundle remediation"
     );
     // NOT a bare opaque TLS handshake error.
@@ -212,7 +212,7 @@ describe("cert pin — checkServerIdentity (R-02 / AC-W1-C2 / AC-CT-ROT)", () =>
     assert.ok(err.message.includes(pinnedFp), "names expected (pinned) fp");
     assert.ok(err.message.includes(presented), "names presented (server) fp");
     assert.ok(
-      err.message.includes("client-bundle") && err.message.includes("init --remote"),
+      err.message.includes("client-bundle") && err.message.includes("init --bundle <new-bundle>"),
       "points at re-bundle remediation"
     );
   });
