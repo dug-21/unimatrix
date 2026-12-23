@@ -105,6 +105,16 @@ function oldObserve(oldDir, env, cwd) {
   return run(process.execPath, ["-e", script, oldDir], { env, cwd });
 }
 
+/** A bundle as servers before GH #1088 issued it: same v:2 keys, carrying the host token. */
+function hostTokenBundle(srv) {
+  return "unimatrix-bundle:" + Buffer.from(JSON.stringify({
+    v: 2, mcp_url: srv.baseUrl + "/v1/" + srv.slug, observe_url: srv.url, token: srv.hostToken, fp: srv.pinnedFp,
+  })).toString("base64url");
+}
+
+// Reuse the developer/CI model cache so old-client writes can embed (temp HOME has none).
+const MODEL_ENV = { UNIMATRIX_MODEL_CACHE: process.env.UNIMATRIX_MODEL_CACHE || path.join(os.homedir(), ".cache", "unimatrix", "models") };
+
 function mkProject(root, name) {
   const dir = path.join(root, name);
   fs.mkdirSync(path.join(dir, ".git"), { recursive: true });
@@ -133,6 +143,32 @@ describe("vnc-050 R-21 compat matrix", { skip: SKIP }, () => {
     if (ca) fs.rmSync(ca.dir, { recursive: true, force: true });
   });
 
+  /** Old client attaches with `bundle`, stores an entry through its bridge, reads it back. */
+  async function oldClientWrites(bundle, name) {
+    const home = path.join(tmp, name + "-home");
+    fs.mkdirSync(home);
+    const proj = mkProject(tmp, name + "-proj");
+    const init = await run(process.execPath, [old.bin, "init", "--bundle", bundle], { cwd: proj, env: clientEnv(home) });
+    assert.equal(init.code, 0, init.stderr + init.stdout);
+    const hash = require(path.join(old.dir, "lib", "hook-client", "config.js")).computeProjectHash(proj);
+    const exchange = (req) => bridge(process.execPath, [path.join(old.dir, "lib/hook-client/mcp-bridge.js"), hash],
+      { cwd: proj, env: clientEnv(home) }, [INIT, INITIALIZED, req]);
+    const STORE = { jsonrpc: "2.0", id: 2, method: "tools/call", params: { name: "context_store",
+      arguments: { title: "compat old write", content: "old client write compat marker", topic: "compat-write", category: "pattern", agent_id: "human" } } };
+    const deadline = Date.now() + 120000; // embedding model loads asynchronously after boot
+    let last;
+    for (;;) {
+      last = await exchange(STORE);
+      if (ok(last.responses.get(2)) || Date.now() > deadline) break;
+      await new Promise((res) => setTimeout(res, 2000));
+    }
+    assert.ok(ok(last.responses.get(2)), "old bridge store: " + JSON.stringify(last.responses.get(2)) + last.stderr);
+    const LOOK = { jsonrpc: "2.0", id: 3, method: "tools/call", params: { name: "context_lookup", arguments: { topic: "compat-write" } } };
+    const lk = await exchange(LOOK);
+    assert.ok(ok(lk.responses.get(3)) && JSON.stringify(lk.responses.get(3)).includes("compat old write"),
+      "written entry visible: " + JSON.stringify(lk.responses.get(3)));
+  }
+
   it("pinned_fixture_bundle_frozen", () => {
     const raw = fs.readFileSync(FIXTURE, "utf8").trim();
     const oldBundle = require(path.join(old.dir, "lib", "hook-client", "bundle.js"));
@@ -148,12 +184,9 @@ describe("vnc-050 R-21 compat matrix", { skip: SKIP }, () => {
     before(async () => {
       srv = await startRealServer({
         publicUrl: true, tlsPair: ca.good,
-        // Reuse the developer/CI model cache so the AC-20 old-client write can embed.
-        env: { UNIMATRIX_MODEL_CACHE: process.env.UNIMATRIX_MODEL_CACHE || path.join(os.homedir(), ".cache", "unimatrix", "models") },
+        env: Object.assign({ UNIMATRIX_LEGACY_TOKEN_ENABLED: "true" }, MODEL_ENV),
       });
-      const r = await srv.cli(["client-bundle", srv.slug]);
-      assert.equal(r.code, 0, r.stderr);
-      legacy = r.stdout.trim();
+      legacy = hostTokenBundle(srv);
     });
     after(async () => srv && (await srv.close()));
 
@@ -186,29 +219,7 @@ describe("vnc-050 R-21 compat matrix", { skip: SKIP }, () => {
     });
 
     it("compat_matrix_legacy_enabled: old bridge writes via legacy token (AC-20 write)", async () => {
-      const home = path.join(tmp, "wr-home");
-      fs.mkdirSync(home);
-      const proj = mkProject(tmp, "wr-proj");
-      const init = await run(process.execPath, [old.bin, "init", "--bundle", legacy], { cwd: proj, env: clientEnv(home) });
-      assert.equal(init.code, 0, init.stderr + init.stdout);
-      const hash = require(path.join(old.dir, "lib", "hook-client", "config.js")).computeProjectHash(proj);
-      const content = "old client legacy write compat marker";
-      const STORE = { jsonrpc: "2.0", id: 2, method: "tools/call", params: { name: "context_store",
-        arguments: { title: "compat old write", content, topic: "compat-write", category: "pattern", agent_id: "human" } } };
-      const deadline = Date.now() + 120000; // embedding model loads asynchronously after boot
-      let last;
-      for (;;) {
-        last = await bridge(process.execPath, [path.join(old.dir, "lib/hook-client/mcp-bridge.js"), hash],
-          { cwd: proj, env: clientEnv(home) }, [INIT, INITIALIZED, STORE]);
-        if (ok(last.responses.get(2)) || Date.now() > deadline) break;
-        await new Promise((res) => setTimeout(res, 2000));
-      }
-      assert.ok(ok(last.responses.get(2)), "old bridge store: " + JSON.stringify(last.responses.get(2)) + last.stderr);
-      const LOOK = { jsonrpc: "2.0", id: 3, method: "tools/call", params: { name: "context_lookup", arguments: { topic: "compat-write" } } };
-      const lk = await bridge(process.execPath, [path.join(old.dir, "lib/hook-client/mcp-bridge.js"), hash],
-        { cwd: proj, env: clientEnv(home) }, [INIT, INITIALIZED, LOOK]);
-      assert.ok(ok(lk.responses.get(3)) && JSON.stringify(lk.responses.get(3)).includes("compat old write"),
-        "written entry visible: " + JSON.stringify(lk.responses.get(3)));
+      await oldClientWrites(legacy, "wr");
     });
 
     it("compat_matrix_legacy_enabled: old env observe lands (AC-22; 0.11.3 ignores the fingerprint var, env path is CA-verified)", async () => {
@@ -216,7 +227,7 @@ describe("vnc-050 R-21 compat matrix", { skip: SKIP }, () => {
       fs.mkdirSync(home);
       const proj = mkProject(tmp, "obs-proj");
       const r = await oldObserve(old.dir, clientEnv(home, {
-        UNIMATRIX_REMOTE_URL: srv.url, UNIMATRIX_REMOTE_TOKEN: srv.token, UNIMATRIX_REMOTE_FINGERPRINT: srv.pinnedFp, NODE_EXTRA_CA_CERTS: ca.caPath,
+        UNIMATRIX_REMOTE_URL: srv.url, UNIMATRIX_REMOTE_TOKEN: srv.hostToken, UNIMATRIX_REMOTE_FINGERPRINT: srv.pinnedFp, NODE_EXTRA_CA_CERTS: ca.caPath,
       }), proj);
       assert.equal(r.code, 0, r.stderr);
       const res = JSON.parse(r.stdout.trim());
@@ -238,19 +249,17 @@ describe("vnc-050 R-21 compat matrix", { skip: SKIP }, () => {
     });
   });
 
-  describe("legacy disabled", () => {
+  describe("legacy disabled (the default)", () => {
     let srv;
     let legacy;
     before(async () => {
-      srv = await startRealServer({ publicUrl: true, tlsPair: ca.good, env: { UNIMATRIX_LEGACY_TOKEN_ENABLED: "false" } });
-      const r = await srv.cli(["client-bundle", srv.slug]);
-      assert.equal(r.code, 0, r.stderr);
-      legacy = r.stdout.trim();
+      srv = await startRealServer({ publicUrl: true, tlsPair: ca.good, extraSlugs: ["beta"], env: MODEL_ENV });
+      legacy = hostTokenBundle(srv);
     });
     after(async () => srv && (await srv.close()));
 
     it("compat_matrix_legacy_disabled: 401 disabled, clients exit without hang (AC-23)", async () => {
-      const raw = await srv.post({ type: "Ping" });
+      const raw = await srv.post({ type: "Ping" }, null, srv.hostToken);
       assert.equal(raw.status, 401);
       assert.match(raw.body.toString(), /legacy token disabled/);
 
@@ -260,19 +269,44 @@ describe("vnc-050 R-21 compat matrix", { skip: SKIP }, () => {
       const init = await run(process.execPath, [old.bin, "init", "--bundle", legacy], { cwd: proj, env: clientEnv(home) });
       assert.ok(!init.timedOut, "old init must not hang");
       assert.notEqual(init.code, 0, "old init fails on 401");
-      assert.ok(!(init.stdout + init.stderr).includes(srv.token));
+      assert.ok(!(init.stdout + init.stderr).includes(srv.hostToken));
 
       const obs = await oldObserve(old.dir, clientEnv(home, {
-        UNIMATRIX_REMOTE_URL: srv.url, UNIMATRIX_REMOTE_TOKEN: srv.token, UNIMATRIX_REMOTE_FINGERPRINT: srv.pinnedFp, NODE_EXTRA_CA_CERTS: ca.caPath,
+        UNIMATRIX_REMOTE_URL: srv.url, UNIMATRIX_REMOTE_TOKEN: srv.hostToken, UNIMATRIX_REMOTE_FINGERPRINT: srv.pinnedFp, NODE_EXTRA_CA_CERTS: ca.caPath,
       }), proj);
       assert.equal(obs.code, 0, "old observe non-fatal: " + obs.stderr);
       assert.equal(JSON.parse(obs.stdout.trim()).status, 401);
 
       const nb = await bridge(process.execPath, [NEW_BIN, "mcp-bridge"],
-        { cwd: tmp, env: clientEnv(path.join(tmp, "dis-home2"), { UNIMATRIX_BUNDLE: legacy }) }, [INIT, INITIALIZED, STATUS]);
+        { cwd: tmp, env: clientEnv(path.join(tmp, "dis-home2"), { UNIMATRIX_BUNDLE: legacy, UNIMATRIX_PROJECT_ROOT: tmp }) }, [INIT, INITIALIZED, STATUS]);
       assert.ok(!nb.timedOut, "new bridge must not hang");
       assert.ok(!ok(nb.responses.get(1)) || !ok(nb.responses.get(2)), "legacy-disabled bridge call must fail");
-      assert.ok(!(nb.stdout + nb.stderr).includes(srv.token));
+      assert.match(nb.stderr + nb.stdout, /401/, "the bridge ran and was refused, not silently inert");
+      assert.ok(!(nb.stdout + nb.stderr).includes(srv.hostToken));
+    });
+
+    it("compat_matrix_default_bundle: old client attaches and writes on a default server (GH #1088)", async () => {
+      const r = await srv.cli(["client-bundle", srv.slug]);
+      assert.equal(r.code, 0, r.stderr);
+      const b = newBundle.decodeBundle(r.stdout.trim());
+      assert.notEqual(b.token, srv.hostToken, "bundle must not carry the host token");
+      await oldClientWrites(r.stdout.trim(), "def");
+    });
+
+    it("compat_matrix_default_bundle: old env observe lands on its slug, 403 on another (GH #1088)", async () => {
+      const home = path.join(tmp, "defobs-home");
+      fs.mkdirSync(home);
+      const proj = mkProject(tmp, "defobs-proj");
+      const observe = async (url) => {
+        const r = await oldObserve(old.dir, clientEnv(home, {
+          UNIMATRIX_REMOTE_URL: url, UNIMATRIX_REMOTE_TOKEN: srv.token, NODE_EXTRA_CA_CERTS: ca.caPath,
+        }), proj);
+        assert.equal(r.code, 0, r.stderr);
+        return JSON.parse(r.stdout.trim()).status;
+      };
+      const own = await observe(srv.url);
+      assert.ok(own >= 200 && own < 300, "own slug status " + own);
+      assert.equal(await observe(srv.baseUrl + "/v1/beta/observe"), 403);
     });
   });
 
@@ -281,11 +315,11 @@ describe("vnc-050 R-21 compat matrix", { skip: SKIP }, () => {
     const shape = (v) => (Array.isArray(v) ? v.map(shape) : v && typeof v === "object"
       ? Object.fromEntries(Object.keys(v).sort().map((k) => [k, shape(v[k])])) : typeof v);
     const probe = async (bin) => {
-      const s = await startRealServer({ publicUrl: true, bin });
+      const s = await startRealServer({ publicUrl: true, bin, env: { UNIMATRIX_LEGACY_TOKEN_ENABLED: "true" } });
       try {
         const out = [];
         for (const f of [{ type: "Ping" }, { type: "SessionRegister", session_id: "fr39", cwd: "/x", agent_role: null, feature: null }]) {
-          const r = await s.post(f);
+          const r = await s.post(f, null, s.hostToken);
           let body = null;
           try { body = shape(JSON.parse(r.body.toString())); } catch (_e) { body = r.body.length ? "text" : "empty"; }
           out.push({ status: r.status, ct: r.contentType, body });
