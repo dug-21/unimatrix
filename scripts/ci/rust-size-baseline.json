@@ -302,7 +302,7 @@
     },
     "crates/unimatrix-server/src/mcp/tools.rs": {
       "kind": "prod",
-      "lines": 13808,
+      "lines": 13779,
       "inline_test_mods": 12
     },
     "crates/unimatrix-server/src/projects/tests.rs": {
@@ -473,11 +473,6 @@
     "crates/unimatrix-store/src/sessions.rs": {
       "kind": "prod",
       "lines": 559,
-      "inline_test_mods": 1
-    },
-    "crates/unimatrix-store/src/topic_deliveries.rs": {
-      "kind": "prod",
-      "lines": 623,
       "inline_test_mods": 1
     },
     "crates/unimatrix-store/src/write_ext.rs": {

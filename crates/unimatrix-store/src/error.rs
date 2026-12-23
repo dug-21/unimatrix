@@ -23,6 +23,9 @@ pub enum StoreError {
     /// Entry with the given ID was not found.
     EntryNotFound(u64),
 
+    /// No `topic_deliveries` record exists for the given topic.
+    TopicDeliveryNotFound(String),
+
     /// sqlx database error.
     Database(Box<dyn std::error::Error + Send + Sync>),
 
@@ -66,6 +69,9 @@ impl fmt::Display for StoreError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             StoreError::EntryNotFound(id) => write!(f, "entry not found: {id}"),
+            StoreError::TopicDeliveryNotFound(topic) => {
+                write!(f, "topic_delivery not found: {topic}")
+            }
             StoreError::Database(e) => write!(f, "database error: {e}"),
             StoreError::Open(e) => write!(f, "database open failed: {e}"),
             StoreError::InvalidPoolConfig { reason } => {
