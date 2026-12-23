@@ -3923,6 +3923,42 @@ def test_cycle_close_then_transcript_retrieval_returns_response(server):
     )
 
 
+@pytest.mark.smoke
+def test_cycle_review_first_review_persists_topic_delivery_counters(server):
+    """GH #1084: the first review of a new topic persists its topic_deliveries
+    counters, and no queued write overwrites them once the analytics drain
+    (500 ms flush interval) has run."""
+    import sqlite3 as _sqlite3
+    topic = "gh1084-first-review-counters"
+    db_path = _compute_db_path_lifecycle(server.project_dir)
+    _seed_observation_sql_lifecycle(db_path, [topic])
+
+    def read_rows():
+        conn = _sqlite3.connect(db_path)
+        try:
+            return conn.execute(
+                "SELECT total_sessions, total_tool_calls, total_duration_secs, status "
+                "FROM topic_deliveries WHERE topic = ?",
+                (topic,),
+            ).fetchall()
+        finally:
+            conn.close()
+
+    assert read_rows() == [], "GH #1084: topic must be new before the first review"
+    assert_tool_success(
+        server.context_cycle_review(topic, agent_id="human", format="json", timeout=30.0)
+    )
+    time.sleep(1.5)  # past the analytics drain interval
+
+    rows = read_rows()
+    assert len(rows) == 1, f"GH #1084: expected one topic_deliveries row, got {rows}"
+    sessions, tool_calls, duration_secs, status = rows[0]
+    assert sessions == 1, f"GH #1084: total_sessions lost: {rows[0]}"
+    assert tool_calls > 0, f"GH #1084: total_tool_calls lost: {rows[0]}"
+    assert duration_secs > 0, f"GH #1084: total_duration_secs lost: {rows[0]}"
+    assert status == "active"
+
+
 def test_cycle_review_fold_idempotent_across_repeats(server):
     """crt-057 R-14: the content-opaque fold does not accumulate across repeated
     non-purging reviews. Reviews of the same cycle leave a SINGLE

@@ -61,10 +61,15 @@ fn row_to_topic_delivery(row: &sqlx::sqlite::SqliteRow) -> Result<TopicDeliveryR
 // -- Store methods --
 
 impl SqlxStore {
-    /// Insert or fully replace a topic delivery record (analytics write via enqueue_analytics).
+    /// Queue an insert-or-overwrite of a topic delivery record (via enqueue_analytics).
     ///
-    /// Uses INSERT OR REPLACE semantics via the drain task: if a record with the same topic
-    /// already exists, it is completely overwritten (including counter fields).
+    /// If a record with the same topic already exists, every column except `created_at`
+    /// is overwritten (including counter fields).
+    ///
+    /// Fire-and-forget: the row is not visible until the drain task commits, and the write
+    /// may be shed. Do not mix with direct writes to the same row: a direct `UPDATE` can run
+    /// before the row exists, and a late drain overwrites direct writes (GH #1084). Use
+    /// `upsert_topic_delivery_counters` to create a row and set its counters.
     pub fn upsert_topic_delivery(&self, record: &TopicDeliveryRecord) {
         self.enqueue_analytics(AnalyticsWrite::TopicDelivery {
             topic: record.topic.clone(),
@@ -101,7 +106,7 @@ impl SqlxStore {
 
     /// Atomically increment (or decrement) the counter fields for a topic.
     ///
-    /// Returns an error if the topic does not exist (R-07). This prevents
+    /// Returns `StoreError::TopicDeliveryNotFound` if the topic does not exist (R-07). This prevents
     /// silent failures when downstream features try to update counters for
     /// a topic that was never created.
     ///
@@ -136,9 +141,7 @@ impl SqlxStore {
         .map_err(|e| StoreError::Database(e.into()))?;
 
         if result.rows_affected() == 0 {
-            return Err(StoreError::Deserialization(format!(
-                "topic_delivery not found: {topic}"
-            )));
+            return Err(StoreError::TopicDeliveryNotFound(topic.to_string()));
         }
 
         txn.commit()
@@ -153,8 +156,9 @@ impl SqlxStore {
     /// this method overwrites the counter fields with the provided values.
     /// Repeated calls with the same values produce the same result.
     ///
-    /// Returns an error if the topic does not exist. The caller should ensure
-    /// the record exists (via `upsert_topic_delivery`) before calling this.
+    /// Returns `StoreError::TopicDeliveryNotFound` if the topic does not exist. If the
+    /// record may be absent, use `upsert_topic_delivery_counters` instead. Do not call
+    /// `upsert_topic_delivery` first: it is queued, so the row may not exist yet.
     ///
     /// Uses write_pool directly (not enqueue_analytics) because we need to
     /// check rows_affected and report an error if the topic doesn't exist.
@@ -187,14 +191,48 @@ impl SqlxStore {
         .map_err(|e| StoreError::Database(e.into()))?;
 
         if result.rows_affected() == 0 {
-            return Err(StoreError::Deserialization(format!(
-                "topic_delivery not found: {topic}"
-            )));
+            return Err(StoreError::TopicDeliveryNotFound(topic.to_string()));
         }
 
         txn.commit()
             .await
             .map_err(|e| StoreError::Database(e.into()))?;
+        Ok(())
+    }
+
+    /// Set the counter fields for a topic to absolute values, creating the record if absent.
+    ///
+    /// A new record gets `status = 'active'`, the given `created_at`, and NULL for the
+    /// remaining columns. On an existing record only the three counters change.
+    /// Repeated calls with the same values produce the same result (ADR-002).
+    ///
+    /// Single statement on write_pool (not enqueue_analytics), so the row is visible
+    /// as soon as this returns (GH #1084).
+    pub async fn upsert_topic_delivery_counters(
+        &self,
+        topic: &str,
+        created_at: u64,
+        total_sessions: i64,
+        total_tool_calls: i64,
+        total_duration_secs: i64,
+    ) -> Result<()> {
+        sqlx::query(
+            "INSERT INTO topic_deliveries \
+                 (topic, created_at, status, total_sessions, total_tool_calls, total_duration_secs) \
+             VALUES (?1, ?2, 'active', ?3, ?4, ?5) \
+             ON CONFLICT (topic) DO UPDATE SET \
+                 total_sessions = excluded.total_sessions, \
+                 total_tool_calls = excluded.total_tool_calls, \
+                 total_duration_secs = excluded.total_duration_secs",
+        )
+        .bind(topic)
+        .bind(created_at as i64)
+        .bind(total_sessions)
+        .bind(total_tool_calls)
+        .bind(total_duration_secs)
+        .execute(&self.write_pool)
+        .await
+        .map_err(|e| map_pool_timeout(e, PoolKind::Write))?;
         Ok(())
     }
 
@@ -214,410 +252,5 @@ impl SqlxStore {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::test_helpers::open_test_store;
-
-    fn make_record(topic: &str, created_at: u64) -> TopicDeliveryRecord {
-        TopicDeliveryRecord {
-            topic: topic.to_string(),
-            created_at,
-            completed_at: None,
-            status: "active".to_string(),
-            github_issue: None,
-            total_sessions: 0,
-            total_tool_calls: 0,
-            total_duration_secs: 0,
-            phases_completed: None,
-        }
-    }
-
-    /// Flush the analytics drain for a test store.
-    ///
-    /// Closes the store (triggers drain shutdown flush) and re-opens it.
-    /// Returns the path so the caller can re-open if needed.
-    async fn flush_analytics(store: SqlxStore, dir: &tempfile::TempDir) -> SqlxStore {
-        store.close().await.expect("close failed");
-        let path = dir.path().join("test.db");
-        SqlxStore::open(&path, Default::default())
-            .await
-            .expect("re-open failed")
-    }
-
-    #[tokio::test]
-    async fn test_upsert_topic_delivery_insert() {
-        let dir = tempfile::TempDir::new().unwrap();
-        let store = open_test_store(&dir).await;
-
-        let record = make_record("nxs-010", 1000);
-        store.upsert_topic_delivery(&record);
-        let store = flush_analytics(store, &dir).await;
-
-        let fetched = store.get_topic_delivery("nxs-010").await.unwrap().unwrap();
-        assert_eq!(fetched.topic, "nxs-010");
-        assert_eq!(fetched.created_at, 1000);
-        assert_eq!(fetched.status, "active");
-        assert_eq!(fetched.total_sessions, 0);
-        assert_eq!(fetched.total_tool_calls, 0);
-        assert_eq!(fetched.total_duration_secs, 0);
-        assert!(fetched.completed_at.is_none());
-        assert!(fetched.github_issue.is_none());
-        assert!(fetched.phases_completed.is_none());
-        store.close().await.unwrap();
-    }
-
-    #[tokio::test]
-    async fn test_upsert_topic_delivery_replace() {
-        let dir = tempfile::TempDir::new().unwrap();
-        let store = open_test_store(&dir).await;
-
-        let mut record = make_record("nxs-010", 1000);
-        record.total_sessions = 5;
-        record.status = "active".to_string();
-        store.upsert_topic_delivery(&record);
-
-        // Replace with different status and reset sessions
-        record.status = "completed".to_string();
-        record.total_sessions = 0;
-        store.upsert_topic_delivery(&record);
-        let store = flush_analytics(store, &dir).await;
-
-        let fetched = store.get_topic_delivery("nxs-010").await.unwrap().unwrap();
-        assert_eq!(fetched.status, "completed");
-        assert_eq!(fetched.total_sessions, 0);
-        store.close().await.unwrap();
-    }
-
-    #[tokio::test]
-    async fn test_upsert_replace_overwrites_counters() {
-        let dir = tempfile::TempDir::new().unwrap();
-        let store = open_test_store(&dir).await;
-
-        let mut record = make_record("nxs-010", 1000);
-        record.total_sessions = 5;
-        record.total_tool_calls = 10;
-        store.upsert_topic_delivery(&record);
-        let store = flush_analytics(store, &dir).await;
-
-        // Increment counters via direct write
-        store
-            .update_topic_delivery_counters("nxs-010", 3, 5, 0)
-            .await
-            .unwrap();
-
-        // Now upsert with zeroed counters — should overwrite
-        record.total_sessions = 0;
-        record.total_tool_calls = 0;
-        store.upsert_topic_delivery(&record);
-        let store = flush_analytics(store, &dir).await;
-
-        let fetched = store.get_topic_delivery("nxs-010").await.unwrap().unwrap();
-        assert_eq!(fetched.total_sessions, 0);
-        assert_eq!(fetched.total_tool_calls, 0);
-        store.close().await.unwrap();
-    }
-
-    #[tokio::test]
-    async fn test_get_topic_delivery_not_found() {
-        let dir = tempfile::TempDir::new().unwrap();
-        let store = open_test_store(&dir).await;
-
-        let result = store.get_topic_delivery("nonexistent").await.unwrap();
-        assert!(result.is_none());
-        store.close().await.unwrap();
-    }
-
-    #[tokio::test]
-    async fn test_get_topic_delivery_all_fields() {
-        let dir = tempfile::TempDir::new().unwrap();
-        let store = open_test_store(&dir).await;
-
-        let record = TopicDeliveryRecord {
-            topic: "nxs-010".to_string(),
-            created_at: 1000,
-            completed_at: Some(2000),
-            status: "completed".to_string(),
-            github_issue: Some(42),
-            total_sessions: 5,
-            total_tool_calls: 100,
-            total_duration_secs: 3600,
-            phases_completed: Some("design,delivery".to_string()),
-        };
-        store.upsert_topic_delivery(&record);
-        let store = flush_analytics(store, &dir).await;
-
-        let fetched = store.get_topic_delivery("nxs-010").await.unwrap().unwrap();
-        assert_eq!(fetched.topic, "nxs-010");
-        assert_eq!(fetched.created_at, 1000);
-        assert_eq!(fetched.completed_at, Some(2000));
-        assert_eq!(fetched.status, "completed");
-        assert_eq!(fetched.github_issue, Some(42));
-        assert_eq!(fetched.total_sessions, 5);
-        assert_eq!(fetched.total_tool_calls, 100);
-        assert_eq!(fetched.total_duration_secs, 3600);
-        assert_eq!(fetched.phases_completed.as_deref(), Some("design,delivery"));
-        store.close().await.unwrap();
-    }
-
-    #[tokio::test]
-    async fn test_update_topic_delivery_counters_increment() {
-        let dir = tempfile::TempDir::new().unwrap();
-        let store = open_test_store(&dir).await;
-
-        let mut record = make_record("topic-a", 1000);
-        record.total_sessions = 2;
-        record.total_tool_calls = 10;
-        record.total_duration_secs = 500;
-        store.upsert_topic_delivery(&record);
-        let store = flush_analytics(store, &dir).await;
-
-        store
-            .update_topic_delivery_counters("topic-a", 3, 5, 100)
-            .await
-            .unwrap();
-
-        let fetched = store.get_topic_delivery("topic-a").await.unwrap().unwrap();
-        assert_eq!(fetched.total_sessions, 5);
-        assert_eq!(fetched.total_tool_calls, 15);
-        assert_eq!(fetched.total_duration_secs, 600);
-        store.close().await.unwrap();
-    }
-
-    #[tokio::test]
-    async fn test_update_topic_delivery_counters_decrement() {
-        let dir = tempfile::TempDir::new().unwrap();
-        let store = open_test_store(&dir).await;
-
-        let mut record = make_record("topic-b", 1000);
-        record.total_sessions = 10;
-        record.total_tool_calls = 20;
-        record.total_duration_secs = 1000;
-        store.upsert_topic_delivery(&record);
-        let store = flush_analytics(store, &dir).await;
-
-        store
-            .update_topic_delivery_counters("topic-b", -3, -5, -100)
-            .await
-            .unwrap();
-
-        let fetched = store.get_topic_delivery("topic-b").await.unwrap().unwrap();
-        assert_eq!(fetched.total_sessions, 7);
-        assert_eq!(fetched.total_tool_calls, 15);
-        assert_eq!(fetched.total_duration_secs, 900);
-        store.close().await.unwrap();
-    }
-
-    #[tokio::test]
-    async fn test_update_topic_delivery_counters_nonexistent_topic_returns_error() {
-        let dir = tempfile::TempDir::new().unwrap();
-        let store = open_test_store(&dir).await;
-
-        let result = store
-            .update_topic_delivery_counters("missing", 1, 1, 1)
-            .await;
-        assert!(result.is_err());
-        let err_msg = result.unwrap_err().to_string();
-        assert!(
-            err_msg.contains("topic_delivery not found"),
-            "expected 'topic_delivery not found' in: {err_msg}"
-        );
-        store.close().await.unwrap();
-    }
-
-    #[tokio::test]
-    async fn test_list_topic_deliveries_empty() {
-        let dir = tempfile::TempDir::new().unwrap();
-        let store = open_test_store(&dir).await;
-
-        let result = store.list_topic_deliveries().await.unwrap();
-        assert!(result.is_empty());
-        store.close().await.unwrap();
-    }
-
-    #[tokio::test]
-    async fn test_list_topic_deliveries_ordered_by_created_at_desc() {
-        let dir = tempfile::TempDir::new().unwrap();
-        let store = open_test_store(&dir).await;
-
-        store.upsert_topic_delivery(&make_record("topic-old", 1000));
-        store.upsert_topic_delivery(&make_record("topic-new", 3000));
-        store.upsert_topic_delivery(&make_record("topic-mid", 2000));
-        let store = flush_analytics(store, &dir).await;
-
-        let result = store.list_topic_deliveries().await.unwrap();
-        assert_eq!(result.len(), 3);
-        assert_eq!(result[0].created_at, 3000);
-        assert_eq!(result[0].topic, "topic-new");
-        assert_eq!(result[1].created_at, 2000);
-        assert_eq!(result[1].topic, "topic-mid");
-        assert_eq!(result[2].created_at, 1000);
-        assert_eq!(result[2].topic, "topic-old");
-        store.close().await.unwrap();
-    }
-
-    #[tokio::test]
-    async fn test_set_topic_delivery_counters_basic() {
-        let dir = tempfile::TempDir::new().unwrap();
-        let store = open_test_store(&dir).await;
-
-        store.upsert_topic_delivery(&make_record("test-topic", 1000));
-        let store = flush_analytics(store, &dir).await;
-
-        store
-            .set_topic_delivery_counters("test-topic", 5, 100, 3600)
-            .await
-            .unwrap();
-
-        let fetched = store
-            .get_topic_delivery("test-topic")
-            .await
-            .unwrap()
-            .unwrap();
-        assert_eq!(fetched.total_sessions, 5);
-        assert_eq!(fetched.total_tool_calls, 100);
-        assert_eq!(fetched.total_duration_secs, 3600);
-        store.close().await.unwrap();
-    }
-
-    #[tokio::test]
-    async fn test_set_topic_delivery_counters_idempotent() {
-        let dir = tempfile::TempDir::new().unwrap();
-        let store = open_test_store(&dir).await;
-
-        store.upsert_topic_delivery(&make_record("idem-topic", 1000));
-        let store = flush_analytics(store, &dir).await;
-
-        store
-            .set_topic_delivery_counters("idem-topic", 5, 100, 3600)
-            .await
-            .unwrap();
-        store
-            .set_topic_delivery_counters("idem-topic", 5, 100, 3600)
-            .await
-            .unwrap();
-
-        let fetched = store
-            .get_topic_delivery("idem-topic")
-            .await
-            .unwrap()
-            .unwrap();
-        assert_eq!(fetched.total_sessions, 5);
-        assert_eq!(fetched.total_tool_calls, 100);
-        assert_eq!(fetched.total_duration_secs, 3600);
-        store.close().await.unwrap();
-    }
-
-    #[tokio::test]
-    async fn test_set_topic_delivery_counters_overwrite() {
-        let dir = tempfile::TempDir::new().unwrap();
-        let store = open_test_store(&dir).await;
-
-        store.upsert_topic_delivery(&make_record("overwrite-topic", 1000));
-        let store = flush_analytics(store, &dir).await;
-
-        store
-            .set_topic_delivery_counters("overwrite-topic", 5, 100, 3600)
-            .await
-            .unwrap();
-        store
-            .set_topic_delivery_counters("overwrite-topic", 10, 200, 7200)
-            .await
-            .unwrap();
-
-        let fetched = store
-            .get_topic_delivery("overwrite-topic")
-            .await
-            .unwrap()
-            .unwrap();
-        assert_eq!(fetched.total_sessions, 10);
-        assert_eq!(fetched.total_tool_calls, 200);
-        assert_eq!(fetched.total_duration_secs, 7200);
-        store.close().await.unwrap();
-    }
-
-    #[tokio::test]
-    async fn test_set_topic_delivery_counters_missing_record() {
-        let dir = tempfile::TempDir::new().unwrap();
-        let store = open_test_store(&dir).await;
-
-        let result = store
-            .set_topic_delivery_counters("nonexistent", 1, 1, 1)
-            .await;
-        assert!(result.is_err());
-        let err_msg = result.unwrap_err().to_string();
-        assert!(
-            err_msg.contains("topic_delivery not found"),
-            "expected 'topic_delivery not found' in: {err_msg}"
-        );
-        store.close().await.unwrap();
-    }
-
-    #[tokio::test]
-    async fn test_set_topic_delivery_counters_preserves_non_counter_fields() {
-        let dir = tempfile::TempDir::new().unwrap();
-        let store = open_test_store(&dir).await;
-
-        let record = TopicDeliveryRecord {
-            topic: "preserve-topic".to_string(),
-            created_at: 1000,
-            completed_at: Some(2000),
-            status: "completed".to_string(),
-            github_issue: Some(42),
-            total_sessions: 0,
-            total_tool_calls: 0,
-            total_duration_secs: 0,
-            phases_completed: Some("design,delivery".to_string()),
-        };
-        store.upsert_topic_delivery(&record);
-        let store = flush_analytics(store, &dir).await;
-
-        store
-            .set_topic_delivery_counters("preserve-topic", 5, 100, 3600)
-            .await
-            .unwrap();
-
-        let fetched = store
-            .get_topic_delivery("preserve-topic")
-            .await
-            .unwrap()
-            .unwrap();
-        assert_eq!(fetched.status, "completed");
-        assert_eq!(fetched.github_issue, Some(42));
-        assert_eq!(fetched.completed_at, Some(2000));
-        assert_eq!(fetched.phases_completed.as_deref(), Some("design,delivery"));
-        assert_eq!(fetched.total_sessions, 5);
-        assert_eq!(fetched.total_tool_calls, 100);
-        assert_eq!(fetched.total_duration_secs, 3600);
-        store.close().await.unwrap();
-    }
-
-    #[tokio::test]
-    async fn test_upsert_topic_delivery_nullable_fields() {
-        let dir = tempfile::TempDir::new().unwrap();
-        let store = open_test_store(&dir).await;
-
-        let record = TopicDeliveryRecord {
-            topic: "nullable-test".to_string(),
-            created_at: 500,
-            completed_at: None,
-            status: "active".to_string(),
-            github_issue: None,
-            total_sessions: 0,
-            total_tool_calls: 0,
-            total_duration_secs: 0,
-            phases_completed: None,
-        };
-        store.upsert_topic_delivery(&record);
-        let store = flush_analytics(store, &dir).await;
-
-        let fetched = store
-            .get_topic_delivery("nullable-test")
-            .await
-            .unwrap()
-            .unwrap();
-        assert!(fetched.completed_at.is_none());
-        assert!(fetched.github_issue.is_none());
-        assert!(fetched.phases_completed.is_none());
-        store.close().await.unwrap();
-    }
-}
+#[path = "topic_deliveries_tests.rs"]
+mod tests;

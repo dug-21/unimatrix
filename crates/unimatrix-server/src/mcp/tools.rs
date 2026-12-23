@@ -3210,52 +3210,23 @@ impl UnimatrixServer {
                     let total_sessions = session_records.len() as i64;
                     let total_tool_calls = report.metrics.universal.total_tool_calls as i64;
                     let total_duration_secs = report.metrics.universal.total_duration_secs as i64;
-                    // Ensure record exists before setting counters
-                    match store.get_topic_delivery(&feature_cycle).await {
-                        Ok(None) => {
-                            let now = std::time::SystemTime::now()
-                                .duration_since(std::time::UNIX_EPOCH)
-                                .unwrap_or_default()
-                                .as_secs();
-                            store.upsert_topic_delivery(&unimatrix_store::TopicDeliveryRecord {
-                                topic: feature_cycle.clone(),
-                                created_at: now,
-                                completed_at: None,
-                                status: "active".to_string(),
-                                github_issue: None,
-                                total_sessions: 0,
-                                total_tool_calls: 0,
-                                total_duration_secs: 0,
-                                phases_completed: None,
-                            });
-                            match store
-                                .set_topic_delivery_counters(
-                                    &feature_cycle,
-                                    total_sessions,
-                                    total_tool_calls,
-                                    total_duration_secs,
-                                )
-                                .await
-                            {
-                                Ok(()) => {}
-                                Err(e) => tracing::warn!("col-020: counter update failed: {e}"),
-                            }
-                        }
-                        Ok(Some(_)) => {
-                            match store
-                                .set_topic_delivery_counters(
-                                    &feature_cycle,
-                                    total_sessions,
-                                    total_tool_calls,
-                                    total_duration_secs,
-                                )
-                                .await
-                            {
-                                Ok(()) => {}
-                                Err(e) => tracing::warn!("col-020: counter update failed: {e}"),
-                            }
-                        }
-                        Err(e) => tracing::warn!("col-020: counter update failed: {e}"),
+                    let now = std::time::SystemTime::now()
+                        .duration_since(std::time::UNIX_EPOCH)
+                        .unwrap_or_default()
+                        .as_secs();
+                    // Direct write only: a queued topic_deliveries write here would land
+                    // late and overwrite these counters (GH #1084).
+                    if let Err(e) = store
+                        .upsert_topic_delivery_counters(
+                            &feature_cycle,
+                            now,
+                            total_sessions,
+                            total_tool_calls,
+                            total_duration_secs,
+                        )
+                        .await
+                    {
+                        tracing::warn!("col-020: counter update failed for {feature_cycle}: {e}");
                     }
                 }
 
