@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# smoke-credentials-lib.sh (#1088) — credentials for the Docker smokes, plus the
+# gate-credentials-lib.sh (#1088) — credentials for the Docker smokes, plus the
 # credential gates. SOURCED; it only DEFINES functions. The parent provides $CNAME
 # (running container), $PORT, $TMP (holding cert.pem) and vol()/log()/fail().
 #

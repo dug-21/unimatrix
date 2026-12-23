@@ -81,8 +81,8 @@ cleanup() {
 }
 trap cleanup EXIT
 
-# shellcheck source=product/test/infra-001/scripts/smoke-credentials-lib.sh
-. "$(dirname "${BASH_SOURCE[0]}")/smoke-credentials-lib.sh"
+# shellcheck source=product/test/infra-001/scripts/gate-credentials-lib.sh
+. "$(dirname "${BASH_SOURCE[0]}")/gate-credentials-lib.sh"
 
 # busybox is unpinned here; digest-pinning for all release-gate smoke sidecars (incl. this embed lane) is tracked by #793 (harden(nan-019)).
 # busybox sidecar with the SHARED volume mounted read-only — for distroless

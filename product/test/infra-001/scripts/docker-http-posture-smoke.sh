@@ -335,8 +335,8 @@ bundle_attach_gates() {
 . "$(dirname "${BASH_SOURCE[0]}")/cloud-cycle-lib.sh"
 # shellcheck source=product/test/infra-001/scripts/claim-floor-lib.sh
 . "$(dirname "${BASH_SOURCE[0]}")/claim-floor-lib.sh"
-# shellcheck source=product/test/infra-001/scripts/smoke-credentials-lib.sh
-. "$(dirname "${BASH_SOURCE[0]}")/smoke-credentials-lib.sh"
+# shellcheck source=product/test/infra-001/scripts/gate-credentials-lib.sh
+. "$(dirname "${BASH_SOURCE[0]}")/gate-credentials-lib.sh"
 
 # Sourced-guard (#5192): when this file is SOURCED (the pre-merge gate-logic
 # test sources it to call bundle_attach_gates against stubs), stop here — do
