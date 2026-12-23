@@ -49,6 +49,8 @@ fn parse(body: &str) -> UnimatrixConfig {
 
 #[test]
 fn config_missing_key_is_off() {
+    // Boot falls back to these defaults when the config fails to load.
+    assert!(!UnimatrixConfig::default().http.accepts_legacy_token());
     for (body, want) in [
         ("", None),
         ("[http]\nenabled = true\ncontent_port = 9000\n", None),

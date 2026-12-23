@@ -213,8 +213,8 @@ assert_routes_live() {
 # cloud-cycle-lib.sh). They run in this gate's scope (log/infra_fail + the C2 vars).
 # shellcheck source=product/test/infra-001/scripts/isolation-probe-lib.sh
 . "$(dirname "${BASH_SOURCE[0]}")/isolation-probe-lib.sh"
-# shellcheck source=product/test/infra-001/scripts/smoke-credentials-lib.sh
-. "$(dirname "${BASH_SOURCE[0]}")/smoke-credentials-lib.sh"
+# shellcheck source=product/test/infra-001/scripts/gate-credentials-lib.sh
+. "$(dirname "${BASH_SOURCE[0]}")/gate-credentials-lib.sh"
 
 # =====================================================================
 # C6 — two-store read primitive (shared by C5 positive + C6 negative)
