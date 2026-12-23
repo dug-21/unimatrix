@@ -1713,11 +1713,8 @@ async fn drive_observe(
     // vnc-050: the slug guard requires the auth layer's `BearerPrincipal`, so
     // drive through the real `StaticTokenAuthLayer` (legacy token).
     let dir = tempfile::TempDir::new().expect("tmp");
-    let auth = unimatrix_server::http::StaticTokenAuthLayer::with_token_table(
-        [0x5A; 32],
-        dir.path(),
-        true,
-    );
+    std::fs::write(dir.path().join("token"), "5a".repeat(32)).expect("host token");
+    let auth = unimatrix_server::http::StaticTokenAuthLayer::with_token_table(dir.path(), true);
     let mut router = tower::Layer::layer(&auth, router.clone());
     let resp = router
         .call(observe_request(slug, session_id))

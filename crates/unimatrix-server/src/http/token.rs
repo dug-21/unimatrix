@@ -14,7 +14,7 @@ use std::path::Path;
 use crate::error::ServerError;
 
 /// Token file name within the data directory.
-const TOKEN_FILE_NAME: &str = "token";
+pub(crate) const TOKEN_FILE_NAME: &str = "token";
 
 /// Number of raw random bytes in a token.
 const TOKEN_BYTE_LEN: usize = 32;
@@ -45,9 +45,10 @@ static WRITE_PAUSE_MS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU
 /// Load an existing token or generate a new one.
 ///
 /// Returns raw token bytes (32 bytes), not hex. On first generation, emits a
-/// non-sensitive pointer to the retrieval command on stderr; the token hex is
-/// never written to stdout, stderr, or any log line (NFR-06). The token is
-/// recoverable only from the 0600 file or `unimatrix client-bundle`.
+/// non-sensitive pointer to `client-bundle` on stderr; the token hex is
+/// never written to stdout, stderr, or any log line (NFR-06). This is the host
+/// token: no command emits it, and it is refused unless an operator enables it
+/// (#1088). An operator reads it from the 0600 file.
 ///
 /// The flow is generate-first: attempt atomic file creation, and on
 /// `AlreadyExists` fall back to loading the existing file. This eliminates
@@ -199,12 +200,12 @@ fn create_temp_token_file(path: &Path) -> io::Result<File> {
 
 /// Build the first-boot success notice shown after generating a new token.
 ///
-/// Pure string builder (render-then-emit): it confirms the token was generated
-/// and stored, and points to the supported retrieval command. It MUST NOT
+/// Pure string builder (render-then-emit): it says the host token is not
+/// accepted by default and where client credentials come from. It MUST NOT
 /// contain the token hex, the token-file path, or any secret (NFR-06).
 fn render_first_boot_notice() -> String {
-    "[unimatrix] bearer token generated and stored (0600). \
-     Retrieve it with: unimatrix client-bundle"
+    "[unimatrix] host token generated and stored (0600). It is not accepted by default. \
+     Issue client credentials with: unimatrix client-bundle <slug>"
         .to_string()
 }
 
@@ -235,19 +236,24 @@ fn load_existing_token(path: &Path) -> Result<Vec<u8>, ServerError> {
         std::thread::sleep(std::time::Duration::from_millis(LOAD_RETRY_POLL_MS));
     };
 
-    // Strip trailing whitespace (R-15 mitigation: trailing newline tolerance).
-    let trimmed = content.trim_end();
-
-    validate_token_format(trimmed)?;
-
-    let token_bytes = hex::decode(trimmed).map_err(|_| {
-        ServerError::ProjectInit("token file contains non-hex characters".to_string())
-    })?;
+    let token_bytes = parse_token(&content)?.to_vec();
 
     // No stdout output on load (FR-09). Debug-level trace only.
     tracing::debug!("loaded existing bearer token from {}", path.display());
 
     Ok(token_bytes)
+}
+
+/// Parse token file content: 64 hex characters, trailing whitespace tolerated
+/// (R-15).
+pub(crate) fn parse_token(content: &str) -> Result<[u8; TOKEN_BYTE_LEN], ServerError> {
+    let trimmed = content.trim_end();
+    validate_token_format(trimmed)?;
+    let mut out = [0u8; TOKEN_BYTE_LEN];
+    hex::decode_to_slice(trimmed, &mut out).map_err(|_| {
+        ServerError::ProjectInit("token file contains non-hex characters".to_string())
+    })?;
+    Ok(out)
 }
 
 /// Validate that a hex string has exactly 64 hex characters.

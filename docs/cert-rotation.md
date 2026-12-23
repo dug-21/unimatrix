@@ -4,7 +4,7 @@
 
 Unimatrix clients pin the server's TLS certificate by **fingerprint** (`sha256:<hex>` over the served leaf certificate — ADR-002). There is no CA trust and no hostname validation; the pinned fingerprint *is* the trust model. This means rotating the certificate **invalidates every existing client pin** until each client re-pins.
 
-There is no rotation tooling and none is needed: the existing `client-bundle` + `init --remote` flow **is** the rotation flow. Rotation is three steps.
+There is no rotation tooling and none is needed: the existing `client-bundle` + `init --bundle` flow **is** the rotation flow. Rotation is three steps.
 
 ---
 
@@ -18,7 +18,8 @@ There is no rotation tooling and none is needed: the existing `client-bundle` + 
 
 | Value | Changes on rotation? |
 |-------|----------------------|
-| Bearer token (`{data_dir}/token`) | **No** — unchanged. Rotating the cert does not rotate the token. |
+| Client bearer token | **Yes** — every `client-bundle` run issues a new token. The old one stays valid until you revoke its label. |
+| Host token (`{data_dir}/token`) | **No** — see [client-setup.md](client-setup.md#host-token). |
 | Public base URL (`UNIMATRIX_PUBLIC_URL`) | **No** (unless you are intentionally moving hosts). |
 | Cert fingerprint (`fp` in the bundle) | **Yes** — a new cert means a new `sha256:` fingerprint. This is the value clients must re-pin. |
 
@@ -47,14 +48,14 @@ docker compose restart
 
 ### Step 2 — Re-run `client-bundle`
 
-Generate a fresh connection bundle. It carries the **new** fingerprint with the **unchanged** base URL and token:
+Issue a fresh connection bundle for each client. It carries the **new** fingerprint and a **new** token, with the **unchanged** base URL. Labels cannot be reused, so pick a new one:
 
 ```bash
-docker compose exec unimatrix unimatrix --project-dir /data client-bundle
+docker compose exec unimatrix unimatrix --project-dir /data client-bundle <slug> --label <client>-<slug>-2
 ```
 
 - **stdout** is the opaque `unimatrix-bundle:<...>` blob (pipe it; the token never appears in plaintext).
-- **stderr** echoes the `base_url` + `cert-fingerprint` with the **token redacted** — confirm the fingerprint changed and the base URL is your real host (not the `<EDIT-ME>` placeholder).
+- **stderr** echoes the endpoint URLs, `cert-fingerprint`, label and revoke command, never the token — confirm the fingerprint changed and the base URL is your real host (not the `<EDIT-ME>` placeholder).
 
 ### Step 3 — Re-`init` every client
 
@@ -62,10 +63,14 @@ Distribute the new bundle and re-pin each client:
 
 ```bash
 # On each client machine:
-unimatrix init --remote 'unimatrix-bundle:<new-blob>'
+npx @dug-21/unimatrix init --bundle 'unimatrix-bundle:<new-blob>'
 ```
 
-Each client re-pins to the new fingerprint and reconnects. No token change is required — `init --remote` overwrites the stored fingerprint and endpoint.
+Each client re-pins to the new fingerprint and reconnects; `init --bundle` overwrites the stored fingerprint, endpoint and token. Then revoke the client's old token on the server:
+
+```bash
+docker compose exec unimatrix unimatrix --project-dir /data client-bundle <slug> --revoke <old-label>
+```
 
 ---
 

@@ -28,6 +28,7 @@ Design notes:
 
 from __future__ import annotations
 
+import base64
 import json
 import os
 import signal
@@ -47,19 +48,31 @@ _BOOT_DEADLINE_S = 120
 _HTTP_PORT = int(os.environ.get("UNI_ISO_HTTP_PORT", "8443"))
 
 
+def _bundle_token(blob: str) -> str:
+    """The token inside a `unimatrix-bundle:` blob."""
+    prefix = "unimatrix-bundle:"
+    assert blob.startswith(prefix), blob[:40]
+    body = blob[len(prefix):]
+    return json.loads(base64.urlsafe_b64decode(body + "=" * (-len(body) % 4)))["token"]
+
+
 class MultiSlugHttpServer:
     """A live multi-slug HTTPS daemon under test. Use via the
     `multi_slug_http_server` fixture; do not construct directly in tests."""
 
-    def __init__(self, binary: str, slugs: list[str], port: int = _HTTP_PORT):
+    def __init__(self, binary: str, slugs: list[str], port: int | None = None,
+                 host_token_enabled: bool = False):
         self.binary = binary
         self.slugs = list(slugs)
-        self.port = port
-        self.base = f"https://localhost:{port}"
+        self.host_token_enabled = host_token_enabled
+        # The two postures may be live at once (module-scoped fixtures).
+        self.port = port or (_HTTP_PORT + 1 if host_token_enabled else _HTTP_PORT)
+        self.base = f"https://localhost:{self.port}"
         self._home: Path | None = None
         self._proc: subprocess.Popen | None = None
         self._stderr: list[str] = []
-        self.token: str = ""
+        self.token_path: Path | None = None
+        self._client_tokens: dict[str, str] = {}
         self.cert_path: str = ""
         # slug -> per-slug store db path
         self.store_db: dict[str, str] = {}
@@ -82,8 +95,15 @@ class MultiSlugHttpServer:
                 self._cleanup()
                 raise RuntimeError(f"project register {slug} failed: {r.stderr[-400:]}")
 
+        # The listener port comes from config only (the public URL does not set it).
+        (self._home / ".unimatrix" / "config.toml").write_text(
+            f"[http]\ncontent_port = {self.port}\n")
+
         env["UNIMATRIX_HTTP_ENABLED"] = "true"
         env["UNIMATRIX_PUBLIC_URL"] = self.base
+        env.pop("UNIMATRIX_LEGACY_TOKEN_ENABLED", None)
+        if self.host_token_enabled:
+            env["UNIMATRIX_LEGACY_TOKEN_ENABLED"] = "true"
         # Reuse the developer model cache (temp HOME would otherwise force a
         # download) so write tools that embed can complete. Empty = unset.
         _models = Path(os.path.expanduser("~")) / ".cache" / "unimatrix" / "models"
@@ -105,8 +125,9 @@ class MultiSlugHttpServer:
         deadline = time.monotonic() + _BOOT_DEADLINE_S
         while time.monotonic() < deadline:
             if self._proc.poll() is not None:
+                tail = self._tail(log_path)
                 self._cleanup()
-                raise RuntimeError(f"daemon exited early:\n{self._tail(log_path)}")
+                raise RuntimeError(f"daemon exited early:\n{tail}")
             if "HTTP transport active" in log_path.read_text(errors="replace"):
                 return
             time.sleep(1)
@@ -125,15 +146,28 @@ class MultiSlugHttpServer:
                 break
         if hash_dir is None:
             raise RuntimeError("could not locate daemon data dir (no token file)")
-        self.token = (hash_dir / "token").read_text().strip()
+        self.token_path = hash_dir / "token"
         self.cert_path = str(hash_dir / "tls" / "cert.pem")
-        if not self.token or not Path(self.cert_path).is_file():
-            raise RuntimeError("empty bearer token or missing leaf cert")
+        if not Path(self.cert_path).is_file():
+            raise RuntimeError("missing leaf cert")
         for slug in self.slugs:
             db = base / slug / "unimatrix.db"
             if not db.is_file():
                 raise RuntimeError(f"per-slug store missing for {slug}: {db}")
             self.store_db[slug] = str(db)
+
+    @property
+    def host_token(self) -> str:
+        """The host-wide operator token, read from its 0600 file. Refused by
+        default; use `token_for` for an ordinary client."""
+        return self.token_path.read_text().strip()
+
+    def token_for(self, slug: str) -> str:
+        """The slug's client token: a default `client-bundle`, issued once. Lazy so
+        that an issuing failure fails the test instead of skipping the fixture."""
+        if slug not in self._client_tokens:
+            self._client_tokens[slug] = self.issue_client_token(slug)
+        return self._client_tokens[slug]
 
     def stop(self) -> None:
         self._cleanup()
@@ -184,7 +218,7 @@ class MultiSlugHttpServer:
         req = urllib.request.Request(
             f"{self.base}/v1/{slug}/observe", data=body, method="POST",
             headers={
-                "Authorization": f"Bearer {self.token}",
+                "Authorization": f"Bearer {self.token_for(slug)}",
                 "Content-Type": "application/json",
             },
         )
@@ -194,12 +228,11 @@ class MultiSlugHttpServer:
         except urllib.error.HTTPError as e:
             return e.code
 
-    def get_status(self, path: str) -> int:
-        """GET an arbitrary path (bearer-authed); returns the HTTP status.
-        Used for the unknown-slug 404 edge check."""
+    def get_status(self, path: str, token: str) -> int:
+        """GET an arbitrary path with `token`; returns the HTTP status."""
         req = urllib.request.Request(
             f"{self.base}{path}", method="GET",
-            headers={"Authorization": f"Bearer {self.token}"},
+            headers={"Authorization": f"Bearer {token}"},
         )
         try:
             with urllib.request.urlopen(req, context=self._ssl_ctx(), timeout=30) as resp:
@@ -248,24 +281,29 @@ class MultiSlugHttpServer:
         return self.count_observations(slug, topic_signal)
 
     # -- vnc-050 scoped headless tokens (real `client-bundle` CLI) -----------
-    def _cli(self, args: list[str]) -> subprocess.CompletedProcess:
+    def cli(self, *args: str) -> subprocess.CompletedProcess:
         return subprocess.run(
-            [self.binary, "--project-dir", str(self._proj), "client-bundle", *args],
+            [self.binary, "--project-dir", str(self._proj), *args],
             env=self._env, capture_output=True, text=True, timeout=60,
         )
+
+    def _cli(self, args: list[str]) -> subprocess.CompletedProcess:
+        return self.cli("client-bundle", *args)
+
+    def issue_client_token(self, slug: str) -> str:
+        """Run `client-bundle <slug>` (no flags) and return the bundle's token."""
+        r = self._cli([slug])
+        if r.returncode != 0:
+            raise RuntimeError(f"client-bundle {slug} rc={r.returncode}: {r.stderr[-400:]}")
+        return _bundle_token(r.stdout.strip())
 
     def mint_token(self, slug: str, mode: str, label: str) -> str:
         """Mint a scoped token via `client-bundle --headless` against the
         running daemon's data dir; return the secret decoded from the bundle."""
-        import base64
         r = self._cli([slug, "--headless", "--mode", mode, "--label", label])
         if r.returncode != 0:
             raise RuntimeError(f"mint {label} failed rc={r.returncode}: {r.stderr[-400:]}")
-        blob = r.stdout.strip()
-        assert blob.startswith("unimatrix-bundle:"), blob[:40]
-        body = blob[len("unimatrix-bundle:"):]
-        body += "=" * (-len(body) % 4)
-        return json.loads(base64.urlsafe_b64decode(body))["token"]
+        return _bundle_token(r.stdout.strip())
 
     def revoke_token(self, slug: str, label: str) -> subprocess.CompletedProcess:
         return self._cli([slug, "--revoke", label])

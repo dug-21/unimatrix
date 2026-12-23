@@ -2,26 +2,23 @@
 //!
 //! Only the `client-bundle` CLI (C7) writes; the server never does. Every
 //! mutation runs under an exclusive `flock` on `{data_dir}/tokens.lock` and
-//! lands via tmp (0600, created exclusively) + fsync + rename, so readers see
-//! either the old or the new file, never a partial one. Error paths never
+//! lands via `StateWriter::replace` (0600 tmp + owner + fsync + rename), so
+//! readers see either the old or the new file, never a partial one. Error paths never
 //! write, leaving the file byte-identical.
 
-use std::fs::{File, OpenOptions};
-use std::io::{self, Write};
-use std::os::unix::fs::OpenOptionsExt;
+use std::io;
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use fs2::FileExt;
 use rand::TryRngCore;
 use sha2::{Digest, Sha256};
 
-use super::{FILE_VERSION, ModeWire, TokenFile, TokenRecord, TokenTable, is_label, parse_file};
+use super::{
+    FILE_VERSION, ModeWire, TOKENS_FILE, TokenFile, TokenRecord, TokenTable, is_label, parse_file,
+};
 use crate::error::ServerError;
 use crate::http::principal::TokenMode;
 use crate::http::router::ProjectSlug;
-
-pub(crate) const TOKENS_TMP: &str = "tokens.json.tmp";
-pub(crate) const TOKENS_LOCK: &str = "tokens.lock";
+use crate::http::state_owner::StateWriter;
 
 /// Non-secret listing row for one token (no hash).
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -56,6 +53,7 @@ impl From<TokenMode> for ModeWire {
         match m {
             TokenMode::Read => ModeWire::Read,
             TokenMode::ReadWrite => ModeWire::ReadWrite,
+            TokenMode::Admin => ModeWire::Admin,
         }
     }
 }
@@ -87,60 +85,15 @@ impl TokenTable {
         &self,
         f: impl FnOnce(TokenFile) -> Result<(Option<TokenFile>, T), ServerError>,
     ) -> Result<T, ServerError> {
-        let lock = OpenOptions::new()
-            .create(true)
-            .truncate(false)
-            .write(true)
-            .mode(0o600)
-            .open(self.data_dir.join(TOKENS_LOCK))
-            .map_err(|e| io_err("lock open", e))?;
-        lock.lock_exclusive().map_err(|e| io_err("lock", e))?;
-        let current = read_current(self)?;
-        let (new_file, out) = f(current)?;
+        let writer = StateWriter::acquire(&self.data_dir)?;
+        let (new_file, out) = f(read_current(self)?)?;
         if let Some(nf) = new_file {
-            self.atomic_write(&nf)?;
+            let mut bytes = serde_json::to_vec_pretty(&nf)
+                .map_err(|e| ServerError::Config(format!("tokens.json serialize failed: {e}")))?;
+            bytes.push(b'\n');
+            writer.replace(TOKENS_FILE, &bytes)?;
         }
-        drop(lock);
         Ok(out)
-    }
-
-    fn atomic_write(&self, file: &TokenFile) -> Result<(), ServerError> {
-        let mut bytes = serde_json::to_vec_pretty(file)
-            .map_err(|e| ServerError::Config(format!("tokens.json serialize failed: {e}")))?;
-        bytes.push(b'\n');
-        let tmp = self.data_dir.join(TOKENS_TMP);
-        match std::fs::remove_file(&tmp) {
-            Err(e) if e.kind() != io::ErrorKind::NotFound => {
-                return Err(io_err("stale tmp remove", e));
-            }
-            _ => {}
-        }
-        let mut f = OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .mode(0o600)
-            .open(&tmp)
-            .map_err(|e| io_err("tmp create", e))?;
-        #[cfg(test)]
-        if let Some(hook) = super::AFTER_TMP_CREATE
-            .lock()
-            .unwrap_or_else(|p| p.into_inner())
-            .as_ref()
-        {
-            hook(&tmp);
-        }
-        let res = f
-            .write_all(&bytes)
-            .and_then(|()| f.sync_all())
-            .and_then(|()| std::fs::rename(&tmp, self.path()));
-        if let Err(e) = res {
-            let _ = std::fs::remove_file(&tmp);
-            return Err(io_err("write", e));
-        }
-        if let Err(e) = File::open(&self.data_dir).and_then(|d| d.sync_all()) {
-            tracing::warn!(error = %e, "tokens.json directory fsync failed");
-        }
-        Ok(())
     }
 
     /// Mint a new token bound to `slug`. Returns the raw 32 bytes; only the

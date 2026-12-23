@@ -23,8 +23,8 @@
 #   MANIFEST_PATH     : JSON workload manifest (C4 single source of truth).
 #   RUN_TOKEN         : per-run correlation token stamped into the out-file (R-03).
 #   HTTPS_VECTOR_OUT  : fresh $SANDBOX path for {"run_token","metric_vector"}.
-# From C1 (already in main scope): $SLUG, $SLUG_DIR, $TMP/cert.pem, $TMP/token,
-#   $TOKEN, $SANDBOX/home (credstore HOME), port $PORT.
+# From C1 (already in main scope): $SLUG, $SLUG_DIR, $TMP/cert.pem, $TOKEN (from
+#   client-bundle), $SANDBOX/home (credstore HOME), port $PORT.
 #
 # Stub seam (R-12, mirrors SMOKE_*_CMD): SMOKE_CYCLE_CMD overrides the bridge
 # drive so C5's logic-test can drive control flow (marker, exit codes, out-file

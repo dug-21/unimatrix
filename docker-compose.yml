@@ -4,6 +4,9 @@
 # Stop:  docker compose down
 #
 # Client attach:    docs/client-setup.md
+# Client bundles:   docker compose exec unimatrix unimatrix --project-dir /data \
+#                     client-bundle <slug> --label <client>-<slug>
+# Upgrade 0.12.x:   docs/client-setup.md  (back up tokens.json; re-issue every bundle)
 # Cert rotation:    docs/cert-rotation.md  (rotate cert -> client-bundle -> re-init clients)
 
 services:
@@ -18,7 +21,7 @@ services:
     restart: unless-stopped
     # Container serving posture (vnc-034 / ADR-007, C3). Both knobs are env vars
     # in this file — one mechanism, one place the operator edits. Secrets are NOT
-    # here: the bearer token and TLS cert/key stay as 0600 files on the /data
+    # here: the host token, client token hashes and TLS cert/key stay as 0600 files on the /data
     # volume (NFR-05/NFR-06); env carries only the non-sensitive boolean + URL.
     environment:
       # Flip the HTTP(S) serving posture on (ADR-007). The global binary default

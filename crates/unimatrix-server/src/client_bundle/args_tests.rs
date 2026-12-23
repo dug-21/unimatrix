@@ -22,7 +22,10 @@ fn parse(argv: &[&str]) -> Result<Action, String> {
 fn test_action_invalid_combos_rejected() {
     let bad: &[&[&str]] = &[
         &["alpha", "--mode", "read"],
-        &["alpha", "--label", "ci"],
+        &["alpha", "--label", "Bad_Label"],
+        &["alpha", "--label", "ci", "--mode", "read-write"],
+        &["alpha", "--label", "ci", "--list"],
+        &["alpha", "--label", "ci", "--revoke", "ci"],
         &["alpha", "--headless"],
         &["alpha", "--headless", "--mode", "read"],
         &["alpha", "--headless", "--label", "ci"],
@@ -67,10 +70,18 @@ fn test_action_invalid_combos_rejected() {
 
 #[test]
 fn test_action_valid_shapes_parse() {
-    assert_eq!(parse(&["alpha"]), Ok(Action::Legacy { trust: Trust::Pin }));
+    let client = |label: Option<&str>, trust| Action::Client {
+        label: label.map(String::from),
+        trust,
+    };
+    assert_eq!(parse(&["alpha"]), Ok(client(None, Trust::Pin)));
     assert_eq!(
         parse(&["alpha", "--trust", "ca"]),
-        Ok(Action::Legacy { trust: Trust::Ca })
+        Ok(client(None, Trust::Ca))
+    );
+    assert_eq!(
+        parse(&["alpha", "--label", "laptop-alpha"]),
+        Ok(client(Some("laptop-alpha"), Trust::Pin))
     );
     assert_eq!(
         parse(&[
@@ -132,6 +143,14 @@ fn test_action_belt_and_braces_without_clap() {
     a.list = true;
     a.revoke = Some("x".to_string());
     assert!(a.action().is_err());
+    let mut a = base.clone();
+    a.headless = true;
+    a.mode = Some("admin".to_string());
+    a.label = Some("x".to_string());
+    assert!(
+        a.action().is_err(),
+        "admin is never available under --headless"
+    );
     let mut a = base;
     a.list = true;
     a.trust = Some("ca".to_string());

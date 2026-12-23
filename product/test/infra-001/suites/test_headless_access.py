@@ -1,4 +1,4 @@
-"""vnc-050: scoped headless tokens on the real HTTPS transport (#1010).
+"""Project-bound and host tokens on the real HTTPS transport (#1010, #1088).
 
 Drives a live `unimatrix serve --foreground` daemon (the `multi_slug_http_server`
 fixture, slugs {arch-a, iso-b}) with tokens minted and revoked by the real
@@ -123,14 +123,112 @@ def test_cross_slug_403_body_identical_for_registered_and_unknown(multi_slug_htt
     assert (st_x, body_x) == (st_b, body_b)
 
 
-def test_legacy_token_still_works_all_slugs(multi_slug_http_server):
+@pytest.mark.smoke
+@pytest.mark.parametrize("mode", ["default", "read", "read-write"])
+def test_bundle_for_one_project_refused_on_another(multi_slug_http_server, mode):
+    """GH #1088 regression, on real CLI output: whatever `client-bundle A` issues is
+    refused on B, on both routes, and leaves nothing in B."""
     srv = multi_slug_http_server
-    for slug in (A, B):
-        sid = _session(srv, slug, srv.token)
-        marker = f"legacy-{slug}-{_tag()}"
-        msg = _store(srv, slug, srv.token, sid, f"legacy write {marker}")
+    tok = srv.issue_client_token(A) if mode == "default" else srv.mint_token(A, mode, _label("x"))
+    marker = f"1088-x{uuid.uuid4().hex[:6]}"
+
+    assert srv.mcp_open(B, tok) == (403, None)
+    st, _ = srv.observe_record_as(B, tok, f"s-{uuid.uuid4().hex[:8]}", marker)
+    assert st == 403
+
+    # Success companion on A, which is also the barrier for the absence check on B.
+    sid = _session(srv, A, tok)
+    st, msg, raw = srv.mcp_call(A, tok, sid, "context_search", {"query": "x", "agent_id": "human"})
+    assert st == 200 and not _is_tool_error(msg), raw[:300]
+    if mode != "read":
+        text = f"companion {mode} {_tag()}"
+        msg = _store(srv, A, tok, sid, text)
         assert not _is_tool_error(msg), _text(msg)[:300]
-        assert _entry_count(srv, slug, marker) == 1
+        assert (_entry_count(srv, A, text), _entry_count(srv, B, text)) == (1, 0)
+        st, _ = srv.observe_record_as(A, tok, f"s-{uuid.uuid4().hex[:8]}", marker)
+        assert st == 204
+        assert srv.wait_observation(A, marker) >= 1
+    assert srv.count_observations(B, marker) == 0
+
+
+def test_default_bundle_tokens_are_distinct(multi_slug_http_server):
+    srv = multi_slug_http_server
+    assert len({srv.token_for(A), srv.token_for(B), srv.host_token}) == 3
+
+
+def _admin_calls(entry_id, agent_id):
+    return (
+        ("context_quarantine", {"id": entry_id, "reason": "1088", "agent_id": agent_id}),
+        ("context_enroll", {"target_agent_id": f"enrolled-{_tag()}", "trust_level": "restricted",
+                            "capabilities": ["read"], "agent_id": agent_id}),
+    )
+
+
+def _new_entry(srv, slug, token, sid):
+    text = f"admin target {_tag()}"
+    msg = _store(srv, slug, token, sid, text)
+    assert not _is_tool_error(msg), _text(msg)[:300]
+    return srv.query(slug, "SELECT id FROM entries WHERE content = ?", (text,))[0][0]
+
+
+def test_default_bundle_admin_on_own_project_only(multi_slug_http_server, tokens):
+    """D-003: a default bundle reaches the Admin tools of its own project, through an
+    agent that holds Admin there. A read-write token never does."""
+    srv = multi_slug_http_server
+    tok = srv.token_for(A)
+    sid = _session(srv, A, tok)
+    entry = _new_entry(srv, A, tok, sid)
+    sid_rw = _session(srv, A, tokens["rw_a"])
+    for name, args in _admin_calls(entry, "human"):
+        _, msg, raw = srv.mcp_call(A, tokens["rw_a"], sid_rw, name, args)
+        assert _is_tool_error(msg), f"read-write token ran {name}: {raw[:300]}"
+    for name, args in _admin_calls(entry, "uni-rust-dev"):
+        _, msg, raw = srv.mcp_call(A, tok, sid, name, args)
+        assert _is_tool_error(msg), f"unprivileged agent ran {name}: {raw[:300]}"
+    for name, args in _admin_calls(entry, "human"):
+        _, msg, raw = srv.mcp_call(A, tok, sid, name, args)
+        assert not _is_tool_error(msg), f"{name}: {raw[:300]}"
+        # Same session id, other project: refused before any tool runs.
+        assert srv.mcp_call(B, tok, sid, name, args)[0] == 403
+
+
+@pytest.mark.smoke
+def test_host_token_refused_by_default(multi_slug_http_server):
+    srv = multi_slug_http_server
+    ping = {"jsonrpc": "2.0", "id": 1, "method": "ping"}
+    for slug in (A, B):
+        st, _, body = srv._post(f"{srv.base}/v1/{slug}/mcp", ping, srv.host_token)
+        assert (st, body) == (401, '{"error":"legacy token disabled"}')
+
+
+def test_enabled_host_token_read_write_all_slugs_no_admin(host_token_http_server):
+    """D-006: an enabled host token reads and writes on every project, but never
+    reaches Admin, not even as `human`."""
+    srv = host_token_http_server
+    tok = srv.host_token
+    for slug in (A, B):
+        sid = _session(srv, slug, tok)
+        entry = _new_entry(srv, slug, tok, sid)
+        st, msg, raw = srv.mcp_call(slug, tok, sid, "context_get", {"id": entry, "agent_id": "human"})
+        assert st == 200 and not _is_tool_error(msg), raw[:300]
+        for name, args in _admin_calls(entry, "human"):
+            _, msg, raw = srv.mcp_call(slug, tok, sid, name, args)
+            assert _is_tool_error(msg), f"host token ran {name} on {slug}: {raw[:300]}"
+        assert srv.query(slug, "SELECT count(*) FROM agent_registry WHERE agent_id LIKE 'enrolled-%'")[0][0] == 0
+
+
+def test_rotate_host_token_takes_effect_without_restart(host_token_http_server):
+    srv = host_token_http_server
+    old, scoped = srv.host_token, srv.token_for(A)
+    assert srv.mcp_open(A, old)[0] == 200
+    r = srv.cli("rotate-host-token")
+    assert r.returncode == 0, r.stderr
+    new = srv.host_token
+    assert new != old
+    assert r.stdout == "" and old not in r.stderr and new not in r.stderr
+    assert srv.mcp_open(A, old)[0] == 401
+    assert srv.mcp_open(B, new)[0] == 200
+    assert srv.mcp_open(A, scoped)[0] == 200
 
 
 def test_revoked_token_returns_401_without_restart(multi_slug_http_server):
