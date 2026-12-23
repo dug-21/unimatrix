@@ -2341,9 +2341,11 @@ pub struct HttpConfig {
     /// Independent of allowed_hosts (Host header / DNS rebinding defense).
     /// Both checks apply independently when configured.
     pub allowed_origins: Vec<String>,
-    /// Accept the legacy all-slugs `{data_dir}/token`. Default `true`
-    /// (vnc-050 ADR-001). Overridable by `UNIMATRIX_LEGACY_TOKEN_ENABLED`.
-    pub legacy_token_enabled: bool,
+    /// Accept the host-wide `{data_dir}/token` on every project. Unset = off
+    /// (#1088). `Option` so that an explicit `false` in a higher config layer
+    /// beats a `true` below it. Overridable by `UNIMATRIX_LEGACY_TOKEN_ENABLED`;
+    /// read it through [`HttpConfig::accepts_legacy_token`].
+    pub legacy_token_enabled: Option<bool>,
 }
 
 impl Default for HttpConfig {
@@ -2356,7 +2358,7 @@ impl Default for HttpConfig {
             max_request_body_bytes: 1_048_576,
             connection_timeout_secs: 30,
             allowed_origins: Vec::new(),
-            legacy_token_enabled: true,
+            legacy_token_enabled: None,
         }
     }
 }
@@ -3315,7 +3317,7 @@ pub fn load_config(home_dir: &Path, data_dir: &Path) -> Result<ConfigLoadResult,
             .ok()
             .as_deref(),
     )? {
-        merged.http.legacy_token_enabled = v;
+        merged.http.legacy_token_enabled = Some(v);
     }
 
     // Step 4: post-merge validation — catches constraint violations that only appear
@@ -4386,12 +4388,9 @@ pub fn merge_configs(global: UnimatrixConfig, project: UnimatrixConfig) -> Unima
                 global.store.max_content_bytes
             },
         },
-        // vnc-021: HTTP config — section-level replace semantics (project replaces entire section)
-        http: if project.http != default.http {
-            project.http
-        } else {
-            global.http
-        },
+        // vnc-021: HTTP config — section-level replace semantics, except
+        // `legacy_token_enabled`, which merges on its own (#1088).
+        http: super::legacy_token_config::merge_http(global.http, project.http),
         // vnc-021: TLS config — section-level replace semantics
         tls: if project.tls != default.tls {
             project.tls

@@ -148,7 +148,7 @@ HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
 # default http.enabled=false is unchanged — flipping serving on is a
 # container-scoped env concern, not a code-default change.
 # TLS auto-enables from the first-boot-provisioned cert (provisioned in the Rust
-# binary, since distroless has no shell). The token/cert stay 0600 files on the
+# binary, since distroless has no shell). The host token (refused by default), client token hashes and cert stay 0600 files on the
 # /data volume and are NEVER baked into an image layer (NFR-06).
 EXPOSE 8443
 

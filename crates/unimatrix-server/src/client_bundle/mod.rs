@@ -3,6 +3,7 @@
 //! Encodes the `v:2` connection bundle `{v, mcp_url, observe_url, token, fp}` into
 //! the LOCKED wire form `unimatrix-bundle:<base64url-nopad(canonical-json)>` and
 //! emits it for the operator to paste into `unimatrix init --bundle <bundle>`.
+//! Every bundle carries a newly issued token bound to its slug (#1088).
 //!
 //! ## The dumb-client invariant (ADR-001/002)
 //!
@@ -22,7 +23,7 @@
 //! - **stdout** = the opaque `unimatrix-bundle:…` blob ONLY. One line, pipeable,
 //!   zero contamination. The token lives ONLY inside this base64url blob — it is
 //!   the SOLE token-delivery channel (ADR-008).
-//! - **stderr** = URL + fingerprint/trust (+ headless label/mode) echo ONLY; the
+//! - **stderr** = URL + fingerprint/trust + label/mode/slug/revoke echo ONLY; the
 //!   token is never printed there or logged. Sync, pre-tokio subcommand (C-10).
 
 use std::fs;
@@ -34,15 +35,16 @@ use serde::Serialize;
 
 use crate::error::ServerError;
 use crate::http::principal::TokenMode;
-use crate::http::public_url::{Env, derive_public_url};
 use crate::http::{ProjectSlug, fingerprint_leaf_der, leaf_der_from_pem};
 use crate::project;
 
 mod args;
+mod emit;
 mod tokens_cli;
 
 pub use args::ClientBundleArgs;
 use args::{Action, Trust, USAGE, UsageError};
+use emit::Issued;
 
 /// Literal scheme prefix of the wire form (ADR-001). The client rejects anything
 /// without it.
@@ -58,12 +60,6 @@ pub const BUNDLE_VERSION: u8 = 2;
 /// 4 KB cap on the RAW pasted string (bytes), enforced BEFORE decode/parse.
 /// Belt-and-suspenders DoS pre-filter; the strict schema is the load-bearing guard.
 pub const MAX_RAW_LEN: usize = 4096;
-
-/// Token file name within the data directory (mirrors `http::token`).
-const TOKEN_FILE_NAME: &str = "token";
-
-/// Expected hex-encoded token length (32 bytes -> 64 hex chars).
-const TOKEN_HEX_LEN: usize = 64;
 
 /// Canonical bundle payload (`v:2`, ADR-002).
 ///
@@ -145,13 +141,13 @@ fn compose_route_urls(public_base: &str, slug: &ProjectSlug) -> (String, String)
 ///
 /// Sync, no tokio (C-10). The flag matrix is validated BEFORE any I/O; a
 /// violation prints `error: <msg>` + usage to stderr and exits 2. Then the slug is
-/// validated, the data dir resolved, and the action dispatched: legacy bundle,
-/// headless mint, `--list`, or `--revoke`.
+/// validated, the data dir resolved, and the action dispatched: client bundle,
+/// headless bundle, `--list`, or `--revoke`.
 ///
 /// # Errors
 ///
 /// Returns [`ServerError`] (naming the path/slug + a fix) when the slug is invalid
-/// or the data directory, token, cert, or token table cannot be read/updated.
+/// or not registered, or the data directory, config, cert, or token table cannot be read/updated.
 pub fn run_client_bundle(
     project_dir: Option<PathBuf>,
     args: ClientBundleArgs,
@@ -169,14 +165,26 @@ pub fn run_client_bundle(
         .map_err(|e| ServerError::ProjectInit(e.to_string()))?;
     let data_dir = paths.data_dir;
 
+    let project_dir = project_dir.as_deref();
     match action {
-        Action::Legacy { trust } => {
-            let fp = resolve_fp(&data_dir, trust)?;
-            let token_hex = read_token_hex(&data_dir)?;
-            emit_for(&slug, &token_hex, fp.as_deref(), None)
+        Action::Client { label, trust } => {
+            let label = label.unwrap_or_else(tokens_cli::generated_label);
+            let issued = Issued {
+                label: &label,
+                mode: TokenMode::Admin,
+                headless: false,
+                project_dir,
+            };
+            tokens_cli::run_mint(&data_dir, &slug, &issued, trust)
         }
         Action::Mint { mode, label, trust } => {
-            tokens_cli::run_mint(&data_dir, &slug, mode, &label, trust)
+            let issued = Issued {
+                label: &label,
+                mode,
+                headless: true,
+                project_dir,
+            };
+            tokens_cli::run_mint(&data_dir, &slug, &issued, trust)
         }
         Action::List => tokens_cli::run_list(&data_dir, &slug),
         Action::Revoke { label } => tokens_cli::run_revoke(&data_dir, &slug, &label),
@@ -188,7 +196,7 @@ fn parse_slug(slug_arg: &str) -> Result<ProjectSlug, ServerError> {
     ProjectSlug::try_from(slug_arg).map_err(|_| {
         ServerError::Config(format!(
             "client-bundle requires a registered <slug> matching ^[a-z0-9][a-z0-9-]{{0,62}}$; \
-             got {slug_arg:?}. Register a project first (unimatrix register <slug>)."
+             got {slug_arg:?}. Register a project first (unimatrix project register <slug>)."
         ))
     })
 }
@@ -208,115 +216,6 @@ fn resolve_fp(data_dir: &Path, trust: Trust) -> Result<Option<String>, ServerErr
     })?;
     let der = leaf_der_from_pem(&cert_pem)?;
     Ok(Some(fingerprint_leaf_der(&der)))
-}
-
-/// Compose URLs, encode, and emit one bundle. `minted` carries the headless
-/// label + mode for the stderr echo.
-fn emit_for(
-    slug: &ProjectSlug,
-    token_hex: &str,
-    fp: Option<&str>,
-    minted: Option<(&str, TokenMode)>,
-) -> Result<(), ServerError> {
-    let public_base = derive_public_url(&Env::from_process()).base_url;
-    let (mcp_url, observe_url) = compose_route_urls(&public_base, slug);
-    let blob = encode_bundle(BUNDLE_VERSION, &mcp_url, &observe_url, token_hex, fp)?;
-    emit_bundle(&blob, &mcp_url, &observe_url, fp, minted, slug);
-    Ok(())
-}
-
-/// Emit the bundle per the HARD output contract (ADR-008 / NFR-06).
-///
-/// stdout = the opaque blob ONLY. stderr = mcp-url + observe-url + fp echo, TOKEN
-/// OMITTED. The exact text is built by [`render_output`] so the contract (blob-only
-/// stdout, token-absent stderr) is unit-testable without capturing process fds.
-fn emit_bundle(
-    blob: &str,
-    mcp_url: &str,
-    observe_url: &str,
-    fp: Option<&str>,
-    minted: Option<(&str, TokenMode)>,
-    slug: &ProjectSlug,
-) {
-    let (stdout_line, stderr_block) = render_output(blob, mcp_url, observe_url, fp, minted, slug);
-    // stdout: the opaque blob, nothing else (pipeable). The token is inside it only.
-    println!("{stdout_line}");
-    // stderr: human echo — URLs + cert-fingerprint ONLY. Token never printed.
-    eprint!("{stderr_block}");
-}
-
-/// Build the exact `(stdout, stderr)` text the subcommand emits — the testable
-/// core of the ADR-008 / NFR-06 output contract.
-///
-/// - stdout is EXACTLY the opaque blob (one line, no prose, pipeable).
-/// - stderr is the mcp-url + observe-url + cert-fingerprint echo ONLY; the token is
-///   never placed in it. Each stderr line ends in `\n`.
-fn render_output(
-    blob: &str,
-    mcp_url: &str,
-    observe_url: &str,
-    fp: Option<&str>,
-    minted: Option<(&str, TokenMode)>,
-    slug: &ProjectSlug,
-) -> (String, String) {
-    let mut stderr = String::new();
-    if minted.is_some() {
-        stderr.push_str(
-            "unimatrix headless bundle (set as UNIMATRIX_BUNDLE; shown once — store it now)\n",
-        );
-    } else {
-        stderr.push_str(
-            "unimatrix connection bundle (paste into: unimatrix init --bundle <bundle>)\n",
-        );
-    }
-    stderr.push_str(&format!("  mcp-url     : {mcp_url}\n"));
-    stderr.push_str(&format!("  observe-url : {observe_url}\n"));
-    match fp {
-        Some(fp) => stderr.push_str(&format!("  cert-fp     : {fp}\n")),
-        None => {
-            stderr.push_str("  trust       : ca (no pin; server cert must chain to a trusted CA)\n")
-        }
-    }
-    if let Some((label, mode)) = minted {
-        stderr.push_str(&format!("  label       : {label}\n"));
-        stderr.push_str(&format!("  mode        : {}\n", mode.as_wire()));
-        stderr.push_str(&format!("  slug        : {slug}\n"));
-    }
-    if mcp_url.contains("<EDIT-ME>") {
-        stderr.push_str(
-            "  WARNING     : UNIMATRIX_PUBLIC_URL is unset — the URLs carry a placeholder. \
-             Set it and re-run before distributing this bundle.\n",
-        );
-    }
-    (blob.to_string(), stderr)
-}
-
-/// Read and validate the bearer token (64 lowercase hex) from `{data_dir}/token`.
-///
-/// Read-only: never generates, never prints (the generate path in `http::token`
-/// prints to stdout, which would contaminate the bundle blob). The token is NOT
-/// logged here.
-///
-/// # Errors
-///
-/// [`ServerError::Config`] when the token file is missing or malformed.
-fn read_token_hex(data_dir: &Path) -> Result<String, ServerError> {
-    let token_path = data_dir.join(TOKEN_FILE_NAME);
-    let content = fs::read_to_string(&token_path).map_err(|e| {
-        ServerError::Config(format!(
-            "cannot read token {}: {e}. Run the server once to provision it, or check the data volume.",
-            token_path.display()
-        ))
-    })?;
-    let trimmed = content.trim_end();
-    if trimmed.len() != TOKEN_HEX_LEN || !trimmed.chars().all(|c| c.is_ascii_hexdigit()) {
-        return Err(ServerError::Config(format!(
-            "token file {} must contain exactly {TOKEN_HEX_LEN} hex characters",
-            token_path.display()
-        )));
-    }
-    // Canonicalize to lowercase hex (the wire form / TOKEN_RE is lowercase).
-    Ok(trimmed.to_ascii_lowercase())
 }
 
 /// Encode a canonical `v:2` bundle into the `unimatrix-bundle:<base64url-nopad>`

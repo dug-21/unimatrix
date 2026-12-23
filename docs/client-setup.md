@@ -21,10 +21,14 @@ The operator emits a per-project connection bundle on the server, then the clien
 **1. Operator emits the bundle (on the server):**
 
 ```bash
-unimatrix client-bundle <slug>
+docker exec <container> unimatrix --project-dir /data client-bundle <slug> --label <client>-<slug>
 ```
 
-Stdout is a single opaque `unimatrix-bundle:` (`v:2`) blob — it carries the server-composed MCP and observe endpoint URLs (the slug is already baked in by the server), the bearer token, and the certificate's `sha256:` fingerprint. The token is never printed to stderr; stderr echoes only the decoded URLs and fingerprint for the operator to eyeball.
+Outside a container, run `unimatrix client-bundle …` as the server's user, with the server's `--project-dir`. The project must be registered.
+
+Stdout is a single opaque `unimatrix-bundle:` (`v:2`) blob — it carries the server-composed MCP and observe endpoint URLs (the slug is already baked in by the server), a new bearer token, and the certificate's `sha256:` fingerprint. The token works on this project only; every other project answers `403`. The blob is shown once. Stderr echoes the URLs, fingerprint, label, mode, slug and the command that revokes the token, never the token itself. Without `--label`, a label is generated.
+
+> **The bundle is this project's Admin credential.** `agent_id` is self-asserted, so whoever holds a default bundle can declare `human` and quarantine entries or enroll agents in this project. Give untrusted or automated clients a [`--headless`](#headless-automation-access) bundle.
 
 **2. Client attaches (on the client machine):**
 
@@ -34,7 +38,7 @@ npx @dug-21/unimatrix init --bundle <blob>
 
 The bundle path takes **no `--slug`** — the blob already encodes the slug, and the client composes no paths. `init` wires the pure-JS HTTP hook client into `.claude/settings.local.json` (via the per-machine shim `~/.unimatrix/bin/unimatrix`) and registers a `stdio` `unimatrix` MCP server per machine in `~/.claude.json` under `projects[<root>]` (a fingerprint-pinned stdio→HTTPS bridge; owned entries in project `.mcp.json` are removed), so a bundle attach gives the full `context_*` MCP tool set over HTTPS, not just telemetry. The bearer credential (token, `observe_url`, `mcp_url`, and the certificate fingerprint) is written out-of-tree to `~/.unimatrix/<projectHash>/remote.json` (mode 0600) — never inside the repo working tree — so a stray `git add -A` cannot commit a live credential. `init` validates connectivity with a pinned `Ping` over fingerprint-pinned HTTPS before writing config.
 
-**3. Telemetry flows automatically.** The wired hook client reads `observe_url` and the certificate fingerprint from the credential store and POSTs `HookRequest` frames to the server-composed `POST /v1/{slug}/observe` route over fingerprint-pinned HTTPS. The client posts to the finished URL verbatim, so it can never mis-target another project's store.
+**3. Telemetry flows automatically.** The wired hook client reads `observe_url` and the certificate fingerprint from the credential store and POSTs `HookRequest` frames to the server-composed `POST /v1/{slug}/observe` route over fingerprint-pinned HTTPS. The client posts to the finished URL verbatim, and the server refuses its token on any other project.
 
 ### Direct attach (legacy)
 
@@ -44,7 +48,7 @@ The bundle path takes **no `--slug`** — the blob already encodes the slug, and
 npx @dug-21/unimatrix init --remote https://uni.example.com --token <token>
 ```
 
-This wires the HTTP hook client for telemetry only. `init` does not register a `unimatrix` MCP server on this path and emits a loud, deterministic message stating that cloud MCP requires a `v:2` bundle. The path forward for a legacy client is to migrate to a `v:2` bundle.
+`<token>` must be a token from a bundle issued for the project; the host token is refused. This wires the HTTP hook client for telemetry only. `init` does not register a `unimatrix` MCP server on this path and emits a loud, deterministic message stating that cloud MCP requires a `v:2` bundle. The path forward for a legacy client is to migrate to a `v:2` bundle.
 
 ---
 
@@ -63,7 +67,7 @@ Multiple distinct LLM CLIs (Claude Code, Codex CLI, Gemini CLI) attach the same 
 When the operator rotates the server certificate, re-emit the bundle and re-run the attach on each client:
 
 ```bash
-unimatrix client-bundle <slug>          # operator: re-emit with the new fingerprint
+unimatrix client-bundle <slug> --label <client>-<slug>-2   # operator: new fingerprint and token
 npx @dug-21/unimatrix init --bundle <blob>   # each client: re-attach
 ```
 
@@ -71,14 +75,70 @@ A presented certificate that does not match the pinned fingerprint is rejected w
 
 ---
 
-## Token Rotation
+## Tokens
 
-If you need to rotate the bearer token:
+### Client tokens
 
-1. Stop the server
-2. Delete `{data_volume}/token`
-3. Restart the server — a new token is generated
-4. Re-emit the bundle (`unimatrix client-bundle <slug>`) and re-run `init --bundle <blob>` on each client to pick up the new credential
+Every `client-bundle` run issues a new token bound to one project. To replace one, issue a new bundle, re-attach the client, then revoke the old label:
+
+```bash
+docker exec <container> unimatrix --project-dir /data client-bundle <slug> --label <client>-<slug>-2
+docker exec <container> unimatrix --project-dir /data client-bundle <slug> --revoke <client>-<slug>
+```
+
+Labels are unique across the whole server and can never be reused.
+
+Run the commands as shown, as the server's user or as root. Any other user is refused, because the server could not read the files it would create.
+
+### Host token
+
+`{data_dir}/token` is a host-wide operator token, not a client credential. No bundle contains it, and the server refuses it by default (`401`, `legacy token disabled`).
+
+An operator can enable it with `[http] legacy_token_enabled = true` or `UNIMATRIX_LEGACY_TOKEN_ENABLED=true`. It is then accepted on **every** project with read-write access, never Admin. The server logs a warning at each boot while it is enabled.
+
+To replace its value:
+
+```bash
+docker exec <container> unimatrix --project-dir /data rotate-host-token
+```
+
+The running server accepts the new value and refuses the old one without a restart. The command prints the file path, never the value. Client tokens are not affected.
+
+---
+
+## Upgrading from 0.12.x
+
+Bundles issued by 0.12.x without `--headless` carry the host token. After the upgrade every one of them gets `401`, and **hook telemetry stops without an error on the client**, so work through the full list of clients. `--headless` bundles keep working.
+
+To avoid a gap for a client, give it a `--headless --mode read-write` bundle on 0.12.x before step 1 (no Admin), then a default bundle in step 4.
+
+1. **Back up `tokens.json`**, if it exists (it holds hashes, not tokens):
+
+   ```bash
+   docker run --rm -v unimatrix-data:/data busybox \
+     cp -p /data/.unimatrix/<hash>/tokens.json /data/.unimatrix/<hash>/tokens.json.bak
+   ```
+
+2. **Upgrade** the image and restart.
+3. **Rotate the host token**, so that the value inside the old bundles can never be used again:
+
+   ```bash
+   docker exec <container> unimatrix --project-dir /data rotate-host-token
+   ```
+
+4. **Re-issue a bundle for every client of every project**, and attach it:
+
+   ```bash
+   docker exec <container> unimatrix --project-dir /data client-bundle <slug> --label <client>-<slug>   # server
+   npx @dug-21/unimatrix init --bundle <blob>                                                  # client
+   ```
+
+   Give CI jobs and scripts `--headless` bundles instead.
+5. **Check each client off a list** of the machines, repositories and CI jobs that used a 0.12.x bundle, and [verify each one](#2-client-works-a-real-authenticated-context_-op-over-the-pinned-tls-bundle). The server cannot find missed clients for you: after the rotation an old bundle is just an unknown token (a generic `401`). The boot warning only names projects that have no active token at all.
+
+Old bundles cannot be restored after step 3, and enabling the host token does not bring them back. Issue new ones.
+
+**Rolling back to 0.12.x.** Those versions reject a `tokens.json` that contains `admin` tokens, and then refuse every scoped token, including `--headless` ones. Stop the server, restore the backup from step 1, and start the old version. Tokens issued after the backup are lost, so re-issue those bundles.
 
 ---
 
@@ -111,8 +171,9 @@ unimatrix client-bundle alpha --revoke ci-read
 |---|---|---|---|
 | `read` | Read + Search | rejected `403`; the client logs one warning, latches observe off for that token (no further posts), and the job does **not** fail | none recorded |
 | `read-write` | Read + Search + Write + SessionWrite | accepted | recorded |
+| `admin` | `read-write` + Admin | accepted | recorded |
 
-Neither mode ever grants Admin. A token bound to `alpha` gets `403` on every `/v1/<other-slug>/…` route.
+`admin` is the mode of a default bundle and cannot be requested with `--headless`. It allows Admin only to an `agent_id` that holds Admin in that project. `read` and `read-write` never grant Admin. A token bound to `alpha` gets `403` on every `/v1/<other-slug>/…` route.
 
 Residual gap: within a token's ceiling the `agent_id` argument is self-asserted (a `read-write` token with no `agent_id` writes as `anonymous`). The ceiling, not `agent_id`, is the security boundary.
 
@@ -225,17 +286,6 @@ jobs:
 ```
 
 With a `read` bundle the search succeeds and `context_store` is rejected with a capability error. With a `read-write` bundle `context_store` on the bundle's slug succeeds; any other slug returns `403`.
-
-### Disable the legacy token
-
-The per-data-dir legacy bearer token (`{data_volume}/token`, used by `client-bundle <slug>` without `--headless`) stays enabled by default so existing clients keep working. Once every client uses scoped tokens, disable it:
-
-```toml
-[http]
-legacy_token_enabled = false
-```
-
-or set `UNIMATRIX_LEGACY_TOKEN_ENABLED=false`. Requests with the legacy token then get `401` with a `legacy token disabled` indication; scoped tokens are unaffected.
 
 ---
 

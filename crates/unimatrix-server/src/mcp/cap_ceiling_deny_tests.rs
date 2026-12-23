@@ -10,6 +10,7 @@ use crate::infra::registry::{Capability, TrustLevel};
 
 const READ: [u8; 32] = [0x21; 32];
 const RW: [u8; 32] = [0x22; 32];
+const ADMIN: [u8; 32] = [0x23; 32];
 const READ_LABEL: &str = "cc-read";
 const RW_LABEL: &str = "cc-rw";
 const WRITER: &str = "writer-agent";
@@ -22,7 +23,11 @@ fn denied(v: &Value) -> bool {
 async fn fixture(dir: &std::path::Path, strip: bool) -> Fixture {
     let f = boot_with(
         dir,
-        &[(READ_LABEL, READ, "read"), (RW_LABEL, RW, "read-write")],
+        &[
+            (READ_LABEL, READ, "read"),
+            (RW_LABEL, RW, "read-write"),
+            ("cc-admin", ADMIN, "admin"),
+        ],
         strip,
     )
     .await;
@@ -179,26 +184,58 @@ async fn rw_token_write_tools_succeed() {
     f.shutdown.cancel();
 }
 
-#[tokio::test(flavor = "multi_thread")]
-async fn rw_token_human_admin_tool_denied() {
-    let dir = tempfile::tempdir().expect("tempdir");
-    let f = fixture(dir.path(), false).await;
-    let b = seed_entry(&f.server, "cc-b").await;
-    let sid = open(f.addr, &RW).await;
-    let before = fingerprint(&f).await;
-    // The only `Capability::Admin` sites in mcp/tools.rs (re-grepped at delivery).
-    for (name, args) in [
-        ("context_quarantine", json!({"id": b, "agent_id": "human"})),
+/// The only `Capability::Admin` tools (see `require_cap_single_check_point`).
+fn admin_calls(target: u64, agent: &str) -> [(&'static str, Value); 2] {
+    [
+        (
+            "context_quarantine",
+            json!({"id": target, "agent_id": agent}),
+        ),
         (
             "context_enroll",
             json!({"target_agent_id": "cc-new", "trust_level": "restricted",
-                   "capabilities": ["read"], "agent_id": "human"}),
+                   "capabilities": ["read"], "agent_id": agent}),
         ),
-    ] {
-        let v = call(f.addr, &RW, &sid, name, args).await;
-        assert!(denied(&v), "{name}: rw ceiling excludes Admin: {v}");
+    ]
+}
+
+/// Neither a read-write token nor an enabled host token reaches Admin, even as
+/// `human` (#1088 D-006: no credential carries cross-project Admin).
+#[tokio::test(flavor = "multi_thread")]
+async fn rw_and_host_token_human_admin_tool_denied() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let f = fixture(dir.path(), false).await;
+    let b = seed_entry(&f.server, "cc-b").await;
+    let before = fingerprint(&f).await;
+    for token in [&RW, &super::http_tests::LEGACY] {
+        let sid = open(f.addr, token).await;
+        for (name, args) in admin_calls(b, "human") {
+            let v = call(f.addr, token, &sid, name, args).await;
+            assert!(denied(&v), "{name}: ceiling excludes Admin: {v}");
+        }
     }
     assert_eq!(fingerprint(&f).await, before);
+    f.shutdown.cancel();
+}
+
+/// An admin-mode token (the default client bundle) reaches Admin only through an
+/// agent that holds it in this project's registry (#1088 D-003).
+#[tokio::test(flavor = "multi_thread")]
+async fn admin_token_needs_an_admin_agent() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let f = fixture(dir.path(), false).await;
+    let b = seed_entry(&f.server, "cc-b").await;
+    let sid = open(f.addr, &ADMIN).await;
+    let before = fingerprint(&f).await;
+    for (name, args) in admin_calls(b, WRITER) {
+        let v = call(f.addr, &ADMIN, &sid, name, args).await;
+        assert!(denied(&v), "{name}: {WRITER} holds no Admin: {v}");
+    }
+    assert_eq!(fingerprint(&f).await, before);
+    for (name, args) in admin_calls(b, "human") {
+        let v = call(f.addr, &ADMIN, &sid, name, args).await;
+        assert!(ok(&v), "{name}: admin token as human: {v}");
+    }
     f.shutdown.cancel();
 }
 
@@ -320,6 +357,6 @@ fn require_cap_single_check_point() {
     assert_eq!(
         src.matches("require_cap(&ctx, Capability::Admin)").count(),
         2,
-        "Admin sites changed: add them to rw_token_human_admin_tool_denied"
+        "Admin sites changed: add them to admin_calls"
     );
 }

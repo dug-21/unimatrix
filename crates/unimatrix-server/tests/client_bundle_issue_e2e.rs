@@ -1,0 +1,233 @@
+//! #1088 — default `client-bundle` and `rotate-host-token` through the built
+//! binary: every bundle carries its own slug-bound token, never the host token.
+//!
+//! Synthetic 64-hex host token only (lesson #4792).
+
+use std::fs;
+use std::os::unix::fs::PermissionsExt;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Output};
+
+use sha2::{Digest, Sha256};
+use tempfile::TempDir;
+
+use unimatrix_server::client_bundle::{Bundle, decode_bundle};
+use unimatrix_server::http::load_or_generate_cert;
+
+const HOST_TOKEN: &str = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+const PUBLIC_URL: &str = "https://cloud.example:8443";
+
+/// A provisioned, git-rooted project with `alpha` + `beta` registered.
+struct Env {
+    _tmp: TempDir,
+    home: PathBuf,
+    project: PathBuf,
+    data_dir: PathBuf,
+}
+
+impl Env {
+    fn new() -> Self {
+        let tmp = TempDir::new().unwrap();
+        let home = tmp.path().to_path_buf();
+        let project = home.join("proj");
+        fs::create_dir_all(project.join(".git")).unwrap();
+        let canonical = project.canonicalize().unwrap();
+        let digest = Sha256::digest(canonical.to_string_lossy().as_bytes());
+        let data_dir = home.join(".unimatrix").join(&format!("{digest:x}")[..16]);
+        fs::create_dir_all(&data_dir).unwrap();
+        fs::write(data_dir.join("token"), HOST_TOKEN).unwrap();
+        load_or_generate_cert(&data_dir, &["localhost".to_string()]).unwrap();
+        fs::write(
+            data_dir.join("config.toml"),
+            "[[projects]]\nslug = \"alpha\"\n\n[[projects]]\nslug = \"beta\"\n",
+        )
+        .unwrap();
+        Env {
+            _tmp: tmp,
+            home,
+            project,
+            data_dir,
+        }
+    }
+
+    fn cmd(&self, args: &[&str]) -> Command {
+        let mut c = Command::new(env!("CARGO_BIN_EXE_unimatrix"));
+        c.arg("--project-dir")
+            .arg(&self.project)
+            .args(args)
+            .env("HOME", &self.home)
+            .env("UNIMATRIX_PUBLIC_URL", PUBLIC_URL)
+            .env_remove("UNIMATRIX_CONFIG")
+            .env_remove("UNIMATRIX_LEGACY_TOKEN_ENABLED")
+            .env_remove("RUST_LOG");
+        c
+    }
+
+    fn bundle(&self, args: &[&str]) -> Output {
+        let mut all = vec!["client-bundle"];
+        all.extend_from_slice(args);
+        self.cmd(&all).output().expect("spawn unimatrix")
+    }
+
+    fn tokens(&self) -> PathBuf {
+        self.data_dir.join("tokens.json")
+    }
+
+    fn records(&self) -> Vec<serde_json::Value> {
+        let v: serde_json::Value =
+            serde_json::from_slice(&fs::read(self.tokens()).unwrap()).unwrap();
+        v["tokens"].as_array().unwrap().clone()
+    }
+}
+
+fn stderr(o: &Output) -> String {
+    String::from_utf8_lossy(&o.stderr).into_owned()
+}
+
+fn decoded(o: &Output) -> Bundle {
+    assert!(o.status.success(), "{}", stderr(o));
+    let stdout = String::from_utf8(o.stdout.clone()).unwrap();
+    let blob = stdout.strip_suffix('\n').expect("one line");
+    assert!(!blob.contains('\n'), "stdout is the blob only");
+    decode_bundle(blob).expect("decode")
+}
+
+fn assert_refused(env: &Env, o: &Output, needle: &str) {
+    assert_eq!(o.status.code(), Some(1), "{}", stderr(o));
+    assert!(o.stdout.is_empty(), "no output on refusal");
+    assert!(stderr(o).contains(needle), "{}", stderr(o));
+    assert!(!env.tokens().exists(), "no token issued");
+}
+
+#[test]
+fn default_bundles_are_slug_bound_and_distinct() {
+    let env = Env::new();
+    let a = decoded(&env.bundle(&["alpha", "--label", "laptop-alpha"]));
+    let b = decoded(&env.bundle(&["beta", "--label", "laptop-beta"]));
+    assert_ne!(a.token, b.token);
+    assert_ne!(a.token, HOST_TOKEN);
+    assert_ne!(b.token, HOST_TOKEN);
+    let recs = env.records();
+    for (rec, slug, bundle) in [(&recs[0], "alpha", &a), (&recs[1], "beta", &b)] {
+        assert_eq!(rec["allowed_slugs"], serde_json::json!([slug]));
+        assert_eq!(rec["mode"], "admin");
+        assert_eq!(rec["label"], format!("laptop-{slug}"));
+        let hash = hex::encode(Sha256::digest(hex::decode(&bundle.token).unwrap()));
+        assert_eq!(rec["sha256"], hash);
+        assert_eq!(bundle.mcp_url, format!("{PUBLIC_URL}/v1/{slug}"));
+    }
+}
+
+#[test]
+fn default_stderr_names_label_and_revoke_command() {
+    let env = Env::new();
+    let o = env.bundle(&["alpha"]);
+    let token = decoded(&o).token;
+    let err = stderr(&o);
+    assert!(err.starts_with(
+        "unimatrix connection bundle (paste into: unimatrix init --bundle <bundle>)\n"
+    ));
+    assert!(!err.contains(&token) && !err.contains(HOST_TOKEN));
+    let label = env.records()[0]["label"].as_str().unwrap().to_string();
+    let hex8 = label.strip_prefix("client-").expect("generated label");
+    assert!(hex8.len() == 8 && hex8.bytes().all(|c| c.is_ascii_hexdigit()));
+    for line in [
+        format!("  label       : {label}\n"),
+        "  mode        : admin\n".to_string(),
+        "  slug        : alpha\n".to_string(),
+        format!(
+            "  revoke      : unimatrix --project-dir {} client-bundle alpha --revoke {label}\n",
+            env.project.display()
+        ),
+    ] {
+        assert!(err.contains(&line), "missing {line:?} in {err}");
+    }
+    assert!(env.bundle(&["alpha", "--revoke", &label]).status.success());
+    assert!(env.records()[0]["revoked_at"].is_u64());
+}
+
+#[test]
+fn unset_public_url_warning_says_how_to_revoke() {
+    let env = Env::new();
+    let o = env
+        .cmd(&["client-bundle", "alpha", "--label", "x-alpha"])
+        .env_remove("UNIMATRIX_PUBLIC_URL")
+        .output()
+        .unwrap();
+    let err = stderr(&o);
+    let warning = err.lines().find(|l| l.contains("WARNING")).expect("warns");
+    assert!(warning.contains("--revoke x-alpha"), "{warning}");
+}
+
+#[test]
+fn unregistered_slug_issues_nothing() {
+    let env = Env::new();
+    let o = env.bundle(&["gamma"]);
+    assert_refused(&env, &o, "not registered");
+    assert!(stderr(&o).contains("--project-dir"));
+}
+
+#[test]
+fn config_load_error_is_reported_as_itself() {
+    let env = Env::new();
+    fs::write(env.data_dir.join("config.toml"), "[[projects\n").unwrap();
+    let o = env.bundle(&["alpha"]);
+    assert_refused(&env, &o, "cannot load the server config");
+    assert!(!stderr(&o).contains("not registered"));
+}
+
+/// The server also routes slugs declared through `UNIMATRIX_CONFIG`.
+#[test]
+fn slug_declared_only_in_unimatrix_config_works() {
+    let env = Env::new();
+    let extra = env.home.join("extra.toml");
+    fs::write(&extra, "[[projects]]\nslug = \"delta\"\n").unwrap();
+    fs::remove_file(env.data_dir.join("config.toml")).unwrap();
+    assert_refused(&env, &env.bundle(&["delta"]), "not registered");
+    let o = env
+        .cmd(&["client-bundle", "delta"])
+        .env("UNIMATRIX_CONFIG", &extra)
+        .output()
+        .unwrap();
+    assert_eq!(decoded(&o).mcp_url, format!("{PUBLIC_URL}/v1/delta"));
+}
+
+fn token_file(env: &Env) -> String {
+    fs::read_to_string(env.data_dir.join("token")).unwrap()
+}
+
+#[test]
+fn rotate_host_token_replaces_file_and_prints_no_value() {
+    let env = Env::new();
+    decoded(&env.bundle(&["alpha"]));
+    let scoped = fs::read(env.tokens()).unwrap();
+    let o = env.cmd(&["rotate-host-token"]).output().unwrap();
+    assert!(o.status.success(), "{}", stderr(&o));
+    assert!(o.stdout.is_empty());
+    let new = token_file(&env);
+    assert_ne!(new, HOST_TOKEN);
+    assert_eq!(hex::decode(&new).unwrap().len(), 32);
+    let err = stderr(&o);
+    let path = env.data_dir.join("token");
+    assert!(err.contains(&path.display().to_string()), "{err}");
+    assert!(!err.contains(&new) && !err.contains(HOST_TOKEN));
+    assert_eq!(
+        fs::metadata(&path).unwrap().permissions().mode() & 0o777,
+        0o600
+    );
+    assert_eq!(fs::read(env.tokens()).unwrap(), scoped, "scoped untouched");
+}
+
+#[test]
+fn rotate_host_token_recovers_malformed_and_fails_when_missing() {
+    let env = Env::new();
+    let path: &Path = &env.data_dir.join("token");
+    fs::write(path, "garbage").unwrap();
+    assert!(env.cmd(&["rotate-host-token"]).status().unwrap().success());
+    assert_eq!(token_file(&env).len(), 64);
+    fs::remove_file(path).unwrap();
+    let o = env.cmd(&["rotate-host-token"]).output().unwrap();
+    assert_eq!(o.status.code(), Some(1));
+    assert!(o.stdout.is_empty() && stderr(&o).contains("--project-dir"));
+    assert!(!path.exists(), "a wrong directory is not provisioned");
+}

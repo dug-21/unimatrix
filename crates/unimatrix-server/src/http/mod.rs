@@ -6,11 +6,14 @@
 
 pub(crate) mod auth;
 pub(crate) mod cert_provisioner;
+pub(crate) mod file_stamp;
 pub(crate) mod health;
+pub(crate) mod host_token;
 pub(crate) mod listener;
 pub(crate) mod principal;
 pub(crate) mod public_url;
 pub(crate) mod router;
+pub(crate) mod state_owner;
 pub(crate) mod tls;
 pub(crate) mod token;
 pub(crate) mod token_table;
@@ -20,6 +23,8 @@ pub use auth::StaticTokenAuthLayer;
 // CertProvisioner (vnc-034, SR-01) — first-boot self-signed cert/key provisioner.
 // Wired into the listener startup path in Sub-wave 3.
 pub use cert_provisioner::{CertPem, KeyPem, load_or_generate_cert};
+// `rotate-host-token` subcommand (#1088).
+pub use host_token::run_rotate_host_token;
 pub use listener::start_http_listener;
 // C3 public-URL derivation (vnc-034) — single source for bundle base-url,
 // cert SANs, and allowed_hosts. Wired into the listener cert provisioning.

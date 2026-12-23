@@ -11,7 +11,7 @@
 #
 # The runtime image is distroless (no shell, no coreutils). ALL filesystem
 # inspection of the data volume is therefore done via a `busybox` sidecar that
-# mounts the same volume; never `docker exec` into the distroless container.
+# mounts the same volume. `docker exec` runs only the unimatrix binary itself.
 #
 # Usage:   product/test/infra-001/scripts/docker-http-posture-smoke.sh
 # Env:     IMAGE   pre-built image tag to test instead of building (optional)
@@ -335,6 +335,8 @@ bundle_attach_gates() {
 . "$(dirname "${BASH_SOURCE[0]}")/cloud-cycle-lib.sh"
 # shellcheck source=product/test/infra-001/scripts/claim-floor-lib.sh
 . "$(dirname "${BASH_SOURCE[0]}")/claim-floor-lib.sh"
+# shellcheck source=product/test/infra-001/scripts/smoke-credentials-lib.sh
+. "$(dirname "${BASH_SOURCE[0]}")/smoke-credentials-lib.sh"
 
 # Sourced-guard (#5192): when this file is SOURCED (the pre-merge gate-logic
 # test sources it to call bundle_attach_gates against stubs), stop here — do
@@ -425,6 +427,11 @@ while ! docker logs "$CNAME" 2>&1 | grep -q "HTTP transport active"; do
   sleep 2
 done
 
+# Issue the client token BEFORE the size samples: it writes tokens.json into the hash
+# dir, which Gate 4 checks for growth.
+TOKEN="$(issue_token "$SLUG" "smoke-$SLUG")" || fail "client-bundle failed in the running container"
+[ -n "$TOKEN" ] || fail "client-bundle issued no token"
+
 # -- AC-05 BEFORE sample: after register+restart, BEFORE the per-slug POST ---
 # WAL-robust dir-size of both stores so the post-write deltas are comparable.
 SLUG_DIR="/data/.unimatrix/${SLUG}"
@@ -432,13 +439,9 @@ SLUG_BEFORE="$(store_size "$SLUG_DIR")"
 HASH_BEFORE="$(store_size "$HASH_DIR")"
 
 # -- Write through the per-slug HTTPS route /v1/<slug>/observe --------------
-# Pull token + cert out of the volume (busybox sidecar) for a cert-pinned,
-# bearer-auth POST. Token/cert live under the path-hash dir, NOT /data root.
+# The cert (busybox sidecar) lives under the path-hash dir, NOT /data root.
 TMP="$(mktemp -d)"
-vol cat "$HASH_DIR/token" > "$TMP/token"
 vol cat "$HASH_DIR/tls/cert.pem" > "$TMP/cert.pem"
-TOKEN="$(tr -d '\r\n' < "$TMP/token")"
-[ -n "$TOKEN" ] || fail "empty bearer token"
 [ -s "$TMP/cert.pem" ] || fail "empty TLS cert"
 
 OBSERVE_URL="https://localhost:${PORT}/v1/${SLUG}/observe"
@@ -472,6 +475,8 @@ HASH_AFTER="$(store_size "$HASH_DIR")"
 [ "$HASH_AFTER" -eq "$HASH_BEFORE" ] \
   || fail "hash store changed after a per-slug write (before=$HASH_BEFORE after=$HASH_AFTER) => write mis-routed to the hash dir (the #783 symptom)"
 log "per-slug store grew ($SLUG_BEFORE -> $SLUG_AFTER) and hash store unchanged ($HASH_BEFORE) => write landed correctly. PASS gate 4 (AC-05)"
+
+credential_gates "$SLUG" "$HASH_DIR" "$TOKEN"  # #1088: refusal, rotation, file ownership
 
 # Gates 5–7 (documented bundle attach) — defined in the seam section above as
 # bundle_attach_gates(); reuses the SAME container/volume/slug/port/cert as Gates 1–4.

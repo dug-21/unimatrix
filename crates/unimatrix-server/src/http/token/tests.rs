@@ -24,8 +24,9 @@ fn test_first_boot_notice_token_absent_and_points_to_retrieval() {
     );
     assert!(
         notice.contains("client-bundle"),
-        "notice must point operators to the retrieval command"
+        "notice must point operators to the client credential command"
     );
+    assert!(notice.contains("not accepted by default"), "{notice}");
 }
 
 /// Scans a string for any run of >= TOKEN_HEX_LEN consecutive ASCII hex

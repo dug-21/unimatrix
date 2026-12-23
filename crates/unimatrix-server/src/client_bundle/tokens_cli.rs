@@ -1,47 +1,45 @@
-//! C7 scoped-token actions of `client-bundle` (vnc-050 ADR-001/005): headless
-//! mint, `--list`, `--revoke`. All output is stderr except the minted bundle blob
+//! C7 scoped-token actions of `client-bundle` (vnc-050 ADR-001/005): mint, `--list`, `--revoke`. All output is stderr except the minted bundle blob
 //! (stdout). No secret or hash is ever printed outside that blob.
 
 use std::path::Path;
 
-use super::{Trust, emit_for, resolve_fp};
+use super::emit::{Issued, emit_for};
+use super::{Trust, resolve_fp};
 use crate::error::ServerError;
 use crate::http::ProjectSlug;
-use crate::http::principal::TokenMode;
 use crate::http::token_table::TokenTable;
-use crate::projects::slug_store::is_registered_slug;
+use crate::projects::slug_store::ensure_routed_slug;
 
-/// `--headless`: mint a scoped token bound to `slug` and emit it in a bundle.
+/// Fallback label for a default bundle issued without `--label`.
+pub(super) fn generated_label() -> String {
+    format!("client-{:08x}", rand::random::<u32>())
+}
+
+/// Mint a token bound to `slug` and emit it in a bundle.
 ///
 /// Order: registration check, then the cert fingerprint (pin trust), THEN mint, so
 /// an unregistered slug or a missing cert never leaves an orphan record.
 pub(super) fn run_mint(
     data_dir: &Path,
     slug: &ProjectSlug,
-    mode: TokenMode,
-    label: &str,
+    issued: &Issued<'_>,
     trust: Trust,
 ) -> Result<(), ServerError> {
-    ensure_registered(data_dir, slug)?;
+    let home = dirs::home_dir().ok_or_else(|| {
+        ServerError::Config("home directory not found; cannot load the server config".to_string())
+    })?;
+    ensure_routed_slug(&home, data_dir, slug)?;
     let fp = resolve_fp(data_dir, trust)?;
-    let secret = TokenTable::open(data_dir).mint(label, mode, slug)?;
+    let secret = TokenTable::open(data_dir).mint(issued.label, issued.mode, slug)?;
     let token_hex = hex::encode(secret);
-    emit_for(slug, &token_hex, fp.as_deref(), Some((label, mode))).map_err(|e| {
+    emit_for(slug, &token_hex, fp.as_deref(), issued).map_err(|e| {
         ServerError::Config(format!(
-            "token '{label}' was minted but the bundle could not be emitted ({e}); \
-             revoke it with --revoke {label}"
+            "token '{}' was issued but the bundle could not be emitted ({e}); \
+             revoke it with: {}",
+            issued.label,
+            issued.revoke_command(slug)
         ))
     })
-}
-
-fn ensure_registered(data_dir: &Path, slug: &ProjectSlug) -> Result<(), ServerError> {
-    if is_registered_slug(data_dir, slug) {
-        Ok(())
-    } else {
-        Err(ServerError::Config(format!(
-            "project '{slug}' is not registered; run `unimatrix project register {slug}` first"
-        )))
-    }
 }
 
 /// `--list`: stderr table of the slug's scoped tokens (revoked included).

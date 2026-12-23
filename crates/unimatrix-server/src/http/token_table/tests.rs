@@ -63,9 +63,11 @@ fn parse_valid_two_of_each_mode() {
         ("r2", tok(2), "read", &["alpha", "beta"], false),
         ("w1", tok(3), "read-write", &["alpha"], false),
         ("w2", tok(4), "read-write", &["beta"], true),
+        ("a1", tok(5), "admin", &["beta"], false),
     ]);
     let e = parse(&body).expect("valid");
-    assert_eq!(e.len(), 4);
+    assert_eq!(e.len(), 5);
+    assert_eq!(e[4].entry.mode, TokenMode::Admin);
     assert_eq!(e[0].entry.mode, TokenMode::Read);
     assert_eq!(e[2].entry.mode, TokenMode::ReadWrite);
     assert_eq!(e[1].entry.allowed_slugs.len(), 2);
@@ -128,7 +130,7 @@ fn parse_rejects_bad_sha256() {
 
 #[test]
 fn parse_rejects_bad_mode_and_version() {
-    let body = render(&[("a", tok(1), "admin", &["alpha"], false)]);
+    let body = render(&[("a", tok(1), "owner", &["alpha"], false)]);
     assert!(parse(&body).is_err());
     assert!(parse(r#"{"v":2,"tokens":[]}"#).is_err());
 }
@@ -240,5 +242,25 @@ fn revoked_token_not_resurrected_by_corrupt_file() {
     assert!(
         t.lookup_ct(&tok(1)).is_none(),
         "corrupt phase never serves last-good"
+    );
+}
+
+#[test]
+fn unreadable_file_recovers_after_chmod() {
+    use std::os::unix::fs::PermissionsExt;
+    if nix::unistd::geteuid().is_root() {
+        return; // root reads 0000 files
+    }
+    let dir = tempfile::tempdir().unwrap();
+    write_table(dir.path(), &[("a", tok(1), "read", &["alpha"], false)]);
+    let path = dir.path().join(TOKENS_FILE);
+    let chmod = |m| std::fs::set_permissions(&path, std::fs::Permissions::from_mode(m)).unwrap();
+    chmod(0o000);
+    let t = TokenTable::open(dir.path());
+    assert!(t.lookup_ct(&tok(1)).is_none(), "unreadable -> fail closed");
+    chmod(0o600);
+    assert!(
+        t.lookup_ct(&tok(1)).is_some(),
+        "chmod does not change the stamp, so the failure must not be cached"
     );
 }

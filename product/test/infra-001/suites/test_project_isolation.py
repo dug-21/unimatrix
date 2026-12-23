@@ -85,9 +85,19 @@ def test_observe_isolation_matrix_bidirectional_2x2(multi_slug_http_server):
 
 
 @pytest.mark.smoke
-def test_unknown_slug_returns_404(multi_slug_http_server):
-    """An unregistered slug 404s at the routing edge upstream of any write — never
-    a default store, never a per-slug fold (R-07/R-09/R-10)."""
+def test_unknown_slug_refused_for_client_token(multi_slug_http_server):
+    """A project's token gets 403 on an unregistered slug, as on any other slug it
+    is not bound to, so the answer does not reveal which slugs exist (#1088)."""
     srv = multi_slug_http_server
-    code = srv.get_status("/v1/ghost-x/observe")
+    token = srv.token_for(ISO_SLUG_A)
+    assert srv.get_status("/v1/ghost-x/observe", token) == 403
+    assert srv.get_status(f"/v1/{ISO_SLUG_B}/observe", token) == 403
+
+
+def test_unknown_slug_returns_404(host_token_http_server):
+    """An unregistered slug 404s at the routing edge upstream of any write — never
+    a default store, never a per-slug fold (R-07/R-09/R-10). Only an enabled host
+    token, which is not bound to a slug, gets that far."""
+    srv = host_token_http_server
+    code = srv.get_status("/v1/ghost-x/observe", srv.host_token)
     assert code == 404, f"unregistered slug must 404 at the edge; got {code}"

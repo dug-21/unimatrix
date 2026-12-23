@@ -6,7 +6,7 @@
 #
 # SOURCED by multi-tenant-isolation-smoke.sh — it does NOT execute on its own; it
 # only DEFINES functions. It relies on the parent gate providing log(),
-# infra_fail(), and $PORT/$TOKEN/$TMP/$RUN/$SLUG_A/$SID_A/$SID_B (all in scope when
+# infra_fail(), and $PORT/$TOKEN_A/$TOKEN_B/$TMP/$RUN/$SLUG_A/$SID_A/$SID_B (all in scope when
 # the gate's run_cells calls these AFTER C2 established the live container).
 #
 # STUB SEAM: both write functions honor SMOKE_WRITE_CMD (argv run as
@@ -120,6 +120,40 @@ assert_marker_feature_id_shaped() {
 }
 
 # =====================================================================
+# Per-slug credentials (#1088)
+# =====================================================================
+issue_slug_tokens() {
+  TOKEN_A="$(issue_token "$SLUG_A" "smoke-$SLUG_A")" || infra_fail "client-bundle $SLUG_A failed"
+  TOKEN_B="$(issue_token "$SLUG_B" "smoke-$SLUG_B")" || infra_fail "client-bundle $SLUG_B failed"
+  [ -n "$TOKEN_A" ] && [ -n "$TOKEN_B" ] || infra_fail "client-bundle issued no token"
+}
+
+token_for() { if [ "$1" = "$SLUG_A" ]; then printf '%s' "$TOKEN_A"; else printf '%s' "$TOKEN_B"; fi; }
+
+# A credential issued for one slug must be refused on the other, on every route and in
+# both directions. Any answer but 403 is an isolation failure (RED); no answer is INFRA.
+# Own-slug acceptance is proven by the C3/C4 writes that follow.
+assert_cross_slug_refused() {
+  local owner target path code
+  for owner in "$SLUG_A" "$SLUG_B"; do
+    if [ "$owner" = "$SLUG_A" ]; then target="$SLUG_B"; else target="$SLUG_A"; fi
+    for path in observe mcp; do
+      code="$(curl -sS --cacert "$TMP/cert.pem" -o /dev/null -w '%{http_code}' \
+                -X POST "https://localhost:${PORT}/v1/${target}/${path}" \
+                -H "Authorization: Bearer $(token_for "$owner")" \
+                -H "Accept: application/json, text/event-stream" \
+                -H "Content-Type: application/json" -d '{}' 2>/dev/null || true)"
+      case "$code" in
+        403) ;;
+        ''|000) infra_fail "cross-slug probe $owner -> $target/$path got no response" ;;
+        *) fail "$owner's token on /v1/$target/$path returned HTTP $code (expected 403)" ;;
+      esac
+    done
+  done
+  log "each slug's token is refused (403) on the other slug's routes. PASS cross-slug"
+}
+
+# =====================================================================
 # C3 — Observe write surface, both directions
 # =====================================================================
 observe_write() {
@@ -137,7 +171,7 @@ observe_write() {
   body="$(MARKER="$marker" SID="infra003-${RUN}" node -e 'const m=process.env.MARKER,s=process.env.SID;process.stdout.write(JSON.stringify({type:"RecordEvent",event_type:"tool_use",session_id:s,timestamp:0,payload:{},topic_signal:m}))')"
   code="$(curl -sS --cacert "$TMP/cert.pem" -o /dev/null -w '%{http_code}' \
             -X POST "$url" \
-            -H "Authorization: Bearer ${TOKEN}" \
+            -H "Authorization: Bearer $(token_for "$slug")" \
             -H "Content-Type: application/json" \
             -d "$body")" \
     || infra_fail "observe POST to $url failed (transport)"
@@ -163,7 +197,7 @@ mcp_handshake() {
   # Accept MUST advertise text/event-stream (rmcp forces SSE — JSON-only is refused, #5296/#5129).
   curl -sS --cacert "$TMP/cert.pem" -D "$hdr" -o /dev/null \
     -X POST "$url" \
-    -H "Authorization: Bearer ${TOKEN}" \
+    -H "Authorization: Bearer $(token_for "$slug")" \
     -H "Accept: application/json, text/event-stream" \
     -H "Content-Type: application/json" \
     -d "$init_frame" \
@@ -175,7 +209,7 @@ mcp_handshake() {
     || infra_fail "MCP initialize $slug: no Mcp-Session-Id minted — handshake failed (INFRA, not RED)"
   curl -sS --cacert "$TMP/cert.pem" -o /dev/null \
     -X POST "$url" \
-    -H "Authorization: Bearer ${TOKEN}" \
+    -H "Authorization: Bearer $(token_for "$slug")" \
     -H "Accept: application/json, text/event-stream" \
     -H "Content-Type: application/json" \
     -H "Mcp-Session-Id: ${sid}" \
@@ -199,7 +233,7 @@ mcp_write() {
   frame="$(MARKER="$marker" node -e 'const m=process.env.MARKER;process.stdout.write(JSON.stringify({jsonrpc:"2.0",id:2,method:"tools/call",params:{name:"context_store",arguments:{content:m,topic:m,category:"pattern"}}}))')"
   sse="$(curl -sS --cacert "$TMP/cert.pem" \
            -X POST "$url" \
-           -H "Authorization: Bearer ${TOKEN}" \
+           -H "Authorization: Bearer $(token_for "$slug")" \
            -H "Accept: application/json, text/event-stream" \
            -H "Content-Type: application/json" \
            -H "Mcp-Session-Id: ${sid}" \
