@@ -16,7 +16,7 @@ Only uni-architect creates, corrects, or deprecates ADRs, or edits this file. If
 | ADR-001 | 5982 | just entry-point layer is the only CI method | Repo-root justfile; every workflow step is `just <recipe>`; bash / pwsh shells; pinned tools + `tools-check`; `ci-pr` Linux subset | active |
 | ADR-002 | 5983 | Toolchain pin 1.89.0 via exported RUSTUP_TOOLCHAIN | Pin = MSRV = release compiler; no rust-toolchain file; `toolchain-guard` proves parity with release.yml/Dockerfiles; measured 4 clippy findings at 1.89.0 | active |
 | ADR-003 | 6022 | T1 trigger set | Push (all branches, no tags) + dispatch; pull_request for fork heads only; shared reusable workflow; required-check handoff: only `t1 / t1-verdict` + require up-to-date branches (D-025); security rule cited as D-031 | active (corrected from #5984 → #6012, D-025/D-031) |
-| ADR-004 | 6043 | ci.yml and nan-024-e2e.yml deleted; job graph; t1-provision | Both deleted; every check, cell and gating status kept; `persist-credentials: false`, CODEOWNERS for CI machinery, `t1 / t1-verdict` sole strict required check; test-count runs once; provisioning through `t1-provision` (flags incl. `nextest-deny` compared `== 'true'`; value inputs `cache-class`, `node-version` only in `with:`; `shell: bash`, Linux-only `ci-env`); recipes exit 2 on missing prerequisites; explicit matrix job names | active (corrected from #5985 → #6006 → #6007 → #6013 → #6024, D-024, Gate 3a F-1; retro: D-038/D-042/D-050) |
+| ADR-004 | 6064 | ci.yml and nan-024-e2e.yml deleted; job graph; t1-provision | Both deleted; every check, cell and gating status kept; macOS cells on `macos-26-intel` (T1 does not test Apple Silicon); `persist-credentials: false`, CODEOWNERS for CI machinery, `t1 / t1-verdict` sole strict required check; test-count runs once; provisioning through `t1-provision` (flags incl. `nextest-deny` compared `== 'true'`; value inputs `cache-class`, `node-version` only in `with:`; `shell: bash`, Linux-only `ci-env`); recipes exit 2 on missing prerequisites; explicit matrix job names | active (corrected from #5985 → #6006 → #6007 → #6013 → #6024 → #6043, D-024, Gate 3a F-1; retro: D-038/D-042/D-050; bugfix-1092 D-001/D-002) |
 | ADR-005 | 5986 | Build-once artifact with build-info.json | One ubuntu-22.04 release build; consumers require `UNIMATRIX_BINARY` and verify SHA/version via `binary-verify` | active |
 | ADR-006 | 6005 | Rust build caching keyed on pin | rust-cache per class with `key: RUSTUP_TOOLCHAIN` (exported before the cache step), saved on all refs, `main` seeds | active (corrected from #5987, R-10) |
 | ADR-007 | 6044 | Unit-test quarantine (nextest ci profile) | nextest filterset from `quarantine.json`, exact-match + issue-linked; admission needs issue + main baseline/triage + human decision; every override filter must match ≥ 1 test (exit 2, D-032); `# shared:` convention; slow-timeout; Wave 1 delta triage | active (corrected from #5988 → #6002 → #6008 → #6014 → #6023, D-024/D-032; retro: D-048/D-049) |
@@ -44,3 +44,9 @@ Only uni-architect creates, corrects, or deprecates ADRs, or edits this file. If
 | ADR-009 | 5990 | 6046 | TMPDIR temp base; narrowed real-HOME check (D-045) |
 | ADR-011 | 6021 | 6047 | control-code regression = ERROR (D-046); new-branch scope (canary 16); TMPDIR work dir |
 | ADR-014 | 6018 | 6048 | t1-evidence gh mechanics as shipped; register-backed flake classification (D-048/D-049) |
+
+## Corrections from later work
+
+| ADR | Old ID | New ID | Reason |
+|-----|--------|--------|--------|
+| ADR-004 | 6043 | 6064 | bugfix-1092 D-001/D-002 (`product/features/1092/DECISIONS.md`): macOS cells `macos-latest` (arm64) → `macos-26-intel`; accepted gap: no Apple Silicon in T1 |
