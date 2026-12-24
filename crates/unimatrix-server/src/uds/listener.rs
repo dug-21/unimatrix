@@ -5641,6 +5641,7 @@ mod tests {
         let embed = make_embed_service();
         let registry = make_registry();
         let (vs, es, adapt) = make_dispatch_deps(&store);
+        let writes = crate::test_support::ReleaseWatch::arm(&store);
 
         let _ = dispatch_request(
             HookRequest::ContextSearch {
@@ -5665,7 +5666,9 @@ mod tests {
         )
         .await;
 
-        let rows = await_observations(&store, "sess-obs-1", 1).await;
+        // Guard-only wait: pairs the col018_*_skips_observation absence tests.
+        writes.settled().await;
+        let rows = query_observations(&store, "sess-obs-1").await;
         assert_eq!(rows.len(), 1, "expected exactly 1 observation row");
         let (sid, ts, hook, tool, input, topic) = &rows[0];
         assert_eq!(sid, "sess-obs-1");
@@ -5872,6 +5875,7 @@ mod tests {
         let registry = make_registry();
         let (vs, es, adapt) = make_dispatch_deps(&store);
 
+        let writes = crate::test_support::ReleaseWatch::arm(&store);
         let response = dispatch_request(
             HookRequest::ContextSearch {
                 query: "test query with col-018".to_string(),
@@ -5895,11 +5899,8 @@ mod tests {
         )
         .await;
 
-        // Negative assertion (count must stay 0) — cannot poll for an absence. Keep a
-        // bounded fixed settle, but use `tokio::time::sleep().await` (not
-        // `std::thread::sleep`) so the reactor stays alive and any erroneously-spawned
-        // write lands (and would be caught) instead of being killed by runtime teardown.
-        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+        // Waits for any erroneously spawned write too, so its absence is proven.
+        writes.settled().await;
 
         // No observation written
         let count: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM observations")
@@ -5926,6 +5927,7 @@ mod tests {
         let registry = make_registry();
         let (vs, es, adapt) = make_dispatch_deps(&store);
 
+        let writes = crate::test_support::ReleaseWatch::arm(&store);
         let _ = dispatch_request(
             HookRequest::ContextSearch {
                 query: String::new(),
@@ -5949,9 +5951,8 @@ mod tests {
         )
         .await;
 
-        // Negative assertion (no row) — cannot poll for an absence. Bounded fixed settle
-        // via `tokio::time::sleep().await` keeps the reactor alive for any in-flight write.
-        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+        // Waits for any erroneously spawned write too, so its absence is proven.
+        writes.settled().await;
 
         let rows = query_observations(&store, "sess-empty-1").await;
         assert_eq!(rows.len(), 0, "no observation for empty query");
@@ -6107,6 +6108,7 @@ mod tests {
             serde_json::json!({"offset": 42, "bytes": "API_KEY=sk-secret-do-not-persist"}),
         );
 
+        let writes = crate::test_support::ReleaseWatch::arm(&store);
         let resp = dispatch_request(
             HookRequest::RecordEvent { event },
             &store,
@@ -6120,11 +6122,8 @@ mod tests {
         )
         .await;
 
-        // Allow any (erroneously) spawned blocking write to land before we count.
-        // Negative assertion (zero rows) — cannot poll for an absence; keep a bounded
-        // fixed settle, but via `tokio::time::sleep().await` (not `std::thread::sleep`) so
-        // the reactor stays alive for the in-flight write instead of teardown killing it.
-        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+        // Waits for any erroneously spawned write too, so its absence is proven.
+        writes.settled().await;
 
         assert!(
             matches!(resp, HookResponse::Ack),
@@ -6170,6 +6169,7 @@ mod tests {
             None,
         );
 
+        let writes = crate::test_support::ReleaseWatch::arm(&store);
         let resp = dispatch_request(
             HookRequest::RecordEvents {
                 events: vec![normal_1, delta, normal_2],
@@ -6186,18 +6186,9 @@ mod tests {
         .await;
 
         assert!(matches!(resp, HookResponse::Ack), "batch must Ack");
-        // The two non-delta events persist (fire-and-forget — poll); the delta persists
-        // nothing. Canonical deadline-poll (5s) + 100ms settle, then assert EXACTLY 2 so a
-        // trailing delta-derived row would still fail.
-        let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(5);
-        while count_all_observations(&store).await < 2 {
-            assert!(
-                tokio::time::Instant::now() < deadline,
-                "timed out waiting for the 2 non-delta rows"
-            );
-            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
-        }
-        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+        // The two non-delta events persist; the delta persists nothing. Assert EXACTLY 2 so
+        // a delta-derived row would fail.
+        writes.settled().await;
         assert_eq!(
             count_all_observations(&store).await,
             2,
@@ -6233,6 +6224,7 @@ mod tests {
             serde_json::json!({}),
         ];
 
+        let writes = crate::test_support::ReleaseWatch::arm(&store);
         for (i, payload) in cases.into_iter().enumerate() {
             let event = make_delta_event(&format!("sess-delta-malformed-{i}"), payload);
             let resp = dispatch_request(
@@ -6253,9 +6245,8 @@ mod tests {
             );
         }
 
-        // Negative assertion (zero rows) — cannot poll for an absence; bounded fixed
-        // settle via `tokio::time::sleep().await` keeps the reactor alive for any write.
-        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+        // Waits for any erroneously spawned write too, so its absence is proven.
+        writes.settled().await;
         assert_eq!(
             count_all_observations(&store).await,
             0,
@@ -6482,6 +6473,7 @@ mod tests {
             Some("col-022".to_string()),
         );
 
+        let writes = crate::test_support::ReleaseWatch::arm(&store);
         let _resp = dispatch_request(
             HookRequest::RecordEvent { event },
             &store,
@@ -6495,7 +6487,7 @@ mod tests {
         )
         .await;
 
-        tokio::time::sleep(Duration::from_millis(100)).await;
+        writes.settled().await;
 
         let session = store
             .get_session("s1")
@@ -6540,6 +6532,7 @@ mod tests {
             Some("col-022".to_string()),
         );
 
+        let writes = crate::test_support::ReleaseWatch::arm(&store);
         let _resp = dispatch_request(
             HookRequest::RecordEvent { event },
             &store,
@@ -6553,7 +6546,7 @@ mod tests {
         )
         .await;
 
-        tokio::time::sleep(Duration::from_millis(100)).await;
+        writes.settled().await;
 
         let session = store
             .get_session("s1")
@@ -6821,6 +6814,7 @@ mod tests {
             Some("col-022".to_string()),
         );
 
+        let writes = crate::test_support::ReleaseWatch::arm(&store);
         let _resp = dispatch_request(
             HookRequest::RecordEvent { event },
             &store,
@@ -6834,7 +6828,7 @@ mod tests {
         )
         .await;
 
-        tokio::time::sleep(Duration::from_millis(100)).await;
+        writes.settled().await;
 
         let session = store
             .get_session("s1")
@@ -7099,6 +7093,7 @@ mod tests {
 
         let services = make_services(&store, &embed, &vs, &es, &adapt);
 
+        let writes = crate::test_support::ReleaseWatch::arm(&store);
         let _r1 = dispatch_request(
             HookRequest::RecordEvent { event: start_event },
             &store,
@@ -7138,8 +7133,7 @@ mod tests {
         )
         .await;
 
-        // Allow spawned DB writes to complete
-        tokio::time::sleep(Duration::from_millis(150)).await;
+        writes.settled().await;
 
         let rows: Vec<(i64, String)> = sqlx::query_as(
             "SELECT seq, event_type FROM cycle_events WHERE cycle_id = ? ORDER BY timestamp ASC, seq ASC"
@@ -7201,6 +7195,7 @@ mod tests {
             None,
         );
 
+        let writes = crate::test_support::ReleaseWatch::arm(&store);
         let _resp = dispatch_request(
             HookRequest::RecordEvent { event },
             &store,
@@ -7214,7 +7209,7 @@ mod tests {
         )
         .await;
 
-        tokio::time::sleep(Duration::from_millis(100)).await;
+        writes.settled().await;
 
         let session = store
             .get_session("s1")
@@ -8061,6 +8056,7 @@ mod tests {
             Some("col-389-test".to_string()),
         );
 
+        let writes = crate::test_support::ReleaseWatch::arm(&store);
         let _ = dispatch_request(
             HookRequest::RecordEvent { event },
             &store,
@@ -8074,8 +8070,7 @@ mod tests {
         )
         .await;
 
-        // Allow the fire-and-forget spawn to complete.
-        tokio::time::sleep(Duration::from_millis(100)).await;
+        writes.settled().await;
 
         let goal_from_db = store
             .get_cycle_start_goal("col-389-test")
@@ -8147,6 +8142,7 @@ mod tests {
             );
         }
         let event = make_cycle_event(event_type, session_id, payload, topic_signal);
+        let writes = crate::test_support::ReleaseWatch::arm(store);
         let _ = dispatch_request(
             HookRequest::RecordEvent { event },
             store,
@@ -8159,7 +8155,7 @@ mod tests {
             crate::uds::UDS_CAPABILITIES,
         )
         .await;
-        tokio::time::sleep(Duration::from_millis(100)).await;
+        writes.settled().await;
     }
 
     /// AC-02 anchor: a Start carrying tags flows hook→listener→cycle_tags for its
@@ -9492,6 +9488,7 @@ mod tests {
             Some("col-999".to_string()),
         );
 
+        let writes = crate::test_support::ReleaseWatch::arm(&store);
         let resp = dispatch_request(
             HookRequest::RecordEvent {
                 event: cycle_start_event,
@@ -9558,11 +9555,7 @@ mod tests {
         )
         .await;
 
-        // Yield to the runtime so the fire-and-forget spawn_blocking insert completes.
-        for _ in 0..20 {
-            tokio::task::yield_now().await;
-        }
-        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+        writes.settled().await;
 
         // Step 8: Verify the PreToolUse observation in DB has topic_signal = "col-999".
         let topic: Option<String> = sqlx::query_scalar(

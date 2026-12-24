@@ -2643,6 +2643,7 @@ mod tests {
 
         let store = Arc::new(open_test_store(&tmp).await);
         let audit_log = Arc::new(AuditLog::new(Arc::clone(&store)));
+        let audit_writes = crate::test_support::ReleaseWatch::arm(&audit_log);
 
         emit_auto_quarantine_audit(
             &audit_log,
@@ -2655,9 +2656,8 @@ mod tests {
             3,
         );
 
-        // GH #308: emit_auto_quarantine_audit now spawns a task (fire-and-forget).
-        // Sleep briefly to let the spawned task acquire the DB connection and commit.
-        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+        // GH #308: emit_auto_quarantine_audit spawns a task (fire-and-forget).
+        audit_writes.settled().await;
 
         let events = read_recent_audit_events(&store, 10).await;
         let event = events
@@ -2707,12 +2707,12 @@ mod tests {
 
         let store = Arc::new(open_test_store(&tmp).await);
         let audit_log = Arc::new(AuditLog::new(Arc::clone(&store)));
+        let audit_writes = crate::test_support::ReleaseWatch::arm(&audit_log);
 
         emit_tick_skipped_audit(&audit_log, "db locked".to_string());
 
-        // GH #308: emit_tick_skipped_audit now spawns a task (fire-and-forget).
-        // Sleep briefly to let the spawned task acquire the DB connection and commit.
-        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+        // GH #308: emit_tick_skipped_audit spawns a task (fire-and-forget).
+        audit_writes.settled().await;
 
         let events = read_recent_audit_events(&store, 10).await;
         let event = events

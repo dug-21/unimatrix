@@ -1,0 +1,11 @@
+# Decision Register — bugfix-1106
+
+Fixed sleeps race detached writes in audit-log and other server tests (#1106). Follow-up to #1105 D-002.
+
+| ID | Phase | Question | Decision | Decided-by | Source | Rationale |
+|----|-------|----------|----------|------------|--------|-----------|
+| D-001 | diagnosis | Pre-authorize diagnosis approval? | uni-zero-bugfix may approve and proceed if diagnosis yields a fix consistent with #1105 (test-only; deadline polling / completion helper; no contract change) | human | — | Stated by human at kickoff |
+| D-002 | diagnosis | Approve root cause (fixed sleeps vs detached audit writes) and architect-revised fix (Weak strong-count guard in test_support.rs, baseline right after construction; 4 audit files + 13 listener waits; helper self-tests; both injections re-run as gate item)? | Approved | uni-zero-bugfix | D-001; issue comments 8044514820, 8044704424, 8044730512 | Race reproduced (forced delay + 111/1000 under load); architect concurs with revision; reviewer approves; test-only, no contract change |
+| D-003 | diagnosis | CI check against new fixed sleeps? | Add one, via a separate issue: just-recipe allowlist ratchet (`// sleep-ok:`), warn mode first, starts after the remaining-sites follow-up merges; ci.yml change goes through that issue | uni-zero-bugfix | memory: ci.yml changes via issue; design review 8044704424 | Plain lint ~47% false positives; baseline must not accept known racy sleeps |
+| D-004 | diagnosis | Remaining racy sites (10 vacuous absence tests in main_tests.rs / tests/, incl. read-token denial)? | File follow-up issue; list the 10 vacuous absence tests first, read_token_observe_403_pre_dispatch_no_table_change at top | human | — | Keeps #1106 scope to named files |
+| D-005 | diagnosis | Audit loss at shutdown / discarded emit errors? | Accepted: audit is fire-and-forget in this version; no issue filed | human | #579 | Loss accepted by design |

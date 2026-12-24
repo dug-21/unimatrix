@@ -3,8 +3,8 @@
 //! R-03 (audit completeness — the primary retrofit-hard control), R-04 (value-opacity),
 //! R-02 (replace routing / one-tx→one-event), and R-07 (`check_write_rate` throttle).
 //!
-//! Fire-and-forget audit lands async, so every read-back is preceded by a 50ms settle
-//! (#4377, the existing convention). Lifecycle guards live in the handler (Wave 3), not
+//! Fire-and-forget audit lands async, so every read-back first waits on the
+//! `ReleaseWatch` from `make_service` (#6131). Lifecycle guards live in the handler (Wave 3), not
 //! this seam, so they are proven in the handler test plan — not here.
 
 use std::sync::Arc;
@@ -15,6 +15,7 @@ use unimatrix_store::pool_config::PoolConfig;
 use crate::infra::audit::{AuditLog, Outcome};
 use crate::services::gateway::{RateLimitConfig, SecurityGateway};
 use crate::services::{AuditContext, AuditSource, CallerId, ServiceError};
+use crate::test_support::ReleaseWatch;
 
 use super::{StoreTagService, TagAction, build_tag_metadata};
 
@@ -22,14 +23,10 @@ use super::{StoreTagService, TagAction, build_tag_metadata};
 // Fixtures
 // ---------------------------------------------------------------------------
 
-/// Let the fire-and-forget audit `tokio::spawn` land before read-back (#4377).
-async fn audit_settle() {
-    tokio::time::sleep(std::time::Duration::from_millis(50)).await;
-}
-
 /// Build a `StoreTagService` over a fresh temp-DB store with the given write throttle.
-/// Returns the shared `Arc<Store>` for direct audit/tag read-back.
-async fn make_service(write_limit: u32) -> (Arc<Store>, StoreTagService) {
+/// Returns the shared `Arc<Store>` for direct audit/tag read-back, and a watch on the
+/// `AuditLog` armed before any tag operation can start an audit write.
+async fn make_service(write_limit: u32) -> (Arc<Store>, StoreTagService, ReleaseWatch<AuditLog>) {
     let dir = tempfile::TempDir::new().unwrap();
     let path = dir.path().join("test.db");
     let store = Arc::new(
@@ -49,7 +46,8 @@ async fn make_service(write_limit: u32) -> (Arc<Store>, StoreTagService) {
         },
     ));
     let service = StoreTagService::new(Arc::clone(&store), gateway, audit);
-    (store, service)
+    let audit_writes = ReleaseWatch::arm(&service.audit);
+    (store, service, audit_writes)
 }
 
 /// Insert an Active entry with the given seed tags; return its id.
@@ -157,7 +155,7 @@ async fn entry_tags(store: &Store, id: u64) -> Vec<String> {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn test_audit_prior_value_null_on_add() {
-    let (store, svc) = make_service(1000).await;
+    let (store, svc, audit_writes) = make_service(1000).await;
     let id = insert_entry(&store, &[]).await;
 
     let result = svc
@@ -172,7 +170,7 @@ async fn test_audit_prior_value_null_on_add() {
         .await
         .expect("add ok");
     assert_eq!(result.prior_value, None);
-    audit_settle().await;
+    audit_writes.settled().await;
 
     let rows = read_tag_rows(&store).await;
     assert_eq!(rows.len(), 1);
@@ -185,7 +183,7 @@ async fn test_audit_prior_value_null_on_add() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn test_audit_prior_value_mandatory_on_remove() {
-    let (store, svc) = make_service(1000).await;
+    let (store, svc, audit_writes) = make_service(1000).await;
     let id = insert_entry(&store, &["x"]).await;
 
     let result = svc
@@ -201,7 +199,7 @@ async fn test_audit_prior_value_mandatory_on_remove() {
         .expect("remove ok");
     // ADR-009: prior_value sourced from the client's own tag (intent-of-record).
     assert_eq!(result.prior_value.as_deref(), Some("x"));
-    audit_settle().await;
+    audit_writes.settled().await;
 
     let rows = read_tag_rows(&store).await;
     assert_eq!(rows.len(), 1);
@@ -217,7 +215,7 @@ async fn test_audit_prior_value_mandatory_on_remove() {
 async fn test_audit_prior_value_mandatory_on_remove_absent_tag() {
     // Removing a tag that was never present still records prior_value = the client's tag
     // (absent-remove reading, Gate 3a-confirmed): the audit is intent-of-record.
-    let (store, svc) = make_service(1000).await;
+    let (store, svc, audit_writes) = make_service(1000).await;
     let id = insert_entry(&store, &[]).await;
 
     svc.tag(
@@ -230,7 +228,7 @@ async fn test_audit_prior_value_mandatory_on_remove_absent_tag() {
     )
     .await
     .expect("remove of absent tag is a no-op success");
-    audit_settle().await;
+    audit_writes.settled().await;
 
     let rows = read_tag_rows(&store).await;
     assert_eq!(rows.len(), 1);
@@ -239,7 +237,7 @@ async fn test_audit_prior_value_mandatory_on_remove_absent_tag() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn test_audit_prior_value_mandatory_on_replace() {
-    let (store, svc) = make_service(1000).await;
+    let (store, svc, audit_writes) = make_service(1000).await;
     let id = insert_entry(&store, &["delivery:old"]).await;
 
     let result = svc
@@ -254,7 +252,7 @@ async fn test_audit_prior_value_mandatory_on_replace() {
         .await
         .expect("replace ok");
     assert_eq!(result.prior_value.as_deref(), Some("delivery:old"));
-    audit_settle().await;
+    audit_writes.settled().await;
 
     let rows = read_tag_rows(&store).await;
     assert_eq!(rows.len(), 1);
@@ -270,7 +268,7 @@ async fn test_audit_prior_value_mandatory_on_replace() {
 #[tokio::test(flavor = "multi_thread")]
 async fn test_replace_colon_less_degrades_to_add() {
     // namespace=None ⇒ pure insert, prior_value null, evicts nothing (ADR-004 edge case).
-    let (store, svc) = make_service(1000).await;
+    let (store, svc, audit_writes) = make_service(1000).await;
     let id = insert_entry(&store, &["keep"]).await;
 
     let result = svc
@@ -285,7 +283,7 @@ async fn test_replace_colon_less_degrades_to_add() {
         .await
         .expect("colon-less replace degrades to add");
     assert_eq!(result.prior_value, None);
-    audit_settle().await;
+    audit_writes.settled().await;
 
     let rows = read_tag_rows(&store).await;
     assert_eq!(rows.len(), 1);
@@ -302,7 +300,7 @@ async fn test_replace_colon_less_degrades_to_add() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn test_audit_metadata_never_sentinel() {
-    let (store, svc) = make_service(1000).await;
+    let (store, svc, audit_writes) = make_service(1000).await;
     let id = insert_entry(&store, &["delivery:old"]).await;
 
     svc.tag(
@@ -335,7 +333,7 @@ async fn test_audit_metadata_never_sentinel() {
     )
     .await
     .unwrap();
-    audit_settle().await;
+    audit_writes.settled().await;
 
     let rows = read_tag_rows(&store).await;
     assert_eq!(rows.len(), 3);
@@ -354,7 +352,7 @@ async fn test_audit_metadata_never_sentinel() {
 #[tokio::test(flavor = "multi_thread")]
 async fn test_audit_exactly_one_event_per_mutation() {
     // A replace = one atomic store tx = exactly ONE audit row (not one per DELETE/INSERT).
-    let (store, svc) = make_service(1000).await;
+    let (store, svc, audit_writes) = make_service(1000).await;
     let id = insert_entry(&store, &["delivery:old"]).await;
 
     svc.tag(
@@ -367,7 +365,7 @@ async fn test_audit_exactly_one_event_per_mutation() {
     )
     .await
     .unwrap();
-    audit_settle().await;
+    audit_writes.settled().await;
     assert_eq!(
         read_tag_rows(&store).await.len(),
         1,
@@ -394,7 +392,7 @@ async fn test_audit_exactly_one_event_per_mutation() {
     )
     .await
     .unwrap();
-    audit_settle().await;
+    audit_writes.settled().await;
     assert_eq!(
         read_tag_rows(&store).await.len(),
         3,
@@ -406,7 +404,7 @@ async fn test_audit_exactly_one_event_per_mutation() {
 async fn test_audit_namespace_derived_recorded_never_validated() {
     // The service records whatever namespace the handler passed — verbatim, no validation,
     // even a value with LIKE metacharacters (opacity holds in the audit path, R-06).
-    let (store, svc) = make_service(1000).await;
+    let (store, svc, audit_writes) = make_service(1000).await;
     let id = insert_entry(&store, &[]).await;
 
     svc.tag(
@@ -439,7 +437,7 @@ async fn test_audit_namespace_derived_recorded_never_validated() {
     )
     .await
     .unwrap();
-    audit_settle().await;
+    audit_writes.settled().await;
 
     // Fire-and-forget audit events race on event_id assignment, so match rows by their
     // `tag` field rather than by index (non-deterministic ordering).
@@ -459,7 +457,7 @@ async fn test_audit_namespace_derived_recorded_never_validated() {
 #[tokio::test(flavor = "multi_thread")]
 async fn test_audit_action_is_variant_string_not_integer() {
     // #4366: the action enum is serialized as a STRING in metadata, never an integer.
-    let (store, svc) = make_service(1000).await;
+    let (store, svc, audit_writes) = make_service(1000).await;
     let id = insert_entry(&store, &[]).await;
 
     svc.tag(
@@ -472,7 +470,7 @@ async fn test_audit_action_is_variant_string_not_integer() {
     )
     .await
     .unwrap();
-    audit_settle().await;
+    audit_writes.settled().await;
 
     let rows = read_tag_rows(&store).await;
     assert!(rows[0].metadata["action"].is_string(), "action is a string");
@@ -486,7 +484,7 @@ async fn test_audit_action_is_variant_string_not_integer() {
 #[tokio::test(flavor = "multi_thread")]
 async fn test_audit_session_id_captured_before_spawn() {
     // #4388/#4389: session_id is the ctx value, not a default filled after spawn.
-    let (store, svc) = make_service(1000).await;
+    let (store, svc, audit_writes) = make_service(1000).await;
     let id = insert_entry(&store, &[]).await;
 
     svc.tag(
@@ -499,7 +497,7 @@ async fn test_audit_session_id_captured_before_spawn() {
     )
     .await
     .unwrap();
-    audit_settle().await;
+    audit_writes.settled().await;
 
     let rows = read_tag_rows(&store).await;
     assert_eq!(rows[0].session_id, "mcp::sess-42");
@@ -508,7 +506,7 @@ async fn test_audit_session_id_captured_before_spawn() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn test_audit_field_completeness() {
-    let (store, svc) = make_service(1000).await;
+    let (store, svc, audit_writes) = make_service(1000).await;
     let id = insert_entry(&store, &[]).await;
 
     svc.tag(
@@ -521,7 +519,7 @@ async fn test_audit_field_completeness() {
     )
     .await
     .unwrap();
-    audit_settle().await;
+    audit_writes.settled().await;
 
     let rows = read_tag_rows(&store).await;
     assert_eq!(rows[0].operation, "context_tag");
@@ -537,7 +535,7 @@ async fn test_audit_field_completeness() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn test_value_opaque_acceptance_table() {
-    let (store, svc) = make_service(1000).await;
+    let (store, svc, audit_writes) = make_service(1000).await;
     let id = insert_entry(&store, &[]).await;
 
     // (a) delivery:proven  (b) delivery:anythingelse  (c) free-form foo — all accepted+written
@@ -554,7 +552,7 @@ async fn test_value_opaque_acceptance_table() {
         .await
         .unwrap_or_else(|e| panic!("value-opaque add of {tag} must succeed: {e}"));
     }
-    audit_settle().await;
+    audit_writes.settled().await;
 
     let written = entry_tags(&store, id).await;
     assert!(written.contains(&"delivery:proven".to_string()));
@@ -569,7 +567,7 @@ async fn test_value_opaque_acceptance_table() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn test_check_write_rate_throttles_before_write() {
-    let (store, svc) = make_service(2).await;
+    let (store, svc, audit_writes) = make_service(2).await;
     let id = insert_entry(&store, &[]).await;
 
     svc.tag(
@@ -604,7 +602,7 @@ async fn test_check_write_rate_throttles_before_write() {
         .await
         .expect_err("third write over the limit must be throttled");
     assert!(matches!(err, ServiceError::RateLimited { .. }));
-    audit_settle().await;
+    audit_writes.settled().await;
 
     // Rejection-before-write: t3 left NO tag row and NO audit event.
     let written = entry_tags(&store, id).await;
@@ -621,7 +619,7 @@ async fn test_check_write_rate_throttles_before_write() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn test_uds_session_exempt_from_throttle() {
-    let (store, svc) = make_service(1).await;
+    let (store, svc, audit_writes) = make_service(1).await;
     let id = insert_entry(&store, &[]).await;
     let uds = CallerId::UdsSession("sess-uds".to_string());
 
@@ -631,7 +629,7 @@ async fn test_uds_session_exempt_from_throttle() {
             .await
             .unwrap_or_else(|e| panic!("UdsSession must be exempt, got {e}"));
     }
-    audit_settle().await;
+    audit_writes.settled().await;
     assert_eq!(read_tag_rows(&store).await.len(), 3);
 }
 
