@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Shared T1 gate result contract (ADR-010): last stdout line is
 # "T1-GATE <gate> <PASS|WARN|FAIL|ERROR> [check] [detail]"; exit 0 PASS/WARN, 1 FAIL, 2 ERROR.
+# Exit 3 SCOPE-SKIP belongs to the Node readers t1-evidence and t1-macos-status; no bash gate uses it.
 # Sourced by every bash gate script under scripts/ci/.
 
 _gate_line() {

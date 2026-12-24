@@ -1,0 +1,19 @@
+{
+ "source": "T1_NEEDS and T1_HEAD_SHA from the macos-status job log (159163833026) of t1-macos run 51500059621. The jobs API reports the same macos-remote job (159156420166) as cancelled, runner_id 0.",
+ "run_id": "51500059621",
+ "head_sha": "e35fdbbbacfb2287153308653b57fc493d7a8fd1",
+ "needs": {
+  "scope": {
+   "result": "success",
+   "outputs": {
+    "code": "true",
+    "base": "6ac5c77f17df36682c631ae74918ad34c7d59766",
+    "reason": "always-code path changed"
+   }
+  },
+  "macos-remote": {
+   "result": "abandoned",
+   "outputs": {}
+  }
+ }
+}

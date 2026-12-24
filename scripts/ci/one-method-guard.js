@@ -18,6 +18,7 @@ const SCOPE = [
   ':(glob).claude/skills/uni-*/**',
   'product/test/infra-001/USAGE-PROTOCOL.md',
 ];
+const MAX_GUARD_HITS = 5;
 const EXEMPT = ['justfile', 'scripts/ci/'];
 const PATTERNS = [
   /cargo test (--workspace|--lib)\b/,
@@ -41,9 +42,30 @@ function scanText(text) {
   return hits;
 }
 
+// `guard` step output, printed by t1-verdict (E3): one safe line, never the matched text.
+function writeGuard(text) {
+  const out = process.env.GITHUB_OUTPUT;
+  if (!out) return;
+  try {
+    fs.appendFileSync(out, `guard=${text.replace(/[^A-Za-z0-9._/:,+() -]/gu, '?')}\n`);
+  } catch (_) {
+    lib.error(GATE, 'output', 'cannot write GITHUB_OUTPUT');
+  }
+}
+
+function guardText(hits) {
+  const more = hits.length > MAX_GUARD_HITS ? ` (+${hits.length - MAX_GUARD_HITS} more)` : '';
+  return hits.slice(0, MAX_GUARD_HITS).join(', ') + more;
+}
+
+function toolError(check, detail) {
+  writeGuard('tool-error');
+  lib.error(GATE, check, detail);
+}
+
 function listFiles(root) {
   const r = spawnSync('git', ['ls-files', '-z', '--', ...SCOPE], { cwd: root, encoding: 'utf8' });
-  if (r.error || r.status !== 0) lib.error(GATE, 'git', 'git ls-files failed');
+  if (r.error || r.status !== 0) toolError('git', 'git ls-files failed');
   return r.stdout.split('\0').filter(Boolean)
     .filter((f) => !EXEMPT.some((e) => f === e || f.startsWith(e)));
 }
@@ -51,20 +73,21 @@ function listFiles(root) {
 function main() {
   const root = path.resolve(process.argv[2] || path.join(__dirname, '..', '..'));
   const files = listFiles(root);
-  let count = 0;
+  const hits = [];
   for (const f of files) {
     let text;
     try {
       text = fs.readFileSync(path.join(root, f), 'utf8');
     } catch (_) {
-      lib.error(GATE, 'read', lib.ghEscape(`unreadable ${f}`));
+      toolError('read', lib.escName(`unreadable ${f}`));
     }
     for (const h of scanText(text)) {
-      count++;
-      console.log(lib.ghEscape(`${f}:${h.line}: retired CI form ${h.pattern}: ${h.text}`));
+      hits.push(`${f}:${h.line}`);
+      console.log(lib.escName(`${f}:${h.line}: retired CI form ${h.pattern}: ${h.text}`));
     }
   }
-  if (count) lib.fail(GATE, 'retired-form', `${count} retired form(s); use the just entry points`);
+  writeGuard(guardText(hits));
+  if (hits.length) lib.fail(GATE, 'retired-form', `${hits.length} retired form(s); use the just entry points`);
   lib.pass(GATE, `0 retired forms in ${files.length} files`);
 }
 

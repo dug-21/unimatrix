@@ -1,4 +1,4 @@
-"use strict";
+"use strict"; // suite-mode: remote
 // D-082 through the real CLI process: init exits 1 when node cannot be recorded; `wire` with a
 // missing recorded node exits 1 (no PATH node) or warns + exits 0 (PATH node present).
 // Fixture homes only (home-guard); child env carries its own HOME/PATH.

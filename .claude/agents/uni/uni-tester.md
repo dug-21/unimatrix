@@ -113,7 +113,10 @@ test-plan/
 
 1. Run `just rust-test` (hardened timeout/setsid inside; see "CI Commands and Output Truncation" below)
 2. Execute the full-workspace LINK smoke (#878 regression guard — MANDATORY for any Rust change): `bash product/test/infra-002/check-workspace-link-smoke.sh` — links all workspace test binaries at the configured parallelism, no test execution. Exit 0 = link holds; 1 = link failed (OOM signature reported = the #878 link-OOM is back — do NOT salvage with `--lib`/`-j1`, re-derive the profile/jobs settings); 3 = self-skipped (no cargo). This exists because `--lib` salvage SKIPS integration links and hid #878 three times.
-3. Run `just infra-smoke` (MANDATORY; needs `UNIMATRIX_BINARY` = the `just build-release` output; `just ci-pr` sets it). After push, `just t1-evidence` on HEAD
+3. Run `just infra-smoke` (MANDATORY; needs `UNIMATRIX_BINARY` = the `just build-release` output; `just ci-pr` sets it). After push, `just t1-evidence` on HEAD; cite the run ID and the `just t1-macos-status` line
+
+   **Shared rule (T1 evidence):** `just t1-evidence` exit 0 is the pass. Exit 3 (SCOPE-SKIP) is accepted only when the change under review has no code; cite the marker line. For any code change, exit 3 is a blocker. macOS is not part of T1. Report the `just t1-macos-status` line as it is: `missing`, `pending` or `failed` never blocks and is never written as passed. Do not wait for it. Copy the `CI machinery` line into your report.
+
 4. Execute relevant integration suites based on what the feature touches (see suite selection table below)
 5. Execute feature-level tests mapped to the Risk Strategy
 6. Verify every identified risk has test coverage
@@ -339,7 +342,7 @@ Include in your agent report:
 ### Stage 3c (Test Execution)
 - [ ] `just ci-pr` table captured
 - [ ] `just infra-smoke` PASS
-- [ ] `just t1-evidence` run ID cited
+- [ ] `just t1-evidence` run ID and the `just t1-macos-status` line cited
 - [ ] Relevant integration suites executed per suite selection table
 - [ ] Any `xfail` markers have corresponding GH Issues
 - [ ] No integration tests deleted or commented out

@@ -144,9 +144,20 @@ test('parseOverrides captures blocks and ignores comments', () => {
   assert.strictEqual(ovs[1].group, null);
 });
 
-test('committed nextest.toml example is commented out (no overrides)', () => {
-  const ovs = Q.parseOverrides(fs.readFileSync(path.join(CI_DIR, 'nextest.toml'), 'utf8'));
-  assert.deepStrictEqual(ovs, []);
+test('committed nextest.toml has exactly one override: loss_rate_* output, nothing else', () => {
+  const text = fs.readFileSync(path.join(CI_DIR, 'nextest.toml'), 'utf8');
+  const filter = 'binary_id(=unimatrix-server::pipeline_seed_rate) & test(/^loss_rate_/)';
+  const ovs = Q.parseOverrides(text);
+  assert.deepStrictEqual(ovs.map((o) => [o.filter, o.group]), [[filter, null]]);
+  // The parser reads only filter and test-group, so check the raw block: a retries or
+  // slow-timeout key, or an override under another header spelling, must fail here.
+  const lines = text.split(/\r?\n/).map((l) => l.trim()).filter((l) => l && !l.startsWith('#'));
+  const headers = lines.filter((l) => l.includes('overrides'));
+  assert.deepStrictEqual(headers, ['[[profile.ci.overrides]]']);
+  const rest = lines.slice(lines.indexOf(headers[0]) + 1);
+  const next = rest.findIndex((l) => l.startsWith('['));
+  const block = next < 0 ? rest : rest.slice(0, next);
+  assert.deepStrictEqual(block, [`filter = '${filter}'`, 'success-output = "final"']);
 });
 
 test('Q-11 serial filter matching 0 -> error; Q-12 >= 1 -> ok', () => {

@@ -1,4 +1,4 @@
-"use strict";
+"use strict"; // suite-mode: remote
 // C15 status (1036 FR-34..FR-38, ADR-007): resolver-sourced paths, claudeMcp, stale/alternate findings.
 const test = require("node:test");
 const assert = require("node:assert/strict");

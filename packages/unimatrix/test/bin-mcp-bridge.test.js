@@ -1,4 +1,4 @@
-"use strict";
+"use strict"; // suite-mode: remote
 
 // C3 — bin/unimatrix.js `mcp-bridge` subcommand routing (vnc-039, Scope A, AC-13).
 //

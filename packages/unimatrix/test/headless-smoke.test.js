@@ -1,4 +1,4 @@
-"use strict";
+"use strict"; // suite-mode: local
 
 // vnc-050 C11 — scripted local smoke (AC-12, local AC-13, AC-16, AC-17).
 // Boots the cargo-built server with a CA-issued leaf (local CA), mints headless

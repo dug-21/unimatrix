@@ -1,4 +1,4 @@
-"use strict";
+"use strict"; // suite-mode: remote
 
 const { describe, it, beforeEach, afterEach } = require("node:test");
 const assert = require("assert");
@@ -330,19 +330,28 @@ describe("state offset lifecycle (ADR-003, FR-16)", function () {
     // Boundary: file exactly at the 7-day cutoff is kept (strict `< cutoff`).
     const dir = tempStateDir();
     state.ensureStateDir(dir);
-    const now = Math.floor(Date.now() / 1000);
-    const cases = [
-      ["older.json", now - state.OFFSET_PRUNE_SECS - 1, false], // pruned
-      ["at-cutoff.json", now - state.OFFSET_PRUNE_SECS, true], // kept (not strictly older)
-      ["fresh.json", now - 60, true], // kept
-    ];
-    for (const [name, updated] of cases) {
-      fs.writeFileSync(
-        path.join(dir, "offsets", name),
-        JSON.stringify({ offset: 1, updated })
-      );
+    // Pin the clock: a second ticking before pruneOffsets reads it would move the cutoff.
+    const realNow = Date.now;
+    const fixed = realNow();
+    let cases;
+    Date.now = () => fixed;
+    try {
+      const now = Math.floor(Date.now() / 1000);
+      cases = [
+        ["older.json", now - state.OFFSET_PRUNE_SECS - 1, false], // pruned
+        ["at-cutoff.json", now - state.OFFSET_PRUNE_SECS, true], // kept (not strictly older)
+        ["fresh.json", now - 60, true], // kept
+      ];
+      for (const [name, updated] of cases) {
+        fs.writeFileSync(
+          path.join(dir, "offsets", name),
+          JSON.stringify({ offset: 1, updated })
+        );
+      }
+      state.pruneOffsets(dir);
+    } finally {
+      Date.now = realNow;
     }
-    state.pruneOffsets(dir);
     for (const [name, , kept] of cases) {
       assert.strictEqual(
         fs.existsSync(path.join(dir, "offsets", name)),

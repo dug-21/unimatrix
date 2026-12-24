@@ -31,15 +31,26 @@ inputs:
   node-version:
     description: Node.js version for setup-node
     default: '20'
+  prune-noncode:
+    description: delete allowlisted non-code files before the gate (nan-031 ADR-003 #6099)
+    default: 'true'
+
+outputs:
+  rust-cache-hit:
+    description: rust-cache exact key hit ('true' is warm; empty when rust is not 'true')
+    value: ${{ steps.rust-cache.outputs.cache-hit }}
 
 runs:
   using: composite
   steps:
-    - uses: taiki-e/install-action@ab49d3c64680143e184118bed66a46419fc15519 # v2.90.5
+    - uses: taiki-e/install-action@b1bff72f9b577aab3eca17ec2d85fb5926c2c457 # v2.90.19
       with:
         tool: just@1.59.0
+    - if: inputs.prune-noncode == 'true'
+      shell: bash
+      run: just t1-prune-noncode
     - if: inputs.nextest-deny == 'true'
-      uses: taiki-e/install-action@ab49d3c64680143e184118bed66a46419fc15519 # v2.90.5
+      uses: taiki-e/install-action@b1bff72f9b577aab3eca17ec2d85fb5926c2c457 # v2.90.19
       with:
         tool: cargo-nextest@0.9.152,cargo-deny@0.21.0
     - if: inputs.nextest-deny == 'true'
@@ -54,6 +65,7 @@ runs:
       shell: bash
       run: just toolchain
     - if: inputs.rust == 'true'
+      id: rust-cache
       uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
       with:
         shared-key: ${{ inputs.cache-class }}

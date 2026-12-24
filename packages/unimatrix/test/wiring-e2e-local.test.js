@@ -1,4 +1,4 @@
-"use strict";
+"use strict"; // suite-mode: local
 // wiring-e2e (linux local, AC-07): init with the BUILT server (cargo build --release), then run the
 // literal written hook command through the harness shells and read the stored observation from the
 // server's own SQLite store. A stub binary cannot store an observation, so this needs the real build.
@@ -12,6 +12,7 @@ const path = require("node:path");
 const crypto = require("node:crypto");
 const { spawn } = require("node:child_process");
 const H = require("./helpers/e2e-harness.js");
+const { udsClockEnv } = require("./helpers/uds-clock.js"); // C9: the Rust server ignores NODE_OPTIONS
 
 const PKG = path.join(__dirname, "..");
 const ARCH = process.arch === "arm64" ? "arm64" : "x64";
@@ -50,7 +51,7 @@ describe("wiring-e2e linux local: built server, UDS, literal command", { skip },
     marker = path.join(f.root, "rust-exec.log");
     const decoy = path.join(f.root, "decoy-unimatrix");
     fs.writeFileSync(decoy, "#!/bin/sh\necho x >> '" + marker + "'\nexit 0\n", { mode: 0o755 });
-    env = { PATH: process.env.PATH, HOME: f.home, USERPROFILE: f.home };
+    env = udsClockEnv({ PATH: process.env.PATH, HOME: f.home, USERPROFILE: f.home });
     const r = await H.runInit(f, env, []);
     assert.equal(r.code, 0, r.out + r.err);
     const hash = crypto.createHash("sha256").update(f.proj).digest("hex").slice(0, 16);

@@ -18,6 +18,7 @@ const net = require("net");
 const fs = require("fs");
 const os = require("os");
 const path = require("path");
+const { requireLocalMode } = require("./linux-local.js");
 
 /**
  * Start a scriptable HTTP stub server on an ephemeral port.
@@ -174,6 +175,7 @@ function frameResponse(obj) {
  * @returns {Promise<object>} { socketPath, requests, respondWith, close }
  */
 function startUdsStubServer() {
+  requireLocalMode("startUdsStubServer");
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "uds-stub-"));
   const socketPath = path.join(dir, "stub.sock");
   const requests = [];
@@ -307,6 +309,7 @@ function absentSocketPath() {
  * @returns {Promise<object>} { socketPath, close }
  */
 function startUdsBlackholeServer() {
+  requireLocalMode("startUdsBlackholeServer");
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "uds-blackhole-"));
   const socketPath = path.join(dir, "blackhole.sock");
   const sockets = new Set();

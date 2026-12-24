@@ -1,4 +1,4 @@
-"use strict";
+"use strict"; // suite-mode: local
 
 // vnc-050 R-21 backward-compat matrix (FR-34..39, AC-20..24) — test-plan
 // backward-compat.md. Old client = published @dug-21/unimatrix@0.11.3

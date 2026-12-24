@@ -1,4 +1,4 @@
-"use strict";
+"use strict"; // suite-mode: remote
 
 // OpenCode provider-arm parity suite (vnc-049 C8, ADR-004; col-022 split-brain).
 //

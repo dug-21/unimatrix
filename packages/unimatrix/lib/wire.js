@@ -20,6 +20,7 @@ const { preflightRecordedNode } = require("./wire-preflight.js");
 const { detectsOpenCode } = require("./opencode-install.js");
 const { resolveConfigDirs } = require("./config-dirs.js");
 const { buildWirePlan, runWirePlan } = require("./wire-plan.js");
+const { supportsMode } = require("./platform-modes.js");
 
 const HARNESSES = ["claude-code", "opencode", "codex-cli"];
 const NOTICE_ACTIONS = new Set(["created", "updated", "removed"]);
@@ -162,7 +163,7 @@ function wire(projectRoot, opts) {
     home, platform, nodePath: node,
     sourcePackageRoot: o.sourcePackageRoot || path.join(__dirname, ".."),
     projectRoot, dryRun,
-    requireBinary: o.requireBinary !== undefined ? o.requireBinary : transport.kind === "local" && platform === "linux",
+    requireBinary: o.requireBinary !== undefined ? o.requireBinary : transport.kind === "local" && supportsMode(platform, "local"),
   }, o.installStoreOpts || {}));
   manifest.push(...store.legs);
 

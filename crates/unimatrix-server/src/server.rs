@@ -2265,6 +2265,7 @@ pub(crate) mod tests {
     #[tokio::test(flavor = "multi_thread")]
     async fn test_quarantine_writes_audit_event() {
         let server = make_server().await;
+        let audit_writes = crate::test_support::ReleaseWatch::arm(&server.audit);
         let id = insert_test_entry(&server.store).await;
 
         server
@@ -2276,8 +2277,7 @@ pub(crate) mod tests {
             .await
             .unwrap();
 
-        // GH #308: audit is now fire-and-forget; sleep briefly to let the spawned task commit.
-        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+        audit_writes.settled().await;
 
         // Verify audit log has an entry
         let rows: Vec<(String, String, String)> = sqlx::query_as(
@@ -2600,6 +2600,7 @@ pub(crate) mod tests {
     #[tokio::test(flavor = "multi_thread")]
     async fn test_quarantine_audit_includes_pre_quarantine_status() {
         let server = make_server().await;
+        let audit_writes = crate::test_support::ReleaseWatch::arm(&server.audit);
         let id = insert_and_deprecate(&server).await;
 
         server
@@ -2607,8 +2608,7 @@ pub(crate) mod tests {
             .await
             .unwrap();
 
-        // GH #308: audit is now fire-and-forget; sleep briefly to let the spawned task commit.
-        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+        audit_writes.settled().await;
 
         let detail: String = sqlx::query_scalar(
             "SELECT detail FROM audit_log WHERE operation = 'context_quarantine' ORDER BY event_id DESC LIMIT 1",

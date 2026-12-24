@@ -4,6 +4,7 @@ const fs = require("fs");
 const path = require("path");
 const { execFileSync } = require("child_process");
 const { resolveBinary } = require("./resolve-binary.js");
+const { supportsMode } = require("./platform-modes.js");
 const transport = require("./hook-client/transport-http.js");
 const { resolveGitFile, computeProjectHash } = require("./hook-client/config.js");
 const { decodeBundle } = require("./hook-client/bundle.js");
@@ -519,7 +520,7 @@ async function init(options) {
 
   // Step 2: Resolve binary path (local init is Linux-only, D-032)
   const platform = opts.platform || process.platform;
-  if (platform !== "linux") {
+  if (!supportsMode(platform, "local")) {
     throw new Error(
       "local init requires Linux; macOS/Windows are cloud-only (use `init --bundle <bundle>`)"
     );

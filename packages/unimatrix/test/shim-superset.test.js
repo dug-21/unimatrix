@@ -1,4 +1,4 @@
-"use strict";
+"use strict"; // suite-mode: remote
 // D-079 superset proof (R-28/R-29): for every fixture where Node's
 // isUnimatrixProject is non-null, the real shim must have started Node.
 // The converse is not asserted (false positives are allowed).

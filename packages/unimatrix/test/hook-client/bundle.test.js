@@ -1,4 +1,4 @@
-"use strict";
+"use strict"; // suite-mode: remote
 
 // bundle.test.js — vnc-038 Component 2: the v:2 bundle decoder (bundle.js,
 // ADR-002 #5081 / ADR-001 #5080). JS DECODES only; it never encodes.

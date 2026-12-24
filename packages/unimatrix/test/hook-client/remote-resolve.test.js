@@ -1,4 +1,4 @@
-"use strict";
+"use strict"; // suite-mode: remote
 
 // remote-resolve.test.js — vnc-050 C9 unit seams (R-07, R-08, R-18, R-09;
 // AC-03, AC-06, AC-28, AC-29). Spawned-process re-proofs live in the bridge

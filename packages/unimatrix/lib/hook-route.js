@@ -7,6 +7,7 @@ const path = require("path");
 const fs = require("fs");
 const ps = require("./project-state.js");
 const { resolveRuntime } = require("./resolve-runtime.js");
+const { supportsMode } = require("./platform-modes.js");
 
 const NOT_ATTACHED_HINT = "unimatrix: not attached on this machine; run 'npx unimatrix init'";
 const SIGNALS = ["SIGINT", "SIGTERM", "SIGHUP"];
@@ -39,13 +40,13 @@ function prepare(ctx, mcp) {
   const d = pre && pre.decision ? pre.decision : ps.isInstalled(project, platform, { env, home });
   const notAttached = () => {
     if (mcp) fail(NOT_ATTACHED_HINT);
-    else if (platform === "linux") err(NOT_ATTACHED_HINT);
+    else if (supportsMode(platform, "local")) err(NOT_ATTACHED_HINT);
     return null;
   };
   const instFile = (() => {
     try { return fs.statSync(path.join(home, ".unimatrix", "install.json")).isFile(); } catch (_e) { return false; }
   })();
-  if (!d.installed && !(platform === "linux" && instFile)) return notAttached();
+  if (!d.installed && !(supportsMode(platform, "local") && instFile)) return notAttached();
   if (!(pre && pre.trustChecked)) {
     try {
       const trustMod = require("./trust.js");

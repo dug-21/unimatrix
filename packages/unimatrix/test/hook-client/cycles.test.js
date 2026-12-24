@@ -1,4 +1,4 @@
-"use strict";
+"use strict"; // suite-mode: remote
 
 /**
  * cycles.test.js — C1 cycle tracker module (ADR-001).

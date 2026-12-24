@@ -1,47 +1,21 @@
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert');
-const fs = require('fs');
-const os = require('os');
-const path = require('path');
 const { spawnSync } = require('child_process');
 const { select, classifyJobs } = require('../t1-evidence.js');
+const { load, fullRun, runReader } = require('../test-support/gh-stub.js');
 
-const SCRIPT = path.join(__dirname, '..', 't1-evidence.js');
 const REGISTRY = require('../t1-registry.json');
-const FIXTURE = path.join(__dirname, 'fixtures', 'gh-run-view-jobs.json');
 const HEAD = spawnSync('git', ['rev-parse', 'HEAD'], { cwd: __dirname, encoding: 'utf8' }).stdout.trim();
 
-const view = () => JSON.parse(fs.readFileSync(FIXTURE, 'utf8'));
-const runRow = (o) => ({ databaseId: 1, status: 'completed', conclusion: 'success', headSha: HEAD,
-  event: 'push', headBranch: 'b', createdAt: '2026-12-01T10:00:00Z', url: 'u', ...o });
+const view = () => load('gh-run-view-jobs.json');
+const runRow = (o) => fullRun({ sha: HEAD, ...(o.databaseId ? { id: o.databaseId } : {}), ...o }).run;
 
-// Stub `gh` on PATH: serves canned JSON per subcommand (jobs API as ndjson, like --jq) from files in its own directory.
-function stubGh({ runs, jobs, attempt = '1', auth = 0 }) {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'gh-stub-'));
-  fs.writeFileSync(path.join(dir, 'runs.json'), JSON.stringify(runs));
-  fs.writeFileSync(path.join(dir, 'view.json'), JSON.stringify(jobs));
-  const js = `const fs=require('fs'),p=require('path'),a=process.argv.slice(2),d=${JSON.stringify(dir)};
-if(a[0]==='auth')process.exit(${auth});
-if(a[0]==='run'&&a[1]==='list'){process.stdout.write(fs.readFileSync(p.join(d,'runs.json')));process.exit(0);}
-if(a[0]==='api'&&a.includes('--paginate')){for(const j of JSON.parse(fs.readFileSync(p.join(d,'view.json'))).jobs)process.stdout.write(JSON.stringify(j)+'\\n');process.exit(0);}
-if(a[0]==='api'){process.stdout.write(${JSON.stringify(attempt)}+'\\n');process.exit(0);}
-process.exit(3);`;
-  fs.writeFileSync(path.join(dir, 'gh.js'), js);
-  if (process.platform === 'win32') {
-    fs.writeFileSync(path.join(dir, 'gh.cmd'), `@"${process.execPath}" "%~dp0gh.js" %*\r\n`);
-  } else {
-    fs.writeFileSync(path.join(dir, 'gh'), `#!/bin/sh\nexec "${process.execPath}" "${dir}/gh.js" "$@"\n`, { mode: 0o755 });
-  }
-  return dir;
-}
-
-function runEvidence(stub) {
-  const env = { ...process.env, PATH: `${stubGh(stub)}${path.delimiter}${process.env.PATH}` };
-  delete env.T1_EVIDENCE_FORK;
-  delete env.T1_REGISTRY;
-  const r = spawnSync(process.execPath, [SCRIPT], { env, encoding: 'utf8' });
-  return { code: r.status, out: r.stdout };
+// Every run in `runs` serves the same jobs, attempt and a manifest that agrees with it.
+function runEvidence({ runs, jobs, attempt = 1, ...stub }) {
+  const records = runs.map((run) => ({ ...fullRun({ sha: run.headSha, id: run.databaseId, event: run.event }), run, jobs: jobs.jobs }));
+  records.forEach((r) => { r.info.run_attempt = attempt; });
+  return runReader('t1-evidence.js', { records, ...stub });
 }
 
 const blockers = (v) => classifyJobs(v.jobs, REGISTRY).blockers;
@@ -52,7 +26,7 @@ test('E-1 fixture: every registry cell maps to exactly one job; exit 0', () => {
   assert.deepStrictEqual(blockers(view()), []);
   const r = runEvidence({ runs: [runRow({})], jobs: view() });
   assert.strictEqual(r.code, 0, r.out);
-  assert.match(r.out, new RegExp(`T1-GATE t1-evidence PASS run=1 attempt=1 sha=${HEAD}`));
+  assert.match(r.out, new RegExp(`T1-GATE t1-evidence PASS run=1 attempt=1 sha=${HEAD} ci_machinery=(changed|unchanged|unknown)\n$`));
 });
 
 test('E-2 newest run failed while older passed (same SHA) -> blocker', () => {
@@ -66,7 +40,7 @@ test('E-2 newest run failed while older passed (same SHA) -> blocker', () => {
 });
 
 test('E-3 re-run attempt 2 green over attempt 1 red -> latest attempt used, counted once', () => {
-  const r = runEvidence({ runs: [runRow({})], jobs: view(), attempt: '2' });
+  const r = runEvidence({ runs: [runRow({})], jobs: view(), attempt: 2 });
   assert.strictEqual(r.code, 0, r.out);
   assert.match(r.out, /attempt=2/);
 });
@@ -81,8 +55,8 @@ test('E-4 newest in_progress -> blocker', () => {
 
 test('E-5 missing cell -> blocker naming cell', () => {
   const v = view();
-  v.jobs = v.jobs.filter((j) => j.name !== 't1 / node-hook-client (os=macos-latest, node=24)');
-  assert.deepStrictEqual(blockers(v), ['missing cell node-hook-client (os=macos-latest, node=24)']);
+  v.jobs = v.jobs.filter((j) => j.name !== 't1 / node-hook-client (os=windows-latest, node=24)');
+  assert.deepStrictEqual(blockers(v), ['missing cell node-hook-client (os=windows-latest, node=24)']);
 });
 
 test('E-6 unmapped t1 / job -> blocker; non-t1 job ignored', () => {

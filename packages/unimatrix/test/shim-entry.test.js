@@ -1,4 +1,4 @@
-"use strict";
+"use strict"; // suite-mode: remote
 require("./helpers/home-guard"); // R-09: clears ambient config-dir overrides at load
 const test = require("node:test");
 const assert = require("node:assert/strict");
@@ -173,4 +173,70 @@ test("installedDecision: macOS/Windows need credential; linux needs valid instal
   assert.deepEqual(installedDecision(p, "linux", {}, f.home, { version: "1", packageRoot: f.pkg, node: "n" }), { installed: true, transport: "local" });
   assert.equal(installedDecision(p, "linux", {}, f.home, { version: "1" }).installed, false);
   assert.equal(installedDecision({ hash: "h", kind: "headless" }, "win32", { UNIMATRIX_BUNDLE: "x" }, f.home, null).installed, true);
+});
+
+// ---- parity with the platform declaration (nan-031 ADR-004): shim-entry stays literal ----
+const { supportsMode } = require("../lib/platform-modes.js");
+const { isInstalled } = require("../lib/project-state.js");
+const PLATFORMS = ["linux", "darwin", "win32", "freebsd"];
+
+// Platforms where the shim's local-install decision differs from `supports`.
+function decisionDisagreements(supports) {
+  const { installedDecision } = require(SRC);
+  const f = fixture({ install: null });
+  const inst = { version: "1.0.0", packageRoot: f.pkg, node: process.execPath };
+  return PLATFORMS.filter((p) =>
+    (installedDecision({ hash: "h", kind: "local" }, p, {}, f.home, inst).transport === "local") !== supports(p, "local"));
+}
+
+// The entry run with process.platform overridden.
+function execAs(f, platform, args) {
+  const src = `Object.defineProperty(process,"platform",{value:${JSON.stringify(platform)}});require(${JSON.stringify(f.entry)}).run(${JSON.stringify(args)});`;
+  const env = Object.assign({}, process.env, { HOME: f.home, USERPROFILE: f.home });
+  for (const k of Object.keys(env)) if (k.startsWith("UNIMATRIX_")) delete env[k];
+  return spawnSync(process.execPath, ["-e", src], { cwd: f.proj, env, encoding: "utf8", timeout: 10000 });
+}
+
+test("platform parity: installedDecision allows local exactly where the declaration does", () => {
+  assert.deepEqual(decisionDisagreements(supportsMode), []);
+});
+
+test("platform parity control: a declaration that allows local on darwin is caught", () => {
+  assert.deepEqual(decisionDisagreements((p, m) => p === "darwin" || supportsMode(p, m)), ["darwin"]);
+});
+
+test("platform parity: installedDecision equals project-state.isInstalled on every platform", () => {
+  const { installedDecision } = require(SRC);
+  const f = fixture({ install: null });
+  const valid = { version: "1.0.0", packageRoot: f.pkg, node: process.execPath };
+  const cloud = path.join(f.uh, "cloud");
+  fs.mkdirSync(cloud);
+  fs.writeFileSync(path.join(cloud, "remote.json"), "{}");
+  for (const inst of [null, {}, valid]) {
+    const file = path.join(f.uh, "install.json");
+    if (inst) fs.writeFileSync(file, JSON.stringify(inst));
+    for (const project of [{ hash: "h", kind: "local" }, { hash: "cloud", kind: "cloud" }, { hash: "h", kind: "headless" }]) {
+      for (const env of [{}, { UNIMATRIX_BUNDLE: "x" }]) {
+        for (const p of PLATFORMS) {
+          assert.deepEqual(installedDecision(project, p, env, f.home, inst), isInstalled(project, p, { env, home: f.home }),
+            JSON.stringify({ inst, project, env, p }));
+        }
+      }
+    }
+  }
+});
+
+test("platform parity: hint and half-removed-install refusal only where local is supported", posix, () => {
+  for (const p of PLATFORMS) {
+    const local = supportsMode(p, "local");
+    const none = execAs(fixture({ install: null }), p, ["hook", "Stop"]);
+    assert.equal(none.status, 0, p + none.stderr);
+    assert.equal(none.stderr, local ? "unimatrix: not attached on this machine; run 'npx unimatrix init'\n" : "", p);
+    const half = fixture({ install: {} });
+    fs.chmodSync(path.join(half.uh, "install.json"), 0o664);
+    const r = execAs(half, p, ["hook", "Stop"]);
+    assert.equal(r.status, local ? 1 : 0, p + r.stderr);
+    if (local) assert.match(r.stderr, /install\.json/);
+    else assert.equal(r.stderr, "", p);
+  }
 });

@@ -392,7 +392,7 @@
     },
     "crates/unimatrix-server/src/uds/listener.rs": {
       "kind": "prod",
-      "lines": 10219,
+      "lines": 10212,
       "inline_test_mods": 1
     },
     "crates/unimatrix-server/src/uds/mcp_listener.rs": {
@@ -408,11 +408,6 @@
     "crates/unimatrix-server/tests/import_integration.rs": {
       "kind": "test",
       "lines": 2344,
-      "inline_test_mods": 0
-    },
-    "crates/unimatrix-server/tests/pipeline_e2e.rs": {
-      "kind": "test",
-      "lines": 1168,
       "inline_test_mods": 0
     },
     "crates/unimatrix-server/tests/project_routing_integration.rs": {

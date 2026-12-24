@@ -1,4 +1,4 @@
-"use strict";
+"use strict"; // suite-mode: remote
 // nan-024: main(argv) export, require() does not auto-run, script still runs.
 const { describe, it } = require("node:test");
 const assert = require("assert");

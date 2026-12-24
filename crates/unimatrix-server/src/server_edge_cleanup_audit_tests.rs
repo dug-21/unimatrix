@@ -15,12 +15,7 @@ use crate::infra::audit::{AuditEvent, Outcome};
 use crate::mcp::edge_write::delete_agent_edges_for_entry;
 use crate::server::UnimatrixServer;
 use crate::server::tests::make_server;
-
-/// Let the fire-and-forget audit write (`tokio::spawn`) land before read-back
-/// (existing 50ms convention, server.rs).
-async fn audit_settle() {
-    tokio::time::sleep(std::time::Duration::from_millis(50)).await;
-}
+use crate::test_support::ReleaseWatch;
 
 /// Read back `(target_ids_json, detail, metadata)` for every `edge_cleanup` row.
 async fn read_cleanup_rows(server: &UnimatrixServer) -> Vec<(String, String, String)> {
@@ -58,6 +53,7 @@ fn parse_metadata_tuples(metadata: &str) -> HashSet<(u64, u64, String)> {
 #[tokio::test(flavor = "multi_thread")]
 async fn test_edge_cleanup_audit_record_content() {
     let server = make_server().await;
+    let audit_writes = ReleaseWatch::arm(&server.audit);
     let e: u64 = 500;
     insert_graph_edge_with_source(&server.store, 600, e as i64, "DependsOn", "agent").await;
     insert_graph_edge_with_source(&server.store, 601, e as i64, "Supports", "agent").await;
@@ -68,7 +64,7 @@ async fn test_edge_cleanup_audit_record_content() {
         .expect("delete ok");
     assert_eq!(removed.len(), 3);
     server.emit_edge_cleanup_audit(e, &removed, "sess".into(), "agent-x".into(), "attr".into());
-    audit_settle().await;
+    audit_writes.settled().await;
 
     let rows = read_cleanup_rows(&server).await;
     assert_eq!(rows.len(), 1, "exactly one edge_cleanup record");
@@ -88,6 +84,7 @@ async fn test_edge_cleanup_audit_record_content() {
 #[tokio::test(flavor = "multi_thread")]
 async fn test_edge_cleanup_audit_metadata_tuple_set_equality() {
     let server = make_server().await;
+    let audit_writes = ReleaseWatch::arm(&server.audit);
     let e: u64 = 500;
     let expected: HashSet<(u64, u64, String)> = [
         (600, e, "DependsOn".to_string()),
@@ -104,7 +101,7 @@ async fn test_edge_cleanup_audit_metadata_tuple_set_equality() {
         .await
         .expect("delete ok");
     server.emit_edge_cleanup_audit(e, &removed, "s".into(), "a".into(), "c".into());
-    audit_settle().await;
+    audit_writes.settled().await;
 
     let rows = read_cleanup_rows(&server).await;
     assert_eq!(rows.len(), 1);
@@ -120,13 +117,14 @@ async fn test_edge_cleanup_audit_metadata_tuple_set_equality() {
 #[tokio::test(flavor = "multi_thread")]
 async fn test_edge_cleanup_audit_metadata_not_sentinel_on_nonempty() {
     let server = make_server().await;
+    let audit_writes = ReleaseWatch::arm(&server.audit);
     let e: u64 = 500;
     insert_graph_edge_with_source(&server.store, 600, e as i64, "DependsOn", "agent").await;
     let removed = delete_agent_edges_for_entry(&server.store, e)
         .await
         .expect("delete ok");
     server.emit_edge_cleanup_audit(e, &removed, "s".into(), "a".into(), "c".into());
-    audit_settle().await;
+    audit_writes.settled().await;
 
     let rows = read_cleanup_rows(&server).await;
     assert_eq!(rows.len(), 1);
@@ -145,6 +143,7 @@ async fn test_edge_cleanup_audit_metadata_not_sentinel_on_nonempty() {
 #[tokio::test(flavor = "multi_thread")]
 async fn test_edge_cleanup_audit_metadata_wellformed_with_unusual_relation_type() {
     let server = make_server().await;
+    let audit_writes = ReleaseWatch::arm(&server.audit);
     let e: u64 = 500;
     let weird = "weird\"rel\\type\nwith,\"quotes";
     insert_graph_edge_with_source(&server.store, 600, e as i64, weird, "agent").await;
@@ -153,7 +152,7 @@ async fn test_edge_cleanup_audit_metadata_wellformed_with_unusual_relation_type(
         .await
         .expect("delete ok");
     server.emit_edge_cleanup_audit(e, &removed, "s".into(), "a".into(), "c".into());
-    audit_settle().await;
+    audit_writes.settled().await;
 
     let rows = read_cleanup_rows(&server).await;
     assert_eq!(rows.len(), 1);
@@ -170,6 +169,7 @@ async fn test_edge_cleanup_audit_metadata_wellformed_with_unusual_relation_type(
 #[tokio::test(flavor = "multi_thread")]
 async fn test_flip_and_cleanup_are_two_distinct_records() {
     let server = make_server().await;
+    let audit_writes = ReleaseWatch::arm(&server.audit);
     let e: u64 = 500;
     insert_graph_edge_with_source(&server.store, 600, e as i64, "DependsOn", "agent").await;
 
@@ -185,7 +185,7 @@ async fn test_flip_and_cleanup_are_two_distinct_records() {
         .await
         .expect("delete ok");
     server.emit_edge_cleanup_audit(e, &removed, "s".into(), "a".into(), "c".into());
-    audit_settle().await;
+    audit_writes.settled().await;
 
     let flip: (i64,) =
         sqlx::query_as("SELECT COUNT(*) FROM audit_log WHERE operation = 'context_deprecate'")
@@ -208,6 +208,7 @@ async fn test_flip_and_cleanup_are_two_distinct_records() {
 #[tokio::test(flavor = "multi_thread")]
 async fn test_no_cleanup_audit_when_zero_agent_edges() {
     let server = make_server().await;
+    let audit_writes = ReleaseWatch::arm(&server.audit);
     let e: u64 = 500;
 
     // Nothing to remove; the delete returns empty and emit is a no-op on empty.
@@ -216,7 +217,7 @@ async fn test_no_cleanup_audit_when_zero_agent_edges() {
         .expect("delete ok");
     assert!(removed.is_empty());
     server.emit_edge_cleanup_audit(e, &removed, "s".into(), "a".into(), "c".into());
-    audit_settle().await;
+    audit_writes.settled().await;
 
     let rows = read_cleanup_rows(&server).await;
     assert!(
@@ -230,6 +231,7 @@ async fn test_no_cleanup_audit_when_zero_agent_edges() {
 #[tokio::test(flavor = "multi_thread")]
 async fn test_high_degree_audit_metadata_carries_all_tuples() {
     let server = make_server().await;
+    let audit_writes = ReleaseWatch::arm(&server.audit);
     let e: u64 = 500;
     let n: i64 = 50;
     for i in 0..n {
@@ -243,7 +245,7 @@ async fn test_high_degree_audit_metadata_carries_all_tuples() {
         .expect("delete ok");
     assert_eq!(removed.len(), n as usize);
     server.emit_edge_cleanup_audit(e, &removed, "s".into(), "a".into(), "c".into());
-    audit_settle().await;
+    audit_writes.settled().await;
 
     let rows = read_cleanup_rows(&server).await;
     assert_eq!(rows.len(), 1);

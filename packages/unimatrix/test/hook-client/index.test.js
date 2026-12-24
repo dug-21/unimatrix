@@ -1,4 +1,4 @@
-"use strict";
+"use strict"; // suite-mode: remote
 
 // Test plan: index.js (entry / dispatch). Oracle: hook.rs::run / read_stdin /
 // parse_hook_input / resolve_cwd; sync/FNF split hook.rs:244-251.

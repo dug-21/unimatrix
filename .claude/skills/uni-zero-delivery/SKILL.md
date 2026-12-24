@@ -35,7 +35,10 @@ Batch human questions. Apply the stall backstop. Every firing goes in STALLS.md.
 
 Before recommending, confirm with evidence (delegate reading to `Explore`):
 
-- [ ] CI is green across the full matrix (`gh pr checks`). No skipped required jobs.
+**Shared rule (T1 evidence):** `just t1-evidence` exit 0 is the pass. Exit 3 (SCOPE-SKIP) is accepted only when the change under review has no code; cite the marker line. For any code change, exit 3 is a blocker. macOS is not part of T1. Report the `just t1-macos-status` line as it is: `missing`, `pending` or `failed` never blocks and is never written as passed. Do not wait for it. Copy the `CI machinery` line into your report.
+
+- [ ] T1 is green: `gh pr checks --required` passes and `just t1-evidence` on HEAD passes under the shared rule. Other checks, `t1-macos` included, are reported, not waited for.
+- [ ] CI machinery: run `git fetch origin main && git diff --no-renames --name-only origin/main...HEAD -- .github scripts/ci justfile` and compare it with the `t1-evidence` line. If any file is listed, or the line is missing or `unknown`, call it out in the recommendation.
 - [ ] Every gate (3a/3b/3c) is PASS, with its report path.
 - [ ] Security review is complete and every finding has a disposition. Any "accept" is H1/H4 and must be human-decided.
 - [ ] RISK-COVERAGE-REPORT has no uncovered risk without a human-decided register entry.
@@ -47,7 +50,8 @@ Before recommending, confirm with evidence (delegate reading to `Explore`):
 ```
 MERGE RECOMMENDATION — {feature-id} — PR #{n}
 Recommend: merge | do not merge ({why})
-CI:        {matrix result}
+CI:        {t1-evidence marker line} · macOS (non-blocking): {passed, failed, missing or pending}
+CI machinery: {unchanged, or CHANGED: files, and what the change does to the checks. This PR can alter its own gates.}
 Gates:     3a {..} · 3b {..} · 3c {..}
 Security:  {findings + dispositions}
 Coverage gaps: {none | list with register ids}

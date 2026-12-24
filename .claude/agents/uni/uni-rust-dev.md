@@ -86,7 +86,7 @@ If the server is unavailable, report it per Step 0 — never skip silently.
 
 6. **Tests Alongside Code** — Build test cases per the component test plan as you implement. Run tests during development, not just at the end.
 
-7. **Modular Files (500-line limit)** — No source file should exceed 500 lines. When a file approaches this limit, split it into focused sub-modules. Each file should have a single, clear responsibility. Prefer many small files over few large ones.
+7. **Modular Files** — You must check modularity requirements: `context_get({"id": 6020, "format": "markdown"})`. Split into focused sub-modules before hitting the limit. Run `just size-ratchet-gate` before handoff.
 
 ## Naming Conventions
 
@@ -161,6 +161,6 @@ Include in your agent report:
 - [ ] New structs have `#[derive(Debug)]` at minimum
 - [ ] Code follows validated pseudocode — no silent deviations
 - [ ] Test cases match component test plan expectations
-- [ ] No source file exceeds 500 lines — split into modules if needed
+- [ ] Modularity per entry #6020 — `just size-ratchet-gate` passes
 - [ ] Agent report written to `product/features/{feature-id}/agents/{agent-id}-report.md` (swarm runs only)
 - [ ] Knowledge Stewardship report block included with Queried and Stored/Declined entries

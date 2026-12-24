@@ -1,5 +1,5 @@
 {
-  "_comment": "per-file it()/test() counts at origin/main; update only in a commit that states why",
+  "_comment": "per-file it()/test() counts at origin/main; update only in a commit that states why. Added later, at the count of the adding commit: test/platform-modes.test.js, test/suite-modes.test.js and test/hook-client/run-hook-client.test.js (nan-031 #1080: new suites for the platform-mode declaration, the suite-mode audit and the runner, unguarded until listed)",
   "counts": {
     "test/bin-mcp-bridge.test.js": 7,
     "test/c14-claude.test.js": 3,
@@ -18,10 +18,12 @@
     "test/init.test.js": 23,
     "test/merge-settings.test.js": 81,
     "test/opencode-install.test.js": 40,
+    "test/platform-modes.test.js": 11,
     "test/postinstall.test.js": 6,
     "test/remote-client.test.js": 26,
     "test/resolve-binary.test.js": 9,
     "test/shim.test.js": 13,
+    "test/suite-modes.test.js": 10,
     "test/wire.test.js": 18,
     "test/hook-client/benchmark-spawn.test.js": 1,
     "test/hook-client/build-request.test.js": 90,
@@ -50,6 +52,7 @@
     "test/hook-client/parity-uds-sync-stdout.test.js": 5,
     "test/hook-client/queue.test.js": 22,
     "test/hook-client/remote-resolve.test.js": 35,
+    "test/hook-client/run-hook-client.test.js": 19,
     "test/hook-client/session-id.test.js": 10,
     "test/hook-client/size-gate.test.js": 21,
     "test/hook-client/state-canary.test.js": 15,

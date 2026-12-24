@@ -121,7 +121,7 @@ only in `just rust-test` and the regression scanner `product/test/infra-002/chec
 - Logging uses `tracing` macros (info!, error!, debug!)
 - No `.unwrap()` in non-test code
 - No hardcoded secrets (use env vars)
-- **Max 500 lines per file** — split into modules when approaching this limit. Focused, single-responsibility files over monolithic ones.
+- **Modular files** — You must check modularity requirements: `context_get({"id": 6020, "format": "markdown"})`. Focused, single-responsibility files over monolithic ones.
 
 ## Dependencies
 

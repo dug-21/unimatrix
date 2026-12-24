@@ -1,4 +1,4 @@
-"use strict";
+"use strict"; // suite-mode: remote
 // `unimatrix status` (nan-024 ADR-004, D-038/D-050/D-051/D-068): read-only, exit 0 always.
 const test = require("node:test");
 const assert = require("node:assert/strict");

@@ -4,6 +4,7 @@
 const fs = require("fs");
 const path = require("path");
 const { PLATFORMS } = require("../../lib/resolve-runtime.js");
+const { supportsMode } = require("../../lib/platform-modes.js");
 
 const PKG = path.join(__dirname, "..", "..");
 const plat = PLATFORMS["linux-" + process.arch];
@@ -21,4 +22,4 @@ function makeCache(root, stubSrc) {
   return { cache, cliBin: path.join(cache, "bin", "unimatrix.js"), cacheRoot: path.join(root, "npx-cache") };
 }
 
-module.exports = { makeCache, plat, supported: process.platform === "linux" && !!plat };
+module.exports = { makeCache, plat, supported: supportsMode(process.platform, "local") && !!plat };

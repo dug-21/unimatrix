@@ -1,4 +1,4 @@
-"use strict";
+"use strict"; // suite-mode: remote
 
 // transport-http.js unit suite (vnc-026, test-plan/transport-http.md).
 // Risks: R-10, R-15, R-16; ACs: AC-02, AC-03, AC-09.

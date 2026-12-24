@@ -1,54 +1,87 @@
 'use strict';
-// t1-verdict (ADR-010): registry-driven aggregator over the workflow `needs` context.
-// needs keys must equal the registry's gating ∪ warn jobs (exit 2); any non-success result
-// fails (exit 1). Always writes $T1_OUT/t1-gates.json once needs and registry are valid.
+// t1-verdict (ADR-010 #6078): registry-driven aggregator over the workflow `needs` context.
+// needs keys must equal the registry's scope, gating and warn jobs (exit 2). Then a closed table:
+//   scope success, code 'true',  every gate success -> 0 PASS
+//   scope success, code 'false', every gate skipped -> 0 SCOPE-SKIP (this exit code is the required check)
+//   anything else                                   -> 1 FAIL, cause named
+// Always writes $T1_OUT/t1-gates.json once needs and registry are valid.
 const fs = require('fs');
 const path = require('path');
 const { spawnSync } = require('child_process');
 const lib = require('./gate-lib.js');
+const { T1_MAIN } = require('./t1-runs.js');
 
 const GATE = 't1-verdict';
 const REPO = path.resolve(__dirname, '..', '..');
-const COUNTED_MODES = new Set(['gating', 'warn']);
-const RESULTS = new Set(['success', 'failure', 'cancelled', 'skipped']);
+const MODES = new Set(['scope', 'gating', 'warn', 'report-only']);
 
-// Pure core. Returns {code, gates, missing, extra, bad, message}.
+const orNull = (v) => (v === undefined ? null : v);
+const filled = (v) => typeof v === 'string' && v !== '';
+const names = (gates) => gates.map((g) => g.name).join(',');
+
+function registryProblem(registry) {
+  if (!registry || registry.version !== 2) return 'registry version is not 2';
+  if (!Array.isArray(registry.jobs)) return 'registry has no jobs array';
+  for (const j of registry.jobs) {
+    if (!j || typeof j.id !== 'string' || typeof j.mode !== 'string') return 'registry job missing id/mode';
+    if (!MODES.has(j.mode)) return `registry job ${j.id} has unknown mode ${j.mode}`;
+  }
+  if (registry.jobs.filter((j) => j.mode === 'scope').length !== 1) return 'registry needs exactly one scope job';
+  return null;
+}
+
+function cacheState(needs) {
+  const hit = ((needs.build || {}).outputs || {})['cache-hit'];
+  if (hit === undefined || hit === null || hit === '') return 'unknown';
+  return hit === 'true' ? 'warm' : 'cold';
+}
+
+// Pure: the closed table. Returns {code, outcome, bad, message}.
+function decide(scope, gates) {
+  const not = (want) => gates.filter((g) => g.result !== want);
+  if (scope.result === 'success' && scope.code === 'true') {
+    const bad = not('success');
+    if (bad.length) return { code: 1, outcome: 'fail', bad, message: `failing: ${names(bad)}` };
+    return { code: 0, outcome: 'full', bad, message: `${gates.length} gates success` };
+  }
+  if (scope.result === 'success' && scope.code === 'false') {
+    const bad = not('skipped');
+    if (bad.length) return { code: 1, outcome: 'fail', bad, message: `ran on a non-code change: ${names(bad)}` };
+    if (!filled(scope.base) || !filled(scope.reason)) {
+      return { code: 1, outcome: 'fail', bad, message: 'scope reported non-code without a base or reason' };
+    }
+    return { code: 0, outcome: 'scope-skip', bad, message: `base=${scope.base} reason=${scope.reason}` };
+  }
+  let message = 'scope reported no valid code value';
+  if (scope.result !== 'success') {
+    message = `scope ${scope.result}${scope.guard ? `; one-method-guard: ${scope.guard}` : ''}`;
+  }
+  return { code: 1, outcome: 'fail', bad: not('success'), message };
+}
+
+// Pure core. Returns {code, outcome, scope, cache, gates, bad, missing, extra, message}.
 function verdict(needs, registry) {
   if (!needs || typeof needs !== 'object' || Array.isArray(needs)) {
     return { code: 2, message: 'T1_NEEDS is not an object' };
   }
-  if (!registry || !Array.isArray(registry.jobs)) {
-    return { code: 2, message: 'registry has no jobs array' };
-  }
-  const modes = new Map();
-  for (const j of registry.jobs) {
-    if (!j || typeof j.id !== 'string' || typeof j.mode !== 'string') {
-      return { code: 2, message: 'registry job missing id/mode' };
-    }
-    modes.set(j.id, j.mode);
-  }
-  const expected = registry.jobs
-    .filter((j) => COUNTED_MODES.has(j.mode) && j.id !== GATE)
-    .map((j) => j.id);
+  const problem = registryProblem(registry);
+  if (problem) return { code: 2, message: problem };
+  const expected = registry.jobs.filter((j) => j.mode !== 'report-only' && j.id !== GATE);
+  const ids = expected.map((j) => j.id);
   const actual = Object.keys(needs);
-  const missing = expected.filter((id) => !actual.includes(id));
-  const extra = actual.filter((id) => !expected.includes(id));
+  const missing = ids.filter((id) => !actual.includes(id));
+  const extra = actual.filter((id) => !ids.includes(id));
   if (missing.length || extra.length) {
     return { code: 2, missing, extra, message: 'needs != registry' };
   }
-  const gates = expected.map((id) => {
-    const r = needs[id] && needs[id].result;
-    return { name: id, result: RESULTS.has(r) ? r : String(r), mode: modes.get(id) };
-  });
-  const bad = gates.filter((g) => g.result !== 'success');
-  return {
-    code: bad.length ? 1 : 0,
-    gates,
-    bad,
-    missing,
-    extra,
-    message: bad.length ? `failing: ${bad.map((g) => g.name).join(',')}` : `${gates.length} gates success`,
+  const resultOf = (id) => String(needs[id] ? needs[id].result : undefined);
+  const scopeId = expected.find((j) => j.mode === 'scope').id;
+  const out = (needs[scopeId] && needs[scopeId].outputs) || {};
+  const scope = {
+    result: resultOf(scopeId), code: orNull(out.code), base: orNull(out.base), reason: orNull(out.reason), guard: orNull(out.guard),
   };
+  const gates = expected.filter((j) => j.mode !== 'scope').map((j) => ({ name: j.id, result: resultOf(j.id), mode: j.mode }));
+  return { ...decide(scope, gates), scope, cache: cacheState(needs), gates, missing, extra };
 }
 
 function runMeta() {
@@ -64,6 +97,32 @@ function runMeta() {
   };
 }
 
+function report(v) {
+  const s = v.scope;
+  console.log(`scope ${lib.oneLine(s.result)} code=${lib.oneLine(s.code)} base=${lib.oneLine(s.base)} reason=${lib.oneLine(s.reason)}`);
+  for (const g of v.gates) console.log(`${g.name.padEnd(20)} ${g.mode.padEnd(8)} ${lib.oneLine(g.result)}`);
+  console.log(`cache ${v.cache}`);
+  if (s.guard) console.log(`one-method-guard: ${lib.oneLine(s.guard)}`);
+  const build = v.gates.find((g) => g.name === 'build');
+  if (build && !['success', 'skipped'].includes(build.result)) {
+    console.log(`build failed: consumers skipped: ${names(v.gates.filter((g) => g.result === 'skipped')).replace(/,/g, ', ') || 'none'}`);
+  }
+
+  const summary = [`### T1: ${v.outcome}`, ''];
+  if (v.outcome === 'scope-skip') {
+    summary.push(`No gate ran: non-code change. Base ${lib.codeText(s.base)}, reason ${lib.codeText(s.reason)}.`);
+  } else {
+    summary.push(lib.codeText(v.message));
+  }
+  if (s.guard) summary.push('', `one-method-guard: ${lib.codeText(s.guard)}`);
+  if (v.outcome === 'scope-skip' && process.env.GITHUB_EVENT_NAME === 'push' && process.env.GITHUB_REF === `refs/heads/${T1_MAIN}`) {
+    const note = `This is not the state of ${T1_MAIN}. Run: just t1-main-status`;
+    console.log(note);
+    summary.push('', note);
+  }
+  lib.appendSummary(summary);
+}
+
 function main() {
   let needs;
   try {
@@ -76,30 +135,30 @@ function main() {
   try {
     registry = JSON.parse(fs.readFileSync(regPath, 'utf8'));
   } catch (e) {
-    lib.error(GATE, 'registry', lib.ghEscape(`cannot load registry: ${e.message}`));
+    lib.error(GATE, 'registry', lib.oneLine(`cannot load registry: ${e.message}`));
   }
   const v = verdict(needs, registry);
   if (v.code === 2) {
     if (v.missing && v.missing.length) console.log(`missing from needs: ${v.missing.join(' ')}`);
-    if (v.extra && v.extra.length) console.log(`not in registry (gating|warn): ${v.extra.join(' ')}`);
-    lib.error(GATE, 'registry', v.message);
+    if (v.extra && v.extra.length) console.log(`not in registry (scope|gating|warn): ${lib.oneLine(v.extra.join(' '))}`);
+    lib.error(GATE, 'registry', lib.oneLine(v.message));
   }
   const outDir = process.env.T1_OUT || path.join(REPO, 'target', 't1-out');
-  const manifest = { version: 1, ...runMeta(), gates: v.gates };
+  const manifest = { version: 2, outcome: v.outcome, ...runMeta(), scope: v.scope, cache: v.cache, gates: v.gates };
   try {
     fs.mkdirSync(outDir, { recursive: true });
     fs.writeFileSync(path.join(outDir, 't1-gates.json'), JSON.stringify(manifest, null, 2) + '\n');
   } catch (e) {
-    lib.error(GATE, 'write', lib.ghEscape(`cannot write t1-gates.json: ${e.message}`));
+    lib.error(GATE, 'write', lib.oneLine(`cannot write t1-gates.json: ${e.message}`));
   }
-  for (const g of v.gates) console.log(`${g.name.padEnd(20)} ${g.mode.padEnd(8)} ${g.result}`);
-  const build = v.gates.find((g) => g.name === 'build');
-  if (build && build.result !== 'success') {
-    const skipped = v.gates.filter((g) => g.result === 'skipped').map((g) => g.name);
-    console.log(`build failed: consumers skipped: ${skipped.join(', ') || 'none'}`);
+  report(v);
+  const message = lib.oneLine(v.message);
+  if (v.code === 1) lib.fail(GATE, 'results', message);
+  if (v.outcome === 'scope-skip') {
+    console.log(lib.line(GATE, 'SCOPE-SKIP', [message]));
+    process.exit(0);
   }
-  if (v.code === 1) lib.fail(GATE, 'results', v.message);
-  lib.pass(GATE, v.message);
+  lib.pass(GATE, message);
 }
 
 if (require.main === module) main();

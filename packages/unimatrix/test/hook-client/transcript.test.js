@@ -1,4 +1,4 @@
-"use strict";
+"use strict"; // suite-mode: remote
 
 // Unit tests for lib/hook-client/transcript.js — JSONL tail-parse.
 // Oracle semantics: crates/unimatrix-server/src/uds/transcript_block.rs.

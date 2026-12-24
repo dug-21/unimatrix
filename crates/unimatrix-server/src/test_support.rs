@@ -522,3 +522,125 @@ impl TestHarness {
             .collect())
     }
 }
+
+// ---------------------------------------------------------------------------
+// Completion guard for detached writes (GH #1106, Unimatrix #6131)
+// ---------------------------------------------------------------------------
+
+/// Waits for detached writes to finish, by watching the `Arc` they hold.
+///
+/// An emitter clones its `Arc` (`AuditLog`, `Store`) before spawning and drops the clone
+/// once the write is done, so the strong count tracks writes in flight. Unlike a sleep this
+/// is a completion signal, so it supports absence and exact-count assertions as well as
+/// positive ones.
+///
+/// Arm it when nothing is in flight: right after the watched object and its long-lived
+/// holders are constructed, and BEFORE any operation that can start a write, fixture
+/// helpers included. A baseline taken while a write is in flight is too high, and
+/// `settled` then returns early.
+///
+/// Limits:
+/// - Do not use under a paused tokio clock (`start_paused`): the clock skips ahead and can
+///   reach the deadline before the write runs.
+/// - Rows handed to the analytics drain (`enqueue_analytics`) are invisible to it.
+/// - So are emitters that do not hold the watched `Arc`. Pair every absence test with a
+///   positive test that waits on the same emitter through this guard.
+#[cfg(test)]
+#[derive(Debug)]
+pub(crate) struct ReleaseWatch<T> {
+    // Weak, so the guard does not itself change the strong count.
+    watched: std::sync::Weak<T>,
+    baseline: usize,
+}
+
+#[cfg(test)]
+impl<T> ReleaseWatch<T> {
+    /// Record the current strong count of `watched` as the baseline.
+    pub(crate) fn arm(watched: &Arc<T>) -> Self {
+        Self {
+            watched: Arc::downgrade(watched),
+            baseline: Arc::strong_count(watched),
+        }
+    }
+
+    /// Wait up to 5 s for every clone made since `arm` to be dropped.
+    ///
+    /// Panics on timeout, or if the count falls below the baseline.
+    pub(crate) async fn settled(&self) {
+        self.settled_within(std::time::Duration::from_secs(5)).await;
+    }
+
+    async fn settled_within(&self, limit: std::time::Duration) {
+        let deadline = tokio::time::Instant::now() + limit;
+        loop {
+            let count = self.watched.strong_count();
+            assert!(
+                count >= self.baseline,
+                "ReleaseWatch: strong count {count} fell below baseline {}; arm it before any \
+                 write is in flight",
+                self.baseline
+            );
+            if count == self.baseline {
+                return;
+            }
+            assert!(
+                tokio::time::Instant::now() < deadline,
+                "ReleaseWatch: timed out after {limit:?} with strong count {count}, baseline {}",
+                self.baseline
+            );
+            // Async sleep: current-thread tests must keep driving the pending write.
+            tokio::time::sleep(std::time::Duration::from_millis(2)).await;
+        }
+    }
+}
+
+#[cfg(test)]
+mod release_watch_tests {
+    use std::time::Duration;
+
+    use super::*;
+
+    #[tokio::test]
+    async fn test_release_watch_clone_held_keeps_waiting() {
+        let watched = Arc::new(());
+        let watch = ReleaseWatch::arm(&watched);
+        let _held = Arc::clone(&watched);
+        let waited = tokio::time::timeout(Duration::from_millis(50), watch.settled()).await;
+        assert!(waited.is_err(), "must not settle while a clone is held");
+    }
+
+    #[tokio::test]
+    async fn test_release_watch_clone_dropped_returns() {
+        let watched = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let watch = ReleaseWatch::arm(&watched);
+        let held = Arc::clone(&watched);
+        tokio::spawn(async move {
+            tokio::time::sleep(Duration::from_millis(50)).await;
+            held.store(true, std::sync::atomic::Ordering::SeqCst);
+        });
+        watch.settled().await;
+        assert!(
+            watched.load(std::sync::atomic::Ordering::SeqCst),
+            "must return only after the detached task finished"
+        );
+    }
+
+    #[tokio::test]
+    #[should_panic(expected = "timed out")]
+    async fn test_release_watch_deadline_panics() {
+        let watched = Arc::new(());
+        let watch = ReleaseWatch::arm(&watched);
+        let _held = Arc::clone(&watched);
+        watch.settled_within(Duration::from_millis(20)).await;
+    }
+
+    #[tokio::test]
+    #[should_panic(expected = "fell below baseline")]
+    async fn test_release_watch_below_baseline_panics() {
+        let watched = Arc::new(());
+        let in_flight = Arc::clone(&watched);
+        let watch = ReleaseWatch::arm(&watched);
+        drop(in_flight);
+        watch.settled().await;
+    }
+}

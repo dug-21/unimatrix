@@ -36,6 +36,7 @@ const fs = require("fs");
 const os = require("os");
 const path = require("path");
 const crypto = require("crypto");
+const { requireLocalMode } = require("./linux-local.js");
 
 // vnc-027: the live UDS hook transport (the SAME module the client ships). The
 // daemon starts the hook UDS listener unconditionally on `serve` at
@@ -257,6 +258,7 @@ function postObserve(base, token, frameObj, accept) {
  *   close()        SIGTERM the child, await exit, rm the temp tree
  */
 async function startRealServer(opts) {
+  requireLocalMode("startRealServer");
   const options = opts || {};
   const home = fs.mkdtempSync(path.join(os.tmpdir(), "unimatrix-l2-home-"));
   const projectDir = fs.mkdtempSync(path.join(os.tmpdir(), "unimatrix-l2-proj-"));
