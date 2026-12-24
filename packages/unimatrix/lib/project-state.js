@@ -7,6 +7,7 @@
 const fs = require("fs");
 const path = require("path");
 const { walkToProjectRoot, computeProjectHash } = require("./hook-client/config.js");
+const { supportsMode } = require("./platform-modes.js");
 
 const REMOTE_PREFIX = "UNIMATRIX_REMOTE_";
 const HEADERS_VAR = REMOTE_PREFIX + "HEADERS";
@@ -122,7 +123,7 @@ function isInstalled(project, platform, opts) {
   const headless = !!project && project.kind === "headless";
   const credFile = !!project && isFile(path.join(storeDir(home, project.hash), "remote.json"));
   const cred = headless || credFile;
-  if (platform !== "linux") {
+  if (!supportsMode(platform, "local")) {
     const ok = (headless && nz(env.UNIMATRIX_BUNDLE)) || credFile;
     return ok
       ? { installed: true, transport: "cloud" }

@@ -8,6 +8,7 @@ const fs = require("fs");
 const path = require("path");
 const { walkToProjectRoot, computeProjectHash } = require("./hook-client/config.js");
 const { PLATFORMS } = require("./resolve-runtime.js");
+const { supportsMode } = require("./platform-modes.js");
 const { VARS } = require("./hook-client/remote-resolve.js");
 const crypto = require("crypto");
 const trust = require("./trust.js");
@@ -99,7 +100,7 @@ function chmodTree(dir) {
 }
 
 function copyBinaryPackage(src, tmp, platform, arch, required) {
-  const pkg = platform === "linux" ? PLATFORMS[`${platform}-${arch}`] : null;
+  const pkg = supportsMode(platform, "local") ? PLATFORMS[`${platform}-${arch}`] : null;
   if (!pkg) return;
   let from = null;
   try {

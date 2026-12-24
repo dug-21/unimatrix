@@ -1,4 +1,4 @@
-"use strict";
+"use strict"; // suite-mode: remote
 
 // C14 verifier — opencode leg (nan-023, ADR-006, vnc-049). Retrieval-RETURNS
 // from the wired per-machine `mcp.unimatrix` (~/.config/opencode/opencode.json;

@@ -1,4 +1,4 @@
-"use strict";
+"use strict"; // suite-mode: local
 
 // ─────────────────────────────────────────────────────────────────────────
 // AC-05 Layer 1 (the "two-layer parity" Layer-1 half) — PreCompact stdout is

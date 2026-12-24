@@ -1,4 +1,4 @@
-"use strict";
+"use strict"; // suite-mode: remote
 
 // AC-14 contract round-trip: CLIENT-produced frames vs the committed Rust ts-rs
 // fixtures (crates/unimatrix-engine/bindings/fixtures/*.json).

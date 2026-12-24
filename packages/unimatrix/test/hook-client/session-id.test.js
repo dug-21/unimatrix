@@ -1,4 +1,4 @@
-"use strict";
+"use strict"; // suite-mode: remote
 
 // #832 — deterministic CC session-id resolution. The cycle DECLARATION spawn and
 // every per-tool OBSERVE spawn must compute the SAME id so Path A (tracker) and

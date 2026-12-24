@@ -1,4 +1,4 @@
-"use strict";
+"use strict"; // suite-mode: remote
 
 // Layer 1 parity suite (vnc-026, ADR-001 / AC-01 / AC-04).
 //

@@ -75,4 +75,4 @@ function spawnLauncher(f, args, extra) {
 // Skip option for tests of the Linux-only local transport (D-032).
 const { linuxLocal } = require("./linux-local");
 
-module.exports = { linuxLocal, fixture, run, runAs, spawnLauncher, BIN, w };
+module.exports = { linuxLocal, fixture, run, runAs, envFor, spawnLauncher, BIN, w };

@@ -150,7 +150,10 @@ Your spawn prompt tells you which gate you're running. Read it carefully.
 
 5. **CI evidence (Gate 3c, the only CI method)** — Preconditions: network + git auth to `origin`, `gh auth status` OK, branch pushed, T1 completed on HEAD.
    - `just ci-pr` → attach the gate table (Linux subset; never read it as covering macOS/Windows)
-   - `just t1-evidence` → attach output (run ID, attempt, every cell; verdict success on `headSha` = HEAD; every gating cell success incl. macOS/Windows). No run on HEAD, SHA mismatch, missing cell, or non-success gating cell = FAIL (blocker)
+   - `just t1-evidence` → attach output (run ID, attempt, every cell; verdict success on `headSha` = HEAD; every gating cell in the T1 registry success (Linux and Windows)). No run on HEAD, SHA mismatch, missing cell, or non-success gating cell = FAIL (blocker). A macOS result is never a missing cell.
+
+   **Shared rule (T1 evidence):** `just t1-evidence` exit 0 is the pass. Exit 3 (SCOPE-SKIP) is accepted only when the change under review has no code; cite the marker line. For any code change, exit 3 is a blocker. macOS is not part of T1. Report the `just t1-macos-status` line as it is: `missing`, `pending` or `failed` never blocks and is never written as passed. Do not wait for it. Copy the `CI machinery` line into your report.
+
    - One-time checks (this feature; future features only when T1 jobs change): cell listing vs SCOPE inventory rows 1-10; `${{` grep inside `run:` bodies of `t1*.yml` and `t1-provision/action.yml` (any hit = FAIL); `git diff --exit-code origin/main -- .github/workflows/release.yml <release-shared files>` (byte-identity)
    - Absence of any of these is a blocker, not a skip
 
@@ -177,7 +180,7 @@ Your spawn prompt tells you which gate you're running. Read it carefully.
 
 3. **Test completeness** — New test(s) would have caught the original bug. All existing tests pass and clippy clean: `just ci-pr` table (posted).
 
-4. **Gate 3c CI evidence** — `just t1-evidence` PASS on HEAD (needs `gh` auth).
+4. **Gate 3c CI evidence** — `just t1-evidence` passes on HEAD under the shared rule (run ID cited; needs `gh` auth).
 
 5. **xfail hygiene** — Any `@pytest.mark.xfail` markers added reference a corresponding GH Issue. If the bug was discovered by an integration test, its xfail marker has been removed.
 

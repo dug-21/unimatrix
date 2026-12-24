@@ -1,4 +1,4 @@
-"use strict";
+"use strict"; // suite-mode: remote
 
 // cert-pin-tls.test.js — vnc-034 F1 regression (#725). The ONE test class the
 // original suite lacked: a REAL TLS handshake against an actual

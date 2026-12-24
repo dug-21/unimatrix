@@ -1,9 +1,9 @@
 name: t1-jobs
 
-# T1 job graph (ADR-004 #6024). Called by t1.yml (push) and t1-pr.yml (fork PR) under caller
+# T1 job graph (ADR-004 #6082). Called by t1.yml (push) and t1-pr.yml (fork PR) under caller
 # job id `t1`, so every check is `t1 / <id>`. Each job: checkout, t1-provision, then only
 # `run: just <recipe>`. Job ids/modes/cells mirror scripts/ci/t1-registry.json; t1-verdict
-# enforces needs == registry gating+warn jobs (ADR-010 #6015).
+# enforces needs == registry scope+gating+warn jobs (ADR-010 #6078). macOS: t1-macos.yml.
 on:
   workflow_call:
 
@@ -14,18 +14,54 @@ env:
   CARGO_TERM_COLOR: always
 
 jobs:
-  # ---------------------------------------------------------------- build-once (ADR-005)
-  build:
-    name: build
-    runs-on: ubuntu-22.04
+  # ---------------------------------------------------------------- scope (nan-031 ADR-002 #6101)
+  # Every other job needs this one and runs only on code == 'true'; t1-verdict always runs.
+  scope:
+    name: scope
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
     outputs:
-      gate: build
-      mode: gating
+      code: ${{ steps.classify.outputs.code }}
+      base: ${{ steps.classify.outputs.base }}
+      reason: ${{ steps.classify.outputs.reason }}
+      guard: ${{ steps.guard.outputs.guard }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
+          fetch-depth: 0
       - uses: ./.github/actions/t1-provision
+        with:
+          node: 'true'
+          node-version: '20'
+          prune-noncode: 'false'
+      - id: classify
+        env:
+          T1_EVENT: ${{ github.event_name }}
+          T1_REF: ${{ github.ref }}
+          T1_BEFORE: ${{ github.event.before }}
+        run: just t1-scope
+      - id: guard
+        if: always()
+        run: just one-method-guard
+
+  # ---------------------------------------------------------------- build-once (ADR-005)
+  build:
+    name: build
+    needs: [scope]
+    if: needs.scope.outputs.code == 'true'
+    runs-on: ubuntu-22.04
+    timeout-minutes: 15
+    outputs:
+      gate: build
+      mode: gating
+      cache-hit: ${{ steps.provision.outputs.rust-cache-hit }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - id: provision
+        uses: ./.github/actions/t1-provision
         with:
           rust: 'true'
           cache-class: t1-release
@@ -43,7 +79,10 @@ jobs:
   # ---------------------------------------------------------------- Rust (Linux only, D-011)
   rust-fmt:
     name: rust-fmt
+    needs: [scope]
+    if: needs.scope.outputs.code == 'true'
     runs-on: ubuntu-22.04
+    timeout-minutes: 5
     outputs:
       gate: rust-fmt
       mode: gating
@@ -59,7 +98,10 @@ jobs:
 
   rust-clippy:
     name: rust-clippy
+    needs: [scope]
+    if: needs.scope.outputs.code == 'true'
     runs-on: ubuntu-22.04
+    timeout-minutes: 15
     outputs:
       gate: rust-clippy
       mode: gating
@@ -76,7 +118,10 @@ jobs:
 
   rust-test:
     name: rust-test
+    needs: [scope]
+    if: needs.scope.outputs.code == 'true'
     runs-on: ubuntu-22.04
+    timeout-minutes: 20
     outputs:
       gate: rust-test
       mode: gating
@@ -101,7 +146,10 @@ jobs:
 
   deny:
     name: deny
+    needs: [scope]
+    if: needs.scope.outputs.code == 'true'
     runs-on: ubuntu-22.04
+    timeout-minutes: 10
     outputs:
       gate: deny
       mode: warn
@@ -119,8 +167,10 @@ jobs:
   # ---------------------------------------------------------------- build consumers (ubuntu-22.04)
   infra-smoke:
     name: infra-smoke
-    needs: build
+    needs: [scope, build]
+    if: needs.scope.outputs.code == 'true'
     runs-on: ubuntu-22.04
+    timeout-minutes: 12
     outputs:
       gate: infra-smoke
       mode: gating
@@ -144,8 +194,10 @@ jobs:
 
   init-temp-home:
     name: init-temp-home
-    needs: build
+    needs: [scope, build]
+    if: needs.scope.outputs.code == 'true'
     runs-on: ubuntu-22.04
+    timeout-minutes: 8
     outputs:
       gate: init-temp-home
       mode: gating
@@ -163,8 +215,10 @@ jobs:
 
   node-wiring-local:
     name: node-wiring-local
-    needs: build
+    needs: [scope, build]
+    if: needs.scope.outputs.code == 'true'
     runs-on: ubuntu-22.04
+    timeout-minutes: 8
     outputs:
       gate: node-wiring-local
       mode: gating
@@ -182,8 +236,10 @@ jobs:
 
   parity-layer2:
     name: parity-layer2
-    needs: build
+    needs: [scope, build]
+    if: needs.scope.outputs.code == 'true'
     runs-on: ubuntu-22.04
+    timeout-minutes: 8
     outputs:
       gate: parity-layer2
       mode: gating
@@ -201,8 +257,10 @@ jobs:
 
   contract:
     name: contract
-    needs: build
+    needs: [scope, build]
+    if: needs.scope.outputs.code == 'true'
     runs-on: ubuntu-22.04
+    timeout-minutes: 5
     outputs:
       gate: contract
       mode: gating
@@ -218,8 +276,10 @@ jobs:
 
   negative-proof:
     name: negative-proof
-    needs: build
+    needs: [scope, build]
+    if: needs.scope.outputs.code == 'true'
     runs-on: ubuntu-22.04
+    timeout-minutes: 20
     outputs:
       gate: negative-proof
       mode: gating
@@ -250,7 +310,10 @@ jobs:
   # ---------------------------------------------------------------- static checks
   inference-sites:
     name: inference-sites
+    needs: [scope]
+    if: needs.scope.outputs.code == 'true'
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     outputs:
       gate: inference-sites
       mode: gating
@@ -263,7 +326,10 @@ jobs:
 
   toolchain-guard:
     name: toolchain-guard
+    needs: [scope]
+    if: needs.scope.outputs.code == 'true'
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     outputs:
       gate: toolchain-guard
       mode: gating
@@ -276,7 +342,10 @@ jobs:
 
   size-ratchet:
     name: size-ratchet
+    needs: [scope]
+    if: needs.scope.outputs.code == 'true'
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     outputs:
       gate: size-ratchet
       mode: warn
@@ -293,7 +362,10 @@ jobs:
 
   ci-selftest:
     name: ci-selftest
+    needs: [scope]
+    if: needs.scope.outputs.code == 'true'
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     outputs:
       gate: ci-selftest
       mode: gating
@@ -307,16 +379,18 @@ jobs:
           node: 'true'
           node-version: '20'
       - run: just ci-selftest
-      - run: just one-method-guard
 
-  # ---------------------------------------------------------------- Node client (D-011 grid verbatim)
+  # ---------------------------------------------------------------- Node client (Linux and Windows; macOS is in t1-macos.yml)
   node-hook-client:
     name: node-hook-client (os=${{ matrix.os }}, node=${{ matrix.node }})
+    needs: [scope]
+    if: needs.scope.outputs.code == 'true'
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 8
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest, windows-latest]
+        os: [ubuntu-latest, windows-latest]
         node: ['18', '20', '22', '24']
     outputs:
       gate: node-hook-client
@@ -333,11 +407,14 @@ jobs:
 
   node-package:
     name: node-package (os=${{ matrix.os }}, node=${{ matrix.node }})
+    needs: [scope]
+    if: needs.scope.outputs.code == 'true'
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 8
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest]
+        os: [ubuntu-latest]
         node: ['18', '20', '22', '24']
     outputs:
       gate: node-package
@@ -354,7 +431,10 @@ jobs:
 
   node-audit:
     name: node-audit
+    needs: [scope]
+    if: needs.scope.outputs.code == 'true'
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     outputs:
       gate: node-audit
       mode: gating
@@ -373,11 +453,14 @@ jobs:
 
   node-wiring-e2e:
     name: node-wiring-e2e (os=${{ matrix.os }}, node=${{ matrix.node }})
+    needs: [scope]
+    if: needs.scope.outputs.code == 'true'
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 8
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest, windows-latest]
+        os: [ubuntu-latest, windows-latest]
         node: ['20', '24']
     outputs:
       gate: node-wiring-e2e
@@ -397,12 +480,15 @@ jobs:
   # D-096 (nan-024): report-only; the only job with continue-on-error; not in t1-verdict needs.
   latency:
     name: latency (os=${{ matrix.os }}, node=${{ matrix.node }})
+    needs: [scope]
+    if: needs.scope.outputs.code == 'true'
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 8
     continue-on-error: true
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest, windows-latest]
+        os: [ubuntu-latest, windows-latest]
         node: ['22']
     outputs:
       gate: latency
@@ -431,6 +517,7 @@ jobs:
     name: t1-verdict
     if: always()
     needs:
+      - scope
       - build
       - rust-fmt
       - rust-clippy
@@ -451,6 +538,7 @@ jobs:
       - node-audit
       - node-wiring-e2e
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
@@ -459,6 +547,7 @@ jobs:
         with:
           node: 'true'
           node-version: '20'
+          prune-noncode: 'false'
       - env:
           T1_NEEDS: ${{ toJSON(needs) }}
         run: just t1-verdict
@@ -467,4 +556,5 @@ jobs:
         with:
           name: t1-gates
           path: target/t1-out/t1-gates.json
+          overwrite: true
           if-no-files-found: warn

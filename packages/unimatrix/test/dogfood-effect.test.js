@@ -1,4 +1,4 @@
-"use strict";
+"use strict"; // suite-mode: remote
 
 // dogfood-effect.test.js — nan-016 Component 3 effect-verification harness.
 //

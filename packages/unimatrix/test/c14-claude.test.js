@@ -1,4 +1,4 @@
-"use strict";
+"use strict"; // suite-mode: remote
 
 // C14 verifier — claude-code leg (nan-023 ADR-006, re-based on nan-024). Retrieval-
 // RETURNS from the wired per-machine `~/.claude.json` entry and the hook client
@@ -47,7 +47,7 @@ describe("C14 claude hook-fires through the shim", () => {
   before(async () => {
     ctx = V.makeMachine([".claude"]);
     ctx.manifest = V.wireMachine(ctx, { binaryPath: V.STDIO_FIXTURE });
-    ingress = await V.makeUdsIngress(ctx);
+    if (!linuxLocal.skip) ingress = await V.makeUdsIngress(ctx);
   });
   after(async () => {
     if (ingress) await ingress.close();

@@ -1,4 +1,4 @@
-"use strict";
+"use strict"; // suite-mode: remote
 
 // ca-trust-tls.test.js — vnc-050 C10 (ADR-006/007, R-01/R-08/R-09/AC-02):
 // unpinned HTTPS uses Node CA verification; untrusted / wrong-host certs get

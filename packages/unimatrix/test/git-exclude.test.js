@@ -1,4 +1,4 @@
-"use strict";
+"use strict"; // suite-mode: remote
 // C5 git-exclude (D-011, ADR-006, FR-40..FR-46). Real git in temp repos plus injected `run`.
 const test = require("node:test");
 const assert = require("node:assert");

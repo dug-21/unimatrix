@@ -1,4 +1,4 @@
-"use strict";
+"use strict"; // suite-mode: remote
 
 require("./helpers/home-guard"); // R-09: clears ambient config-dir overrides at load
 const { describe, it, beforeEach, afterEach, mock } = require("node:test");

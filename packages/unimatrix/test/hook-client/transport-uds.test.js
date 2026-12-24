@@ -1,4 +1,4 @@
-"use strict";
+"use strict"; // suite-mode: local
 
 // transport-uds.js unit suite (vnc-027, test-plan/transport-uds.md).
 // ADRs: ADR-002 (SendResult mapping), ADR-003 (socket lifecycle), ADR-001 §2
@@ -15,6 +15,7 @@ const path = require("path");
 const net = require("net");
 
 const transport = require("../../lib/hook-client/transport-uds");
+const { holdUdsDeadline, udsClockEnv, HELD_MS } = require("../helpers/uds-clock");
 const { post, encodeFrame, mapHookResponse, MAX_PAYLOAD_SIZE, TIMEOUT_MS } = transport;
 const {
   startUdsStubServer,
@@ -24,6 +25,25 @@ const {
 } = require("../helpers/stub-server");
 
 const FAILURE_CLASSES = new Set(["auth", "connect", "timeout", "http_4xx", "http_5xx"]);
+const ORIGINAL_SET_TIMEOUT = globalThis.setTimeout;
+
+// C9 (ADR-009): success-path tests hold the UDS deadline; timeout tests keep the real clock.
+function withHeldDeadline(body) {
+  return async function () {
+    const restore = holdUdsDeadline();
+    try {
+      await body.call(this);
+    } finally {
+      restore();
+    }
+  };
+}
+const held = withHeldDeadline;
+const real = (body) =>
+  async function () {
+    assert.strictEqual(globalThis.setTimeout, ORIGINAL_SET_TIMEOUT, "timeout test must run on the real clock");
+    await body.call(this);
+  };
 
 const IS_WINDOWS = process.platform === "win32";
 
@@ -77,7 +97,7 @@ describe("transport-uds", { skip: IS_WINDOWS }, function () { // UDS is Unix-onl
       assert.strictEqual(stub.requests.length, 0); // never sent
     });
 
-    it("test_write_accepts_exactly_1mib", async function () {
+    it("test_write_accepts_exactly_1mib", held(async function () {
       // Sync round-trip so server full-frame receipt is confirmed by the reply
       // (FNF would resolve on flush, before the server parses the frame).
       const stub = await startUdsStubServer();
@@ -90,9 +110,9 @@ describe("transport-uds", { skip: IS_WINDOWS }, function () { // UDS is Unix-onl
       assert.strictEqual(res.ok, true);
       assert.strictEqual(stub.requests.length, 1);
       assert.strictEqual(stub.requests[0].length, MAX_PAYLOAD_SIZE);
-    });
+    }));
 
-    it("test_read_rejects_zero_declared_length", async function () {
+    it("test_read_rejects_zero_declared_length", held(async function () {
       const stub = await startUdsStubServer();
       after(() => stub.close());
       const header = Buffer.alloc(4); // declares length 0
@@ -100,9 +120,9 @@ describe("transport-uds", { skip: IS_WINDOWS }, function () { // UDS is Unix-onl
       const res = await post(cfg(stub.socketPath), { type: "Ping" }, { sync: true });
       assert.strictEqual(res.ok, false);
       assert.strictEqual(res.failureClass, "connect");
-    });
+    }));
 
-    it("test_read_rejects_over_1mib_declared_length", async function () {
+    it("test_read_rejects_over_1mib_declared_length", held(async function () {
       const stub = await startUdsStubServer();
       after(() => stub.close());
       const header = Buffer.alloc(4);
@@ -111,9 +131,9 @@ describe("transport-uds", { skip: IS_WINDOWS }, function () { // UDS is Unix-onl
       const res = await post(cfg(stub.socketPath), { type: "Ping" }, { sync: true });
       assert.strictEqual(res.ok, false);
       assert.strictEqual(res.failureClass, "connect");
-    });
+    }));
 
-    it("test_read_accepts_exactly_1mib_response", async function () {
+    it("test_read_accepts_exactly_1mib_response", held(async function () {
       const stub = await startUdsStubServer();
       after(() => stub.close());
       const obj = textResponseOfExactBodySize(MAX_PAYLOAD_SIZE);
@@ -123,16 +143,16 @@ describe("transport-uds", { skip: IS_WINDOWS }, function () { // UDS is Unix-onl
       assert.strictEqual(res.ok, true);
       assert.strictEqual(res.status, 200);
       assert.strictEqual(res.body.length, obj.body.length);
-    });
+    }));
 
-    it("test_sync_accumulates_chunked_response", async function () {
+    it("test_sync_accumulates_chunked_response", held(async function () {
       const stub = await startUdsStubServer();
       after(() => stub.close());
       stub.respondWith({ frame: { type: "Text", body: "hello world" }, chunkSize: 1 });
       const res = await post(cfg(stub.socketPath), { type: "ContextSearch" }, { sync: true });
       assert.strictEqual(res.ok, true);
       assert.strictEqual(res.body.toString("utf8"), "hello world");
-    });
+    }));
   });
 
   // ── accept injection (ADR-001 §2) — serialization-time only ───────────────
@@ -187,7 +207,7 @@ describe("transport-uds", { skip: IS_WINDOWS }, function () { // UDS is Unix-onl
       });
     });
 
-    it("test_map_fnf_flush_to_status_0", async function () {
+    it("test_map_fnf_flush_to_status_0", held(async function () {
       const stub = await startUdsStubServer();
       after(() => stub.close());
       const res = await post(cfg(stub.socketPath), { type: "RecordEvent" }, { sync: false });
@@ -198,7 +218,7 @@ describe("transport-uds", { skip: IS_WINDOWS }, function () { // UDS is Unix-onl
         body: null,
         failureClass: null,
       });
-    });
+    }));
 
     it("test_map_pong_to_200_application_json", function () {
       const r = mapHookResponse({ type: "Pong", server_version: "1" });
@@ -242,13 +262,13 @@ describe("transport-uds", { skip: IS_WINDOWS }, function () { // UDS is Unix-onl
       assert.strictEqual(r2.failureClass, "connect");
     });
 
-    it("test_map_deadline_timeout", async function () {
+    it("test_map_deadline_timeout", real(async function () {
       const bh = await startUdsBlackholeServer();
       after(() => bh.close());
       const res = await post(cfg(bh.socketPath), { type: "ContextSearch" }, { sync: true });
       assert.strictEqual(res.ok, false);
       assert.strictEqual(res.failureClass, "timeout");
-    });
+    }));
 
     it("test_no_new_failureclass_values", async function () {
       // Exercise a spread of paths; assert only the F3 set ever appears.
@@ -269,7 +289,7 @@ describe("transport-uds", { skip: IS_WINDOWS }, function () { // UDS is Unix-onl
   // ── Socket lifecycle — ADR-003 / R-01 (FNF) & R-06 (sync) ─────────────────
 
   describe("socket lifecycle", function () {
-    it("test_fnf_uses_socket_end_not_destroy_before_finish", async function () {
+    it("test_fnf_uses_socket_end_not_destroy_before_finish", held(async function () {
       const stub = await startUdsStubServer();
       after(() => stub.close());
       const calls = [];
@@ -301,9 +321,9 @@ describe("transport-uds", { skip: IS_WINDOWS }, function () { // UDS is Unix-onl
       if (destroyIdx !== -1) {
         assert.ok(destroyIdx > calls.indexOf("finish"), "destroy never before finish (R-01 s3)");
       }
-    });
+    }));
 
-    it("test_fnf_never_reads_response", async function () {
+    it("test_fnf_never_reads_response", held(async function () {
       // Server sends a full frame back; FNF must ignore it and resolve status 0.
       const stub = await startUdsStubServer();
       after(() => stub.close());
@@ -311,9 +331,9 @@ describe("transport-uds", { skip: IS_WINDOWS }, function () { // UDS is Unix-onl
       const res = await post(cfg(stub.socketPath), { type: "RecordEvent" }, { sync: false });
       assert.strictEqual(res.status, 0); // not 204 — proves no read happened
       assert.strictEqual(res.ok, true);
-    });
+    }));
 
-    it("test_fnf_flush_timeout_resolves_ok_false", async function () {
+    it("test_fnf_flush_timeout_resolves_ok_false", real(async function () {
       // Blackhole never reads → 1 MiB write can't flush → 'finish' never fires →
       // deadline → ok:false (enqueued, never silently dropped).
       const bh = await startUdsBlackholeServer();
@@ -322,9 +342,9 @@ describe("transport-uds", { skip: IS_WINDOWS }, function () { // UDS is Unix-onl
       const res = await post(cfg(bh.socketPath), frame, { sync: false });
       assert.strictEqual(res.ok, false);
       assert.ok(FAILURE_CLASSES.has(res.failureClass));
-    });
+    }));
 
-    it("test_sync_end_before_complete_frame_fails_connect", async function () {
+    it("test_sync_end_before_complete_frame_fails_connect", held(async function () {
       const stub = await startUdsStubServer();
       after(() => stub.close());
       const header = Buffer.alloc(4);
@@ -333,9 +353,9 @@ describe("transport-uds", { skip: IS_WINDOWS }, function () { // UDS is Unix-onl
       const res = await post(cfg(stub.socketPath), { type: "ContextSearch" }, { sync: true });
       assert.strictEqual(res.ok, false);
       assert.strictEqual(res.failureClass, "connect");
-    });
+    }));
 
-    it("test_sync_deadline_mid_read_destroys_and_timeout", async function () {
+    it("test_sync_deadline_mid_read_destroys_and_timeout", real(async function () {
       const stub = await startUdsStubServer();
       after(() => stub.close());
       const header = Buffer.alloc(4);
@@ -344,9 +364,9 @@ describe("transport-uds", { skip: IS_WINDOWS }, function () { // UDS is Unix-onl
       const res = await post(cfg(stub.socketPath), { type: "ContextSearch" }, { sync: true });
       assert.strictEqual(res.ok, false);
       assert.strictEqual(res.failureClass, "timeout");
-    });
+    }));
 
-    it("test_settle_once_data_wins_over_end", async function () {
+    it("test_settle_once_data_wins_over_end", held(async function () {
       // A full frame followed by socket end: the data-complete settle must win;
       // the subsequent 'end' must not re-settle to connect (settle-once).
       const stub = await startUdsStubServer();
@@ -355,9 +375,9 @@ describe("transport-uds", { skip: IS_WINDOWS }, function () { // UDS is Unix-onl
       const res = await post(cfg(stub.socketPath), { type: "ContextSearch" }, { sync: true });
       assert.strictEqual(res.ok, true);
       assert.strictEqual(res.body.toString("utf8"), "ok");
-    });
+    }));
 
-    it("test_all_timers_unref", async function () {
+    it("test_all_timers_unref", real(async function () {
       const stub = await startUdsStubServer();
       after(() => stub.close());
       const origSetTimeout = global.setTimeout;
@@ -384,7 +404,7 @@ describe("transport-uds", { skip: IS_WINDOWS }, function () { // UDS is Unix-onl
       for (const rec of timers) {
         assert.strictEqual(rec.unreffed, true, "timer was unref()'d");
       }
-    });
+    }));
   });
 
   // ── Fail-open, grep-gates & timeouts (FR-9, FR-10, R-06 s5) ───────────────
@@ -432,12 +452,167 @@ describe("transport-uds", { skip: IS_WINDOWS }, function () { // UDS is Unix-onl
       assert.ok(!/console\./.test(src), "no console.* logging");
     });
 
-    it("test_timeout_constants_are_40ms", function () {
+    it("test_timeout_constants_are_40ms", real(function () {
       assert.strictEqual(TIMEOUT_MS, 40); // sourced from Rust HOOK_TIMEOUT
-    });
+    }));
 
     it("test_max_payload_size_matches_wire", function () {
       assert.strictEqual(MAX_PAYLOAD_SIZE, 1048576); // wire.rs:16
     });
+  });
+});
+
+// ── C9 uds-test-clock (nan-031, ADR-009) ──────────────────────────────────
+
+describe("uds-test-clock helper (C9)", { skip: IS_WINDOWS }, function () {
+  const { execFile } = require("child_process");
+  const { promisify } = require("util");
+  const execFileP = promisify(execFile);
+  const HELPER = path.join(__dirname, "..", "helpers", "uds-clock.js");
+
+  it("test_hold_changes_only_transport_timeout_delay", async function () {
+    const restore = holdUdsDeadline();
+    try {
+      const held = setTimeout(() => {}, TIMEOUT_MS);
+      assert.strictEqual(held._idleTimeout, HELD_MS);
+      clearTimeout(held);
+      for (const ms of [TIMEOUT_MS - 1, TIMEOUT_MS + 1]) {
+        const t = setTimeout(() => {}, ms);
+        assert.strictEqual(t._idleTimeout, ms);
+        clearTimeout(t);
+      }
+      const none = setTimeout(() => {});
+      assert.strictEqual(none._idleTimeout, 1);
+      clearTimeout(none);
+      // Extra arguments are forwarded.
+      const got = await new Promise((resolve) => setTimeout(resolve, 1, "arg"));
+      assert.strictEqual(got, "arg");
+      // unref / ref / hasRef / clearTimeout still work on the returned timer.
+      const t = setTimeout(() => {}, TIMEOUT_MS);
+      assert.strictEqual(t.unref(), t);
+      assert.strictEqual(t.hasRef(), false);
+      assert.strictEqual(t.ref(), t);
+      assert.strictEqual(t.hasRef(), true);
+      clearTimeout(t);
+      // util.promisify(setTimeout) still resolves while held.
+      const util = require("util");
+      await util.promisify(setTimeout)(1);
+    } finally {
+      restore();
+    }
+    assert.strictEqual(globalThis.setTimeout, ORIGINAL_SET_TIMEOUT);
+  });
+
+  it("test_restore_is_idempotent_and_runs_on_throw", function () {
+    assert.throws(() => {
+      const restore = holdUdsDeadline();
+      try {
+        throw new Error("body failed");
+      } finally {
+        restore();
+      }
+    }, /body failed/);
+    assert.strictEqual(globalThis.setTimeout, ORIGINAL_SET_TIMEOUT);
+    const restore = holdUdsDeadline();
+    restore();
+    restore(); // second call does nothing
+    assert.strictEqual(globalThis.setTimeout, ORIGINAL_SET_TIMEOUT);
+  });
+
+  it("test_nested_holds_inner_first_restores_original", function () {
+    const outer = holdUdsDeadline();
+    const inner = holdUdsDeadline();
+    inner();
+    assert.notStrictEqual(globalThis.setTimeout, ORIGINAL_SET_TIMEOUT);
+    outer();
+    assert.strictEqual(globalThis.setTimeout, ORIGINAL_SET_TIMEOUT);
+  });
+
+  it("test_out_of_order_restore_throws", function () {
+    const outer = holdUdsDeadline();
+    const inner = holdUdsDeadline();
+    assert.throws(() => outer(), /setTimeout was replaced/);
+    inner();
+    outer(); // cleans up the leaked outer hold
+    assert.strictEqual(globalThis.setTimeout, ORIGINAL_SET_TIMEOUT);
+  });
+
+  it("test_preload_installs_hold_in_child_and_keeps_node_options", async function () {
+    const env = udsClockEnv({ NODE_OPTIONS: "--max-old-space-size=256" });
+    assert.ok(env.NODE_OPTIONS.startsWith("--max-old-space-size=256 --require "));
+    const probe = "process.stdout.write(String(setTimeout).includes('heldSetTimeout') ? 'held' : 'real')";
+    const { stdout } = await execFileP(process.execPath, ["-e", probe], {
+      env: Object.assign({}, process.env, env),
+    });
+    assert.strictEqual(stdout, "held");
+  });
+
+  it("test_preload_path_with_space_loads", async function () {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "uds clock "));
+    after(() => fs.rmSync(dir, { recursive: true, force: true }));
+    const transportPath = path.join(__dirname, "..", "..", "lib", "hook-client", "transport-uds.js");
+    const src = fs
+      .readFileSync(HELPER, "utf8")
+      .replace('require("../../lib/hook-client/transport-uds")', "require(" + JSON.stringify(transportPath) + ")");
+    const copy = path.join(dir, "uds-clock.js");
+    fs.writeFileSync(copy, src);
+    const env = Object.assign({}, process.env);
+    delete env.NODE_OPTIONS;
+    const spaced = require(copy); // loads from a path with a space
+    assert.strictEqual(typeof spaced.udsClockEnv, "function");
+    const withSpace = spaced.udsClockEnv(env);
+    const probe = "process.stdout.write(String(setTimeout).includes('heldSetTimeout') ? 'held' : 'real')";
+    const { stdout } = await execFileP(process.execPath, ["-e", probe], {
+      env: Object.assign({}, env, withSpace),
+    });
+    assert.strictEqual(stdout, "held");
+  });
+
+  it("test_held_client_exits_promptly_after_post", async function () {
+    const stub = await startUdsStubServer();
+    after(() => stub.close());
+    stub.respondWith({ frame: { type: "Ack" } });
+    const env = udsClockEnv(process.env);
+    const script =
+      "require(" + JSON.stringify(path.join(__dirname, "..", "..", "lib", "hook-client", "transport-uds.js")) + ")" +
+      ".post({ socketPath: " + JSON.stringify(stub.socketPath) + " }, { type: 'Ping' }, { sync: true })" +
+      ".then((r) => process.stdout.write(String(r.ok)))";
+    const started = Date.now();
+    const { stdout } = await execFileP(process.execPath, ["-e", script], { env });
+    assert.strictEqual(stdout, "true");
+    assert.ok(Date.now() - started < 5000, "no 10 s wait after a successful post");
+  });
+
+  it("test_control_without_hold_times_out_under_stall", async function () {
+    // Control for the success-path stall run: a server that stalls the event loop
+    // longer than TIMEOUT_MS times out on the real clock.
+    const stub = await startUdsStubServer();
+    after(() => stub.close());
+    stub.respondWith(() => {
+      const until = Date.now() + 60;
+      while (Date.now() < until) { /* stall */ }
+      return { frame: { type: "Ack" } };
+    });
+    const res = await post(cfg(stub.socketPath), { type: "ContextSearch" }, { sync: true });
+    assert.strictEqual(res.ok, false);
+    assert.strictEqual(res.failureClass, "timeout");
+  });
+
+  it("test_held_success_survives_stall", async function () {
+    const stub = await startUdsStubServer();
+    after(() => stub.close());
+    stub.respondWith(() => {
+      const until = Date.now() + 60;
+      while (Date.now() < until) { /* stall */ }
+      return { frame: { type: "Text", body: "ok" } };
+    });
+    const restore = holdUdsDeadline();
+    try {
+      const res = await post(cfg(stub.socketPath), { type: "ContextSearch" }, { sync: true });
+      assert.strictEqual(res.ok, true, "failureClass=" + res.failureClass);
+      assert.strictEqual(res.body.toString("utf8"), "ok");
+    } finally {
+      restore();
+    }
   });
 });

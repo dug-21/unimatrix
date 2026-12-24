@@ -269,7 +269,8 @@ function run(args, ctx) {
 
 // All other subcommands: Linux-only Rust pass-through (D-071, ADR-002/004).
 function passThrough(args) {
-  if (process.platform !== "linux") {
+  const { supportsMode } = require("../lib/platform-modes.js");
+  if (!supportsMode(process.platform, "local")) {
     process.stderr.write(
       "unimatrix: " + (args[0] || "") + " requires the local server (Linux only)\n"
     );

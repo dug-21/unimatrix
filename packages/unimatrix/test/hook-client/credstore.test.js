@@ -1,4 +1,4 @@
-"use strict";
+"use strict"; // suite-mode: remote
 
 // credstore.test.js — vnc-039 C1: out-of-tree per-projectHash credential store
 // (~/.unimatrix/<projectHash>/remote.json, mode 0600). Covers path derivation

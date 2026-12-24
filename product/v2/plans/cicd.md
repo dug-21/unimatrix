@@ -8,15 +8,16 @@
 - **Same entry points everywhere.** Local, CI and delivery Gate 3c call the same targets (`just ci-pr`, etc.).
 - **Behavioral gates are layout-resilient.** infra-001 (MCP + hook boundary) and the eval odometer decide refactor safety. Unit tests are informational for modules under split until they are under cap.
 - **Repo is public.** GH-hosted runners (incl. macOS/Windows) are free; all logs and artifacts are public.
+- **Test only what ships, where it ships.** Linux x64/arm64 run server + local client + remote client; macOS/Windows run the remote (HTTPS) client only. One platform-support declaration drives the client's guards and the CI matrix. Every Node suite declares `local` or `remote`. No local-mode suite runs off Linux, and every supported platform is proven before the tag.
 
 ## Tiers
 
 | Tier | Trigger | Budget | Runs on | What it proves |
 |---|---|---|---|---|
 | **T0 Dev** | Edit / pre-push | ≤2 min | Local | `fmt`, `clippy` on changed crates, `nextest` affected crates |
-| **T1 PR** (required) | Every PR | ≤15 min | GH-hosted Linux x64 | Build release binary once (artifact); `fmt`/`clippy -D`; W0 size ratchet; `cargo-deny` (warn-only, promoted per check). Unit tests (quarantine list). **infra-001 smoke against the built binary.** **DB:** fixture stores from every released schema version → migrate → verify; schema snapshot diff. **Client:** Node lint + unit; real `init` into temp home against the built binary (P1); MCP tool-schema contract test (#907) |
-| **T2 Main** (stop-the-line) | Merge to `main` / `release/**` | 30–60 min | GH-hosted; macOS + Windows for Node client only | Full infra-001; HTTPS parity; container build + smoke; Node client on 3 OS (#1057); version skew new-client×last-server and reverse (R26). **Emits SHA-tagged candidate artifacts** (binary, npm tarball, image digest) to scratch tags — the routine dry run |
-| **T3a Eval regression** | Nightly | hours | GH-hosted | Eval odometer on committed **synthetic corpus** (relative: did results move); soak + SIGKILL/write-hog probes (Stage 1); flake detector; pinned-download check (#1046); outdated report; aarch64 build |
+| **T1 PR** (required) | Every PR | ≤15 min | GH-hosted Linux x64 (+ macOS/Windows remote-only set until nan-027 moves it to T2) | Build release binary once (artifact); `fmt`/`clippy -D`; W0 size ratchet; `cargo-deny` (warn-only, promoted per check). Unit tests (quarantine list). **infra-001 smoke against the built binary.** **DB:** fixture stores from every released schema version → migrate → verify; schema snapshot diff. **Client:** Node lint + unit; real `init` into temp home against the built binary (P1); MCP tool-schema contract test (#907) |
+| **T2 Main** (stop-the-line) | Merge to `main` / `release/**` | 30–60 min | GH-hosted Linux x64 + arm64; macOS + Windows for the remote-mode Node set only | Full infra-001; HTTPS parity; container build + smoke; linux-arm64 build + Rust tests + local smoke; remote-mode Node client on macOS/Windows (#1057); version skew new-client×last-server and reverse (R26). **Emits SHA-tagged candidate artifacts** (binary x64 + arm64, npm tarballs, image digests) to scratch tags — the routine dry run |
+| **T3a Eval regression** | Nightly | hours | GH-hosted | Eval odometer on committed **synthetic corpus** (relative: did results move); soak + SIGKILL/write-hog probes (Stage 1); flake detector; pinned-download check (#1046); outdated report |
 | **T3b Calibration** | `workflow_dispatch` only | hours | **Self-hosted** (see below) | Eval on a **live-data snapshot**: tunes search/return weights; before/after ML-stack upgrades and W2 splits. Emits aggregates and proposed weights only |
 | **T4 Release** | Tag | minutes | GH-hosted | No tests. Verify tagged SHA has green T2 + complete candidate set; promote in reversibility order: image manifest → GH release + assets → **npm last** (all-or-nothing, P2) |
 | **T5 Deploy** (Stage 3+) | `main` green | continuous | Hosted | Image digest → two-cell staging → synthetic checks → prod. Rollback = previous digest |
@@ -58,6 +59,9 @@ Personal account → no runner groups; controls 1–2 carry the weight.
 | P8 | Unverified external downloads | #1046 | T3a |
 | P9 | Direct pushes to `main` | v0.12.0, `6bf2afb0` | Release branch/PR or narrow bypass |
 | P10 | Misleading readiness signal | #1062 | Bugfix |
+| P11 | Local-only (UDS) suites run on macOS/Windows, which are remote-only | #1051, `transport-uds.test.js` | nan-031 |
+| P12 | linux-arm64 is first built and tested at the tag; skipped entirely on dispatch dry run | `release.yml` `build-linux-arm64` `if:` | nan-027 |
+| P13 | Release build retries tests (`cargo test … \|\| cargo test …`), so a flake passes on the second try | `release.yml:98,192` | nan-028 |
 
 ## New work items (to file)
 
@@ -70,10 +74,11 @@ Personal account → no runner groups; controls 1–2 carry the weight.
 | Feature | Outcome | Absorbs | Done when |
 |---|---|---|---|
 | **nan-025** T1 PR gate | A PR cannot merge if behavior breaks | #1044, #1039, #979, #756, #688, #1063 (init part) | T1 runs on every PR; injected-bad MCP response / install layout turns it red; smoke timing measured. Required after baseline sweep |
-| *Green-baseline sweep* (bugfix sessions) | Red means red | #1038/#833/#790, #1054, #1055, #1051, #958, #757, #746, #815, #976, 15 xfail | T1 green for a week; quarantine list shrinking |
+| *Green-baseline sweep* (bugfix sessions) | Red means red | #1038/#833/#790, #1054, #1055, #958, #757, #746, #815, #976, 15 xfail | T1 green for a week; quarantine list shrinking |
 | **nan-026** Contract gate (T1) | Client/server and store compatibility cannot silently drift | #907 | Changing a tool schema or migration without its contract fails the PR. Precedes rmcp |
-| **nan-027** T2 main tier | Every merge yields proven candidates | #1053, #814, #781, P4 | Merge → complete SHA-tagged candidate set, or red naming the gate |
-| **nan-028** T4 release promotion | A tag publishes proven artifacts, all or nothing | #908, #794, #793, P9 | Injected failure at any step leaves nothing published. Gates the `release/v1` cut |
+| **nan-031** T1 scope gate (#1080) | T1 runs only what the change set and supported platforms require | #1051 | Docs-only PR skips gates with recorded reason; no local suite runs off Linux; T1 ≤15 min |
+| **nan-027** T2 main tier | Every merge yields proven candidates | #1053, #814, #781, P4 | Merge → complete SHA-tagged candidate set, or red naming the gate; candidates include linux-arm64, built and tested; macOS/Windows run the remote set only |
+| **nan-028** T4 release promotion | A tag publishes proven artifacts, all or nothing | #908, #794, #793, P9 | Injected failure at any step leaves nothing published; no test retry in any release job. Gates the `release/v1` cut |
 | **nan-029** T3a nightly | Quality and external drift watched without the human | #1046 | Deliberate ranking change detected overnight. Gates ML-stack upgrades + W2 |
 | **nan-030** T3b calibration runner | Weights tuned on live data without leaking it | — | Manual run emits weights + metrics; no entry content in logs. Gates ML-stack upgrades |
 

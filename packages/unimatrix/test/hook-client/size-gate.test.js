@@ -1,4 +1,4 @@
-"use strict";
+"use strict"; // suite-mode: remote
 
 // vnc-027 C-04 size-gate tests (ADR-005, FR-1..FR-4, AC-09, R-02/R-03).
 // Covers the comment stripper (string-literal safety, regex-vs-division,

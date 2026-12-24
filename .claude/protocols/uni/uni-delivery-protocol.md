@@ -364,12 +364,12 @@ Task(subagent_type: "uni-tester",
     `infra-smoke`) and the feature suites with `just infra-suite "<suites>"`
     per test-plan/OVERVIEW.md. Write new integration tests identified in that
     plan. Triage any integration failures per USAGE-PROTOCOL.md rules. When
-    T1 completes on HEAD, run `just t1-evidence` and cite the run ID.
+    T1 completes on HEAD, run `just t1-evidence` and cite the run ID and the `just t1-macos-status` line.
 
     Output:
     - testing/RISK-COVERAGE-REPORT.md (risk mapping, unit + integration counts, xfail references)
     - `just ci-pr` table: every gate PASS/WARN
-    - `just t1-evidence` PASS on HEAD (run ID cited)
+    - `just t1-evidence` passes on HEAD under the shared rule (run ID cited)
     - xfail markers acceptable with GH Issues
 
     Return: test results summary, risk coverage gaps (if any), report path,
@@ -394,7 +394,10 @@ Task(subagent_type: "uni-validator",
     - Does system architecture match approved Architecture?
 
     INTEGRATION TEST VALIDATION (MANDATORY):
-    - Run `just ci-pr` and `just t1-evidence` on HEAD; both must pass (blockers: no run, SHA mismatch, missing cell, non-success gating cell, `gh` unauthenticated)
+    - Run `just ci-pr` and `just t1-evidence` on HEAD; both must pass, `t1-evidence` under the shared rule (blockers: no run, SHA mismatch, missing cell, non-success gating cell, `gh` unauthenticated)
+
+    **Shared rule (T1 evidence):** `just t1-evidence` exit 0 is the pass. Exit 3 (SCOPE-SKIP) is accepted only when the change under review has no code; cite the marker line. For any code change, exit 3 is a blocker. macOS is not part of T1. Report the `just t1-macos-status` line as it is: `missing`, `pending` or `failed` never blocks and is never written as passed. Do not wait for it. Copy the `CI machinery` line into your report.
+
     - One-time checks: compare the `t1-evidence` cell listing with the feature SCOPE inventory when the feature changes T1 jobs; grep `t1*.yml` and `t1-provision/action.yml` for `${{` inside `run:` (any hit = FAIL)
     - Verify relevant integration suites were run for this feature
     - Verify any @pytest.mark.xfail markers have corresponding GH Issues

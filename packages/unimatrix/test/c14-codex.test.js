@@ -1,4 +1,4 @@
-"use strict";
+"use strict"; // suite-mode: remote
 
 // C14 verifier — codex-cli leg (nan-023, ADR-006 / ADR-003). Retrieval-RETURNS
 // and hook-FIRES executed from the WireLeg manifest, never from config presence.
@@ -87,7 +87,7 @@ describe("C14 codex hook-fires + per-event evidence (AC-09, Q4)", () => {
 
   before(async () => {
     ctx = codexManifest({ binaryPath: V.STDIO_FIXTURE });
-    udsIngress = await V.makeUdsIngress(ctx);
+    if (!linuxLocal.skip) udsIngress = await V.makeUdsIngress(ctx);
     cctx = codexManifest({ mcp: true });
     httpIngress = await V.makeHttpIngress(cctx);
   });

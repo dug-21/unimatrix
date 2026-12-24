@@ -1,4 +1,4 @@
-"use strict";
+"use strict"; // suite-mode: remote
 // 1036 C16 conformance greps: S-5 (R-10), FR-20 / AC-10 single-writer, writer-core sync-only.
 const test = require("node:test");
 const assert = require("node:assert");

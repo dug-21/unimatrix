@@ -1,4 +1,4 @@
-"use strict";
+"use strict"; // suite-mode: remote
 
 // Test plan: test-plan/index-decoration.md (C2 — index.js FNF-path stamp
 // decoration, ADR-002). Covers AC-01 (lifecycle dispatch), AC-02 (stamp attach +

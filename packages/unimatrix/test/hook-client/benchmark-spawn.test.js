@@ -1,4 +1,4 @@
-"use strict";
+"use strict"; // suite-mode: remote
 
 // AC-13 benchmark as a node:test gate. Runs the harness once and asserts the
 // CLIENT-WORK budget (parse + build + config hash/root-walk + transform +

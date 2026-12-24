@@ -1,4 +1,4 @@
-"use strict";
+"use strict"; // suite-mode: local
 // D-078 assembled (linux local): init from a fake "npx cache" package that carries a platform binary
 // package, delete the cache, then run the LITERAL written hook command through the shell. The launcher
 // preflight resolves the binary from ~/.unimatrix/pkg/<version>/node_modules (binarySource "install");
@@ -13,6 +13,7 @@ const { scrubbedEnv } = require("./helpers/home-guard.js"); // R-09: no ambient 
 const { resolveRuntime } = require("./../lib/resolve-runtime.js");
 const { makeCache, plat, supported } = require("./helpers/fake-package.js");
 const { computeProjectHash } = require("./../lib/hook-client/config.js");
+const { udsClockEnv } = require("./helpers/uds-clock.js"); // C9: UDS deadline held for the spawned client
 
 const skip = supported ? false : "linux only (UDS local transport)";
 
@@ -24,6 +25,7 @@ describe("D-078 pkg-binary-copy: binary resolves from pkg/<version> after the ca
     cache = pk.cache;
     env = scrubbedEnv({ HOME: f.home, USERPROFILE: f.home });
     for (const k of Object.keys(env)) if (/^UNIMATRIX_/.test(k)) delete env[k];
+    env = udsClockEnv(env);
     const r = await H.run(process.execPath, [pk.cliBin, "init"], { spawn: { cwd: f.proj, env }, timeoutMs: 120000 });
     assert.equal(r.code, 0, r.out + r.err);
     fs.rmSync(pk.cacheRoot, { recursive: true, force: true });

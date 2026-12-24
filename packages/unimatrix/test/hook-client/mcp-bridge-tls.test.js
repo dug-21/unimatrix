@@ -1,4 +1,4 @@
-"use strict";
+"use strict"; // suite-mode: remote
 
 // mcp-bridge-tls.test.js (C2, vnc-039) — the LIVE trust boundary (R-01/R-02,
 // Critical, AC-04/AC-04b). Clones the cert-pin-tls.test.js recipe: a REAL

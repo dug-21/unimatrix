@@ -1,4 +1,5 @@
 // @ts-check
+// suite-mode: remote
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { resolveModel, isValidModelId } from "../lib/model.js";

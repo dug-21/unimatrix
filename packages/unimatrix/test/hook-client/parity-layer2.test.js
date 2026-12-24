@@ -1,4 +1,4 @@
-"use strict";
+"use strict"; // suite-mode: local
 
 // ─────────────────────────────────────────────────────────────────────────
 // Layer 2 integration suite — real client modules against the MERGED F2 server

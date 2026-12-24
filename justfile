@@ -64,9 +64,38 @@ model-ensure:
 e2e-cert dir:
     bash scripts/ci/e2e-cert.sh "{{dir}}"
 
+# Classify the change set: code runs every gate, non-code runs none
+[linux]
+t1-scope:
+    bash scripts/ci/t1-scope.sh
+
+# Delete allowlisted non-code files from the work tree (CI only; runs on every OS)
+t1-prune-noncode:
+    bash scripts/ci/noncode-prune.sh
+
+# Run the macOS suites for one Node version, bounded to 270 s
+[unix]
+t1-macos-leg node:
+    bash scripts/ci/t1-macos-leg.sh "{{node}}"
+
+# Write the macOS run summary and record (t1-macos.yml only)
+[linux]
+t1-macos-report:
+    node scripts/ci/t1-macos.js report
+
+# State of the macOS run on a commit, default HEAD (not part of T1)
+[linux]
+t1-macos-status sha="":
+    node scripts/ci/t1-macos.js status "{{sha}}"
+
 [linux]
 t1-evidence:
     node scripts/ci/t1-evidence.js
+
+# Is the main branch green? Reads its newest full T1 run
+[linux]
+t1-main-status:
+    node scripts/ci/t1-main-status.js
 
 [linux]
 parity-drift:

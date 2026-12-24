@@ -1,4 +1,4 @@
-"use strict";
+"use strict"; // suite-mode: remote
 
 // Unit tests for lib/hook-client/normalize.js (vnc-026, test-plan/normalize.md).
 // Oracle: crates/unimatrix-server/src/uds/hook.rs:50-105
