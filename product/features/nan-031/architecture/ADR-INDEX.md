@@ -21,7 +21,7 @@ Only uni-architect creates, corrects, or deprecates ADRs, or edits this file. If
 | ADR-006 | 6112 | `just t1-main-status` | "Is main green?" is answered from the newest full run, never by falling back to an older one, and only if no code changed after it | active |
 | ADR-007 | 6086 | Hung tests bounded per file and per job | Runner kills and names a file after 180 s; an optional deadline stops a whole suite run; every job sets `timeout-minutes`, at most 30 | active |
 | ADR-008 | 6077 | Warm or cold run | Warm only if the `build` job's rust-cache reports an exact key hit; otherwise cold or unknown | active |
-| ADR-009 | 6098 | Flaky tests controlled in test setup | Test clock for UDS success paths; vector seeds verified in setup, 5 builds in total, plus ≥1,000 repetitions and a loss-rate check (10,000 builds, fails at 2%) for each fixture that may be rebuilt; no production hook | active |
+| ADR-009 | 6115 | Flaky tests controlled in test setup | Test clock for UDS success paths; vector seeds verified in setup, 5 builds in total, plus ≥1,000 repetitions and a loss-rate check (10,000 builds, fails at 2%) for each fixture that may be rebuilt; no production hook | active |
 | ADR-010 | 6105 | Skip and main-push proof on a stand-in main | Proven before merge on a never-merged branch where only the name `main` is substituted; the name is a pinned constant and the product has no base override | active |
 
 ## Corrected during design and delivery
@@ -33,7 +33,7 @@ Only uni-architect creates, corrects, or deprecates ADRs, or edits this file. If
 | ADR-003 | 6070 (then 6090, 6091) | 6099 | DD-6: claim about the prune narrowed; check before deleting added. Citation of nan-025 ADR-004 made explicit; D-033 control recorded |
 | ADR-006 | 6073 (then 6084, 6088) | 6112 | DD-1: green over an untested code commit. Gate 3b W-1: a proven skip also needs an agreeing `t1-gates.json` |
 | ADR-007 | 6074 | 6086 | DD-4: suite deadline added |
-| ADR-009 | 6075 (then 6092, 6093, 6096) | 6098 | W-2: rebuilds can hide a partial regression; claim corrected. D-036: loss-rate check added; 2-point fixtures never rebuilt. D-038: 5 builds in total |
+| ADR-009 | 6075 (then 6092, 6093, 6096, 6098) | 6115 | W-2: rebuilds can hide a partial regression; claim corrected. D-036: loss-rate check added; 2-point fixtures never rebuilt. D-038: 5 builds in total. Stage 3c: only the first of two points is always found, the second is lost in 5.9% of builds |
 | ADR-010 | 6100 (then 6102, 6104) | 6105 | Byte check limited to the substituted files; other uses of the name `main` listed. DD-8: run-grouping proof must fail under the old group. DD-9: repeat rule uses the always-code list |
 
 DD-1 to DD-9 are listed in `RISK-TEST-STRATEGY.md`, W-2 in `ALIGNMENT-REPORT.md`. DD-3 needed no ADR change: nan-025 ADR-010 (#6078) and ADR-014 (#6113) already treat `latency` as report-only.

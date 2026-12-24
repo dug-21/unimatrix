@@ -360,7 +360,7 @@ Delivery confirms this from executed-file lists.
 | macos-remote | 8.3-9.4 min total of today's gating jobs | 30 (section 2) |
 | macos-status | not measured | 5 |
 
-**UDS clock and vector seeds — ADR-009 #6098.** The 40 ms race also affects clients that tests spawn, not only `transport-uds.test.js`. `uds-clock.js` must also be applied through the child environment in `c14-verifier.js` (`makeUdsIngress` legs), `pkg-binary-copy`, `wiring-e2e-local` and `parity-layer2-uds`.
+**UDS clock and vector seeds — ADR-009 #6115.** The 40 ms race also affects clients that tests spawn, not only `transport-uds.test.js`. `uds-clock.js` must also be applied through the child environment in `c14-verifier.js` (`makeUdsIngress` legs), `pkg-binary-copy`, `wiring-e2e-local` and `parity-layer2-uds`.
 
 **Which fixtures may be rebuilt.** Setup checks that every expected seed is reachable. What happens on a loss depends on the fixture:
 
@@ -369,11 +369,15 @@ Delivery confirms this from executed-file lists.
 | 4 points (A, B, X, Y) | `excludes_deprecated_only_neighbor`, `supersession_false_positive_guard`, and both `_control` tests | 5 (first + 4 rebuilds) | yes |
 | 3 points | `retains_terminal_active_head` | 5 (first + 4 rebuilds) | yes |
 | 3 points | `superseded_but_active_is_retained` | 5 (first + 4 rebuilds) | yes |
-| 2 points | `all_seeds_deprecated_no_panic` | **1, no rebuild** | not needed |
+| 2 points, seed inserted first | `all_seeds_deprecated_no_panic` | **1, no rebuild** | not needed |
 
 `proposed_seed_excluded` (2 points) and `off_path_identical_to_baseline` (4 points) assert only absence, so a lost seed cannot turn them red.
 
-**Why 2 points cannot lose the seed.** The seed is inserted first. In `hnsw_rs` 0.3.3 the second point always links to it, on its own level and on the seed's level when that is lower. The final search runs on the lower of the two levels, so it either starts on the seed or finds it as a neighbour. This holds for every pair of random levels, whatever the embeddings; the defect needs a third point. Measured: 0 losses in 130,000 builds. If an `hnsw_rs` upgrade changes this, the test goes red at once, because nothing rebuilds.
+**Why the 2-point fixture cannot lose its seed.** Its only expected seed is inserted **first**, and only the first point is safe. In `hnsw_rs` 0.3.3 the second point always links to the first, on its own level and on the first point's level when that is lower. The final search runs on the lower of the two levels, so it either starts on the first point or finds it as a neighbour. This holds for every pair of random levels, whatever the embeddings. Measured: 0 losses in 130,000 builds of the fixture, and 0 in 200,000 builds with fixed vectors. If an `hnsw_rs` upgrade changes this, the test goes red at once, because nothing rebuilds.
+
+**The second of two points can be lost.** If it draws a higher level than the first, the first has no link to it on the level searched last. A query nearer the first point then moves there and never sees the second. Measured with fixed vectors through `search_filtered`: 5,926 of 100,000 builds (5.9%) with the query nearest the first point, 0 of 100,000 with the query nearest the second (#1099).
+- **Rule for fixtures: insert the entries a test must find first.** A 2-point fixture that must find its second point may not use the single-build rule. Reorder it; at 5.9% it would also fail the 2% check.
+- **Checked:** no 2-point fixture in the `pipeline_*` tests needs its second point. `all_seeds_deprecated_no_panic` needs only its first. `proposed_seed_excluded` asserts only absence. The exact 500 and 0 in `count_losses_detects_five_percent` look only for the first point. `reachability_requires_every_seed` did need the second and failed at random; fixed in `e3f264df`. The tests in `pipeline_e2e.rs` index no vectors.
 
 **Loss-rate check (R-15, D-036).** Rebuilding removes the flake but can hide a regression: with 5 builds in total, a defect that loses a seed in half of all builds passes about 97% of the time (1 − (1/2)^5). A separate test therefore measures the loss rate directly.
 

@@ -44,7 +44,15 @@ Not proven: behaviour on a real fork PR (E4).
 
 - **R-22 limit (class A).** ARCH 2 said `needs` reports unassigned and superseded jobs both as `cancelled`. Job logs show `abandoned` for the unassigned job (run 51500059621) and `cancelled` for three jobs in cancelled runs (51574596223, 51574595595, 51574594779). Sentence corrected; the limit itself stands. ADR-001 (#6094) makes no claim about `needs`, so it and the index are unchanged.
 
+## Two-point fixtures (Stage 3c finding, class A)
+
+- **Policy unchanged:** 2-point fixtures get one build and no loss-rate check. It holds because their only expected seed is inserted first.
+- **Claim corrected** in ADR-009 (#6098 -> #6115), ARCH 8 and the ADR index: only the first of two points is always found. New rule: insert the entries a test must find first.
+- **Measured** in a scratch program through `VectorIndex::search_filtered`, 100,000 builds per query. Query nearest the first point: first lost 0, second lost 5,926 (5.9%). Query nearest the second: 0 and 0.
+- **Fixtures checked:** `all_seeds_deprecated_no_panic`, `proposed_seed_excluded`, `count_losses_detects_five_percent` and `reachability_requires_every_seed` (after e3f264df). None needs its second point. `pipeline_e2e.rs` indexes no vectors.
+- **Posted** on #1099, with loss by insertion order for 2 to 50 random points.
+
 ## Knowledge Stewardship
 - Queried: mcp__unimatrix__context_briefing and context_search -- the relevant ADRs; nothing prior on escaping file names.
-- Unimatrix entries consulted: #6103, #6078, #6094, #6072, #6086, #6071, #6101, #6088, #6114
-- Stored: entry #6112 "ADR-006: just t1-main-status is the one answer to 'is main green?'" via context_correct of #6088; entry #6113 "ADR-014: Gate 3c runs just ci-pr and cites a SHA-matched T1 run" via context_correct of #6103
+- Unimatrix entries consulted: #6103, #6078, #6094, #6072, #6086, #6071, #6101, #6088, #6114, #6098, #6061
+- Stored: entry #6112 "ADR-006: just t1-main-status is the one answer to 'is main green?'" via context_correct of #6088; entry #6113 "ADR-014: Gate 3c runs just ci-pr and cites a SHA-matched T1 run" via context_correct of #6103; entry #6115 "ADR-009: Timing- and RNG-dependent tests are controlled in test setup" via context_correct of #6098
