@@ -37,8 +37,8 @@ use unimatrix_store::Status;
 //   the active-only `seed_ids` filter. All PPR knobs stay at production defaults.
 // ===========================================================================
 
-/// D (the only seed) and its neighbor X in embed order. Two points cannot lose the seed
-/// (ADR-009 #6098), so this fixture is never rebuilt and has no loss-rate check.
+/// D (the only seed) and its neighbor X in embed order. The first of two points
+/// inserted cannot be lost (ADR-009), so this fixture is never rebuilt and has no loss-rate check.
 const DEPRECATED_POINTS: [Point; 2] = [
     Point {
         title: "deprecated only seed",

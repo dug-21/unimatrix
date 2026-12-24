@@ -1,6 +1,7 @@
 //! Shared helpers for the `pipeline_*` integration tests (nan-031 C10, ADR-009 #6098).
 //!
-//! `hnsw_rs` can leave a point unreachable in a graph of 3 or more points (#6061, #1099).
+//! `hnsw_rs` can leave a point unreachable, even in a graph of 2 points (#6061, #1099).
+//! Of 2 points only the one inserted first is always found.
 //! Tests that need a specific vector hit build their fixture through [`build_reachable`],
 //! which checks every expected seed in setup. `pipeline_seed_rate.rs` measures the loss
 //! rate directly, so that rebuilding a fixture cannot hide a regression.
@@ -19,7 +20,8 @@ use unimatrix_store::{EntryRecord, NewEntry, QueryFilter, Status};
 pub const EF_SEARCH: usize = 32;
 /// Total builds for fixtures of 3 or 4 points: the first plus 4 rebuilds (D-038).
 pub const REBUILD_LIMIT: usize = 5;
-/// Total builds for 2-point fixtures: their seed cannot be lost, so a loss is a regression.
+/// Total builds for 2-point fixtures whose only seed is inserted first: that point cannot
+/// be lost, so a loss is a regression.
 pub const SINGLE_BUILD: usize = 1;
 /// Fresh index builds per loss-rate check.
 pub const RATE_BUILDS: usize = 10_000;

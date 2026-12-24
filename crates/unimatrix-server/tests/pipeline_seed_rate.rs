@@ -243,7 +243,7 @@ fn rate_exceeded_boundary() {
     assert!(rate_exceeded(200, 10_000));
 }
 
-/// Two points only: an index of 3 or more loses seeds at random (#6061).
+/// Two points, seed inserted first: only the first of two points is always found (#6061).
 #[tokio::test]
 async fn count_losses_detects_five_percent() {
     let dir = tempfile::tempdir().expect("tempdir");
