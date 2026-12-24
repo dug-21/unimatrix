@@ -45,7 +45,7 @@ The default limit is 180 s and is asserted as a constant. No retry on timeout.
 
 ## Counts (SR-14, case level)
 
-- SM-20 (CHK): per platform and set, compare case names before and after. Permitted losses are only: macOS `transport-uds` 33, `parity-uds-framing` 10, `parity-uds-sync-stdout` 5; Windows `parity-uds-framing` 10, `parity-uds-sync-stdout` 5. Any other loss is justified per case. macOS comes from the fake-platform selection unless a runner is assigned.
+- SM-20 (CHK): per platform and set, compare case names before and after. Permitted losses are only: macOS `transport-uds` 33 (the file now has 42; the 9 added by C9 are new and Linux-only, so they are not losses), `parity-uds-framing` 10, `parity-uds-sync-stdout` 5; Windows `parity-uds-framing` 10, `parity-uds-sync-stdout` 5. Any other loss is justified per case. macOS comes from the fake-platform selection unless a runner is assigned.
 - SM-21: `just node-test-count` passes; every baseline edit has a reason. Files at their size cap did not grow.
 - RN-13 (R): file and case counts per cell equal the baseline less SM-20's losses; each Node job stays within its 8 min limit. Compare suite time with the last run before the change.
 

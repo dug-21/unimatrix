@@ -36,3 +36,5 @@
 - `node test/check-test-count.js`: PASS, 64 suites, no decrease (1430 tests).
 - transport-uds.test.js: 42/42 pass. Under the 60 ms stall preload: 42/42 pass.
 - parity-layer2-uds.test.js: its declarations are plain `it(`; counts unchanged. One run failed `test_replay_http_origin_frames_over_uds` (AC-04 setup: daemon merge not seen within 5 s). Two reruns passed 58/58 (both files). Treated as daemon-side flake under concurrent load; not related to the clock.
+
+Unimatrix entries consulted: #6098

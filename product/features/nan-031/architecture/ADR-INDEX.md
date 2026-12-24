@@ -18,20 +18,20 @@ Only uni-architect creates, corrects, or deprecates ADRs, or edits this file. If
 | ADR-003 | 6099 | Non-code paths removed before every gate | CI deletes allowlisted files first, so a gate that starts needing one by name fails in its own PR; it refuses (exit 2) an allowlist that matches a file under the code roots | active |
 | ADR-004 | 6071 | One platform-mode declaration | `lib/platform-modes.js` drives client refusals, test guards and the CI cell check; `shim-entry.js` stays literal, parity-tested | active |
 | ADR-005 | 6072 | Suite mode declared in every Node test file | The runner selects by it; the audit checks it against local-only primitives and a reasoned exception table | active |
-| ADR-006 | 6088 | `just t1-main-status` | "Is main green?" is answered from the newest full run, never by falling back to an older one, and only if no code changed after it | active |
+| ADR-006 | 6112 | `just t1-main-status` | "Is main green?" is answered from the newest full run, never by falling back to an older one, and only if no code changed after it | active |
 | ADR-007 | 6086 | Hung tests bounded per file and per job | Runner kills and names a file after 180 s; an optional deadline stops a whole suite run; every job sets `timeout-minutes`, at most 30 | active |
 | ADR-008 | 6077 | Warm or cold run | Warm only if the `build` job's rust-cache reports an exact key hit; otherwise cold or unknown | active |
 | ADR-009 | 6098 | Flaky tests controlled in test setup | Test clock for UDS success paths; vector seeds verified in setup, 5 builds in total, plus ≥1,000 repetitions and a loss-rate check (10,000 builds, fails at 2%) for each fixture that may be rebuilt; no production hook | active |
 | ADR-010 | 6105 | Skip and main-push proof on a stand-in main | Proven before merge on a never-merged branch where only the name `main` is substituted; the name is a pinned constant and the product has no base override | active |
 
-## Corrected during design
+## Corrected during design and delivery
 
 | ADR | Was | Now | Reason |
 |-----|-----|-----|--------|
 | ADR-001 | 6076 (then 6087) | 6094 | DD-4: step limits exceeded the job limit. D-028, D-034: decisions recorded |
 | ADR-002 | 6069 (then 6085, 6089, 6097) | 6101 | DD-2, DD-5: allowlist could exempt its own PR; file format undefined. DD-6: claim about the prune narrowed. D-033: accepted residual and its control recorded. D-041: skip path is provable before merge |
 | ADR-003 | 6070 (then 6090, 6091) | 6099 | DD-6: claim about the prune narrowed; check before deleting added. Citation of nan-025 ADR-004 made explicit; D-033 control recorded |
-| ADR-006 | 6073 (then 6084) | 6088 | DD-1: green over an untested code commit |
+| ADR-006 | 6073 (then 6084, 6088) | 6112 | DD-1: green over an untested code commit. Gate 3b W-1: a proven skip also needs an agreeing `t1-gates.json` |
 | ADR-007 | 6074 | 6086 | DD-4: suite deadline added |
 | ADR-009 | 6075 (then 6092, 6093, 6096) | 6098 | W-2: rebuilds can hide a partial regression; claim corrected. D-036: loss-rate check added; 2-point fixtures never rebuilt. D-038: 5 builds in total |
 | ADR-010 | 6100 (then 6102, 6104) | 6105 | Byte check limited to the substituted files; other uses of the name `main` listed. DD-8: run-grouping proof must fail under the old group. DD-9: repeat rule uses the always-code list |

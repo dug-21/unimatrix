@@ -1,6 +1,6 @@
 # Agent Report: nan-031-agent-arch-rulings (uni-architect, Stage 3a)
 
-Rulings on the 11 questions raised in Stage 3a. Only `architecture/ARCHITECTURE.md` changed. No ADR changed, so `ADR-INDEX.md` is untouched.
+Rulings on the 11 questions raised in Stage 3a. Only `architecture/ARCHITECTURE.md` changed. The rulings changed no ADR. The Gate 3b follow-up below corrected ADR-006 and its index row.
 
 | # | Ruling | Class | ARCH section |
 |---|---|---|---|
@@ -34,7 +34,13 @@ Not proven: behaviour on a real fork PR (E4).
 - SPECIFICATION, ACCEPTANCE-MAP, RISK-TEST-STRATEGY: AC-18 proof wording (D-046).
 - #1068 post: limit and rule from item 6.
 
+## Gate 3b warnings
+
+- **W-1, `t1-main-status`: A.** ARCH 6 already said "proven scope-skip". ARCH 6 and ADR-006 (#6088 -> #6112) now state that the manifest is part of the proof.
+- **W-1, `t1-evidence` on a full run: B, not edited.** ARCH 5 and ADR-014 (#6103) give exit 0 for a full green run without reading `t1-gates.json`; the code also requires it. Needs a DECISIONS entry. Recommended: keep the code and amend the text.
+- **W-2: fixed.** `transport-uds` has 42 cases: 33 from before and 9 added by C9. The permitted macOS loss by case name stays 33.
+
 ## Knowledge Stewardship
 - Queried: mcp__unimatrix__context_briefing and context_search -- the relevant ADRs; nothing prior on escaping file names.
-- Unimatrix entries consulted: #6103, #6078, #6094, #6072, #6086, #6071, #6101
-- Stored: nothing novel to store -- feature-specific clarifications; no ADR changed.
+- Unimatrix entries consulted: #6103, #6078, #6094, #6072, #6086, #6071, #6101, #6088
+- Stored: entry #6112 "ADR-006: just t1-main-status is the one answer to 'is main green?'" via context_correct of #6088

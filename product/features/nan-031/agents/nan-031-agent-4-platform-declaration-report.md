@@ -2,6 +2,8 @@
 
 Agent: nan-031-agent-4-platform-declaration (uni-js-dev). Not committed, as instructed.
 
+Unimatrix entries consulted: #6071, #6072, #5910
+
 ## Files (under packages/unimatrix/)
 
 - New: `lib/platform-modes.js`, `test/platform-modes.test.js` (`suite-mode: remote`)

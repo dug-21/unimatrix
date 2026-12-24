@@ -279,9 +279,11 @@ The merge checklist's AC line (`SKILL.md:42`), `uni-validator.md:149` and `uni-t
 - `gh pr checks --required` covers `t1 / t1-verdict` only, the one required check. A docs-only PR passes it although its gates were skipped.
 - A macOS `failed` is a real test failure. It does not block (D-015), but the human sees it in the merge recommendation.
 
-## 6. Is `main` green? (E9, SR-18, SR-21) — ADR-006 #6088
+## 6. Is `main` green? (E9, SR-18, SR-21) — ADR-006 #6112
 
 **The command is `just t1-main-status`.** It answers from the newest run on `main` that is not a proven scope-skip.
+
+"Proven" has the section 5 meaning: the job list **and** `t1-gates.json` agree. A run whose jobs look skipped but whose manifest is malformed or contradicts them is not passed over; it is the answer, `FAIL incomplete`. If the manifest cannot be downloaded (missing, expired or a `gh` error), the command exits 2. The manifest of a full run is not read here.
 
 | That run | Exit | Marker |
 |---|---|---|
@@ -329,7 +331,7 @@ GitHub's badge still shows a docs-only green. The verdict summary on a scope-ski
 
 | Suite | Cases | macOS | Windows | Why the loss is acceptable |
 |---|---|---|---|---|
-| `transport-uds` | 33 | lost | already skipped | UDS is not used there |
+| `transport-uds` | 42 (33 before this feature, 9 added by C9) | the 33 are lost; the 9 never ran there | already skipped | UDS is not used there |
 | `parity-uds-framing` | 10 | lost | lost | UDS wire format only |
 | `parity-uds-sync-stdout` | 5 | lost | lost | UDS response mapping. The shared stdout writer stays covered by `transform.test.js` on every OS |
 | the other 8 | — | no change | no change | already skipped or not scheduled there |

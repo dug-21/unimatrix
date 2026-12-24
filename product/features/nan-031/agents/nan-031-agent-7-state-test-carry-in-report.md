@@ -13,6 +13,8 @@
 ## Issues
 None.
 
+Unimatrix entries consulted: #6065, #4774, #4768 (from briefing; no context_get calls)
+
 ## Knowledge Stewardship
 - Queried: mcp__unimatrix__context_briefing -- returned #6065 (prune boundary test failure at at-cutoff.json, the bug this pin addresses), #4774/#4768 (node:test hook-client patterns). No new gotcha beyond these.
 - Stored: nothing novel to store -- the carry-in was a verbatim patch apply; the relevant lesson already exists as #6065.
