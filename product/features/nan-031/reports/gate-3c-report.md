@@ -2,10 +2,58 @@
 
 > Gate: 3c (Final Risk-Based Validation)
 > Date: 2026-12-24
-> HEAD: 8453fc05a76c6602a1fde9c2d5d6eb334fbc0276
-> Result: REWORKABLE FAIL (one report-lines item; no code, test or evidence gap)
+> HEAD: f01247b2be9854d156ca692bb41348eaf1357664 (re-check, rework 1; first pass was on 8453fc05)
+> Result: PASS for everything except the open unmapped items (2, 6-15, 18), which await a human decision (H4) and are not accepted coverage
 
-## Summary
+## Re-check (rework 1)
+
+| Check | Status | Notes |
+|---|---|---|
+| FAIL item: tester agent report | PASS | `agents/nan-031-agent-12-tester-final-report.md` has the stewardship block (`Queried:`, `Stored:` with reason) and consulted line (#6115, #6113, #6105, #2758). Agent-15 report has both too |
+| D-051 W-3 guard | PASS | Passes on HEAD; fails on 5 mutations (below) |
+| D-051 W-4 counts | PASS | `node-test-count` 67 suites, 1,470 tests; fails when one case is disabled in each added file |
+| Regression since 8453fc05 | PASS | Code diff is one added test and three JSON entries; `ci-pr` and T1 pass |
+| Statements in report and canary evidence | PASS | Checked below |
+| DD-9 | PASS | Nothing under `scripts/ci`, `.github`, `justfile` changed since 8453fc05; since `ef8b15f3` only `scope-skip-run.json` |
+| CI evidence on HEAD | PASS | `ci-pr` exit 0; `t1-evidence` exit 0 |
+
+### Mutations (each reverted; tree clean afterwards)
+- W-3: renamed `loss_rate_four_point_fixture`; new check with another name; override prefix changed; override binary changed; `success-output` removed. The guard failed (rc=101) each time.
+- W-4: one case disabled in `suite-modes.test.js` (10 -> 9), `run-hook-client.test.js` (19 -> 18), `platform-modes.test.js` (11 -> 10). `just node-test-count` exit 1 each time.
+
+### CI on f01247b2
+`just ci-pr`: exit 0, 28 gates, 25 PASS, 3 WARN (`size-ratchet` 2 findings in files this rework did not touch, `deny-advisories`, `deny-licenses`). `rust-test` 7,249 passed, losses 82, 35, 46 of 10,000, printed. `infra-smoke` 37/37. `negative-proof PASS a b1 b2 detected`. `dirty=true` is from untracked `product/features/1079/`. Linux, Node 18.
+
+`just t1-evidence`: exit 0, run 51605584932 attempt 1, every gating cell success (Linux and Windows), 14.4 min (limit 15), cache warm. T1 `rust-test`: 7,249 passed, losses 77, 36, 38, printed.
+
+```
+CI machinery changed (47 files): .github/actions/t1-provision/action.yml, .github/workflows/t1-jobs.yml, .github/workflows/t1-macos.yml, .github/workflows/t1-pr.yml, .github/workflows/t1.yml, justfile, scripts/ci/change-base.sh, scripts/ci/ci-machinery.sh, scripts/ci/ci-pr.sh, scripts/ci/gate-lib.js, scripts/ci/gate-lib.sh, scripts/ci/negative-proof-scope.sh, scripts/ci/nextest.toml, scripts/ci/noncode-paths.txt, scripts/ci/noncode-prune.sh, scripts/ci/one-method-guard.js, scripts/ci/rust-size-baseline.json, scripts/ci/t1-evidence.js, scripts/ci/t1-gh.js, scripts/ci/t1-macos-leg.sh, ...
+T1-GATE t1-evidence PASS run=51605584932 attempt=1 sha=f01247b2be9854d156ca692bb41348eaf1357664 ci_machinery=changed
+T1-GATE t1-macos-status FAIL pending run=51605584862 sha=f01247b2be9854d156ca692bb41348eaf1357664
+```
+
+macOS is not part of T1; `pending` is not a pass and was not waited for.
+
+### Statements verified
+- `aff5cffb` changes only files under `product/features/nan-031/`.
+- R-16: 5,017 names on HEAD (re-listed). The 5,006 merge-base side was not rebuilt.
+- Unlisted suites 33 of 100; 13 listed suites exceed baseline by 171 cases: both reproduced.
+- The report's note that `ci-pr` was not repeated after D-051 was true when written; this re-check ran it.
+
+### Observations (WARN, non-blocking)
+- The W-3 guard finds callers only where `check_loss_rate(` starts a line, and does not detect a deleted check.
+- Residual of W-4, older than nan-031: the 33 unlisted suites and 171 cases of headroom can be dropped unnoticed, and the guard does not report an unlisted suite. No human register entry; not recorded as accepted (lesson #6116).
+
+### Open unmapped items (H4, not accepted)
+2 (fork PR, E4); 6 (git errors, no `origin/main`, no merge-base, non-ancestor `before`, bad allowlist: fixtures only); 7 (untested code then docs: fixture only); 8 (code HEAD citing a skip: fixture only); 9 (macOS step-limit kill); 10 (superseded-while-queued); 11 (MW-13: fixture only); 12 (seed loss under about 2%); 13 (loss outside vector index); 14 (17.7 min warm run under contention); 15 (unlisted local primitive, SM-07); 18 (CAN-1 to CAN-5 not repeated after `86f67446`).
+
+Items 16 and 17 are closed by the D-051 fix.
+
+## First pass (8453fc05, REWORKABLE FAIL)
+
+Kept as written; the knowledge-stewardship FAIL and the Rework Required row are now closed.
+
+### Summary
 
 | Check | Status | Notes |
 |---|---|---|
@@ -18,7 +66,7 @@
 | Architecture compliance | PASS | Registry cells match the run; concurrency and name pin as designed |
 | Knowledge stewardship | **FAIL** | No Stage 3c tester agent report exists |
 
-## CI evidence (run by this gate)
+### CI evidence (run by this gate)
 
 `just ci-pr` on 8453fc05: exit 0, 28 gates, 25 PASS, 3 WARN (`size-ratchet`, `deny-advisories`, `deny-licenses`; warn-only). `negative-proof PASS a b1 b2 detected`. `py-deps` in a scratch venv. `dirty=true` is from untracked `product/features/1079/` only. Linux, Node 18 only.
 
@@ -35,14 +83,14 @@ macOS (not part of T1, not a pass, not waited for):
 T1-GATE t1-macos-status FAIL pending run=51598662350 sha=8453fc05a76c6602a1fde9c2d5d6eb334fbc0276
 ```
 
-## One-time checks
+### One-time checks
 
 - Cell listing: nan-031 SCOPE has no rows 1-10 table; compared with the nan-025 SCOPE inventory and `t1-registry.json`. Rows 1, 4, 5, 7, 8, 10 present and gating; rows 2, 3, 6 keep all Linux and Windows cells; row 9 report-only. macOS cells moved to `t1-macos.yml`, non-gating (D-004, D-015, D-016).
 - `${{` in `run:`: 0 in `t1*.yml` and `t1-provision/action.yml` (the report's script did not scan the action; scanned here).
 - `release.yml` identical to `origin/main`; no `.github/scripts` or infra-001 script changed.
 - AC-18 output (WG-10, MW-26) is pasted in RISK-COVERAGE-REPORT.
 
-## Verification of claims
+### Verification of claims
 
 - 29 cited run IDs checked with `gh run view`: branch, SHA and conclusion match the evidence.
 - PR #1100 draft, closed, unmerged; no `canary/*` branch on the remote; all four name sites say `main`; #1051 closed.
@@ -53,7 +101,7 @@ T1-GATE t1-macos-status FAIL pending run=51598662350 sha=8453fc05a76c6602a1fde9c
 - Process files: the shared rule and CI machinery lines are present. AC-23 call-out not judged here (brief, Delivery Instructions 4).
 - Gate 3b W-1 open item is recorded as D-049.
 
-## Detailed findings
+### Detailed findings
 
 ### Knowledge stewardship
 **Status**: FAIL
@@ -71,10 +119,10 @@ If the tester's return already carried these lines, the gate could not see it; f
 ### AC-12
 Cited warm run 51502558225 13.0 min; HEAD 13.8 min. Warm run 51575699350 took 17.7 min under runner contention. The stated proof is met; the 15 min budget does not hold with overlapping runs.
 
-## Accepted residuals (brief), cited by ID
+### Accepted residuals (brief), cited by ID
 #1098/D-025; D-027/#1068; #1099/D-009; D-033; D-035/#1065; ADR-009; D-015, D-019; SR-07; #6049; ADR-003.
 
-## Limits against human-decided register entries
+### Limits against human-decided register entries
 
 Only `Decided-by = human` counts. "Method only" means the entry permits fixtures as proof but does not name the gap; it is listed as unmapped.
 
@@ -105,12 +153,13 @@ Only `Decided-by = human` counts. "Method only" means the entry permits fixtures
 Uni-zero-only, not counted: D-009 (the `hnsw_rs` root cause deferred to #1099), D-028 (non-code macOS wording).
 Unmapped: 2, 6-18. None breaks an AC's stated proof or the strategy's required coverage.
 
-## Rework Required
+### Rework Required
 
 | Issue | Which Agent | What to Fix |
 |---|---|---|
 | No Stage 3c tester agent report | uni-tester | File it with the stewardship block and consulted line |
 
 ## Knowledge Stewardship
+- Re-check queried: `context_briefing`; `context_get` 6113, 4202. Stored: nothing novel to store -- the rework produced no new failure pattern.
 - Queried: `context_briefing`; `context_get` 6113, 6115, 6105, 6101, 6094, 6086, 6112, 2758.
 - Stored: nothing novel to store -- the missing-report-lines failure is this feature's only so far.
