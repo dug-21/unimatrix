@@ -76,11 +76,13 @@ Text from SCOPE.md. Every AC is proven before merge; none has a part left for la
 
 C2, C3, `t1-registry.json` and the evidence fixture have **one owner**.
 
-1. C6 (pin first), C11, C9, C10, C7: independent.
-2. C1, then C8 (needs C7).
-3. C2 + C3 + C5 as one change, so workflow `needs` and the registry never disagree.
-4. C4, including `t1-main-status`. Ships in the same PR as the gate (FR-23).
+1. C6 without the prune (install-action pin first, then the cache output), C11, C9, C10, C7: independent.
+2. `t1-runs.js` (C4) first, as a pure move of `select` and `classifyJobs` plus `T1_MAIN`, because the C1 fixtures, C3 and C5 read it. Then C1, then the C6 prune (needs `change-base.sh` and `noncode-paths.txt`) and C8 (needs C7).
+3. C2 + C3 + C5 as one change, so workflow `needs` and the registry never disagree. The test that pins the four `main` places lands here.
+4. The rest of C4, including `runKind` and `t1-main-status`. Ships in the same PR as the gate (FR-23).
 5. Push, capture the full-run evidence fixture from the real run, commit it, push again.
+
+**Do not push between steps 2 and 3.** Until step 3 moves `one-method-guard` to the scope job, it runs in `ci-selftest` after the prune has deleted files it reads, and it exits 2.
 
 ## Delivery Instructions (binding)
 

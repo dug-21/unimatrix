@@ -1,0 +1,40 @@
+# Agent Report: nan-031-agent-arch-rulings (uni-architect, Stage 3a)
+
+Rulings on the 11 questions raised in Stage 3a. Only `architecture/ARCHITECTURE.md` changed. No ADR changed, so `ADR-INDEX.md` is untouched.
+
+| # | Ruling | Class | ARCH section |
+|---|---|---|---|
+| 1 | Prune lands after C1; `t1-runs.js` is created at the start of step 2; the four-place pin test lands in step 3; no push between steps 2 and 3 | A | 3 |
+| 2 | `c14-opencode` removed from the exception table: it uses no local-only primitive | B, decided in D-044 | 7 |
+| 3 | No `latency.json` upload on macOS; the step limits stay at 28 min | A, accepted in D-045 | 2 |
+| 4 | macOS registry cells are `{os, node, modes, suites}` | A | 11 |
+| 5 | Record uses the head SHA. On a `pull_request` run, evidence skips the manifest SHA comparison and checks `event` and a 40-hex `sha` instead | A, accepted by the human in D-047 | 2, 5 |
+| 6 | The record cannot tell unassigned from superseded; limit and rule for nan-029 documented | A | 2 |
+| 7 | C8 guards the UDS `before` hooks in `c14-claude` and `c14-codex`; no case lost | A | 7 |
+| 8 | The runner fails a file with no static test | A | 8 |
+| 9 | Unknown platforms keep `remote` | A | 7 |
+| 10 | Names are printed through `esc_path` or `escName`; `gh_escape` is unchanged | A | 4, 5, 11 |
+| 11 | AC-18 timeout and step-limit checks are one-time Stage 3c commands | B, decided by the human in D-046 | none |
+
+## Checked
+
+- Scan of the 97 Node test files for the listed primitives: `c14-opencode` matches none.
+- `node --test` on an empty file exits 0 (Node 18.20.8). Every one of the 97 files has at least one static test.
+- Test repository: equal bases gave equal trees for the merge commit and HEAD. With the branch behind `main`, both differed.
+- `gh_escape` and `ghEscape` pass newlines and ANSI codes through.
+- macOS `latency-report` took 29 s on arm64 and 67 s on Intel, one run each.
+
+Not proven: behaviour on a real fork PR (E4).
+
+## Open for other owners
+
+- `IMPLEMENTATION-BRIEF.md`: Build Order copy (item 1).
+- `pseudocode/`: OVERVIEW waves; settled open points, including the `c14-opencode` one in `suite-modes-runner.md`; fork rule in `run-readers.md`; `escName` for guard hits in `verdict-contract.md`; workflow text checks in `workflow-graph.md` and `macos-workflow.md` (D-046).
+- `test-plan/run-readers.md`: RR-07 "other SHA" applies to non-fork runs; add a fork case.
+- SPECIFICATION, ACCEPTANCE-MAP, RISK-TEST-STRATEGY: AC-18 proof wording (D-046).
+- #1068 post: limit and rule from item 6.
+
+## Knowledge Stewardship
+- Queried: mcp__unimatrix__context_briefing and context_search -- the relevant ADRs; nothing prior on escaping file names.
+- Unimatrix entries consulted: #6103, #6078, #6094, #6072, #6086, #6071, #6101
+- Stored: nothing novel to store -- feature-specific clarifications; no ADR changed.

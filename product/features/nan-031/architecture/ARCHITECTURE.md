@@ -49,6 +49,8 @@ T1 keeps its shape (nan-025): one required check, `t1 / t1-verdict`, over jobs w
 - Each leg step runs `if: !cancelled()` and only if that version's provision step succeeded.
 - **Margin:** adding the slowest arm64 job seen for each suite gives about 210 s (51 + 123 + 36), against 270 s. A false stop would only turn this non-gating job red.
 - **Job limit slack:** 2 min, for runner set-up and post steps. Set-up took 0-3 s in 28 of 29 macOS jobs and 68 s in one. Because legs stop at 270 s, four hung versions use 26 min plus set-up.
+- **The 3 min for latency is two steps:** `e2e-cert` 1 min, `latency-report` 2 min (observed: 29 s on arm64, 67 s on Intel).
+- **`latency.json` is not uploaded on macOS.** T1 uploads it today; a bounded upload step would take the total to 29 min and leave 1 min of slack, less than the 68 s set-up seen once. The result table still goes to the step log and the run summary, which `benchmark-wiring.js` writes itself. No reader of the artifact was found in the repository. Linux and Windows keep the upload.
 - **D-006 is not affected.** Its 15 min is for T1. This workflow is outside T1 and nothing waits for it (D-015).
 - `macos-status` runs on ubuntu with `if: always()`. It writes the summary and the record.
 
@@ -73,6 +75,9 @@ The non-code row follows D-016 literally: a skipped job is reported as missing. 
 
 **Record** (`t1-macos-status.json`, artifact `t1-macos-status`, 90 days): `{version, macos_run_id, attempt, sha, event, ref, finished_at, scope, outcome, reason, legs:[{node, suite, outcome}]}`. Values: `scope` is `code`, `non-code` or `unknown`; `outcome` is `passed`, `failed` or `missing`; a leg is `success`, `failure` or `not-run`. The T1 run ID is not available inside this workflow; join on `sha` and `event`.
 
+- **`sha` is the head commit**, also on a fork PR, where `GITHUB_SHA` is GitHub's merge commit. Run lists and `just t1-macos-status` look runs up by head commit. Join it to the T1 run's head SHA, not to `sha` in `t1-gates.json`, which on a fork PR is the merge commit.
+- **Limit: the record cannot tell an unassigned job from a superseded one (R-22).** `needs` reports both as `cancelled`, and the reporter makes no API calls. `reason` separates only "cancelled before provisioning" from "cancelled after start". nan-029 can: count a cancelled job as superseded if another `t1-macos` run with the same `ref` was created after this run and before its `finished_at`. Runs on `main` are never superseded, because they are grouped by SHA. State this limit and rule in the #1068 post.
+
 **Reading the right run.** A same-repo PR event also creates a `t1-macos` run whose jobs are all skipped. The reader keeps only `push` and `workflow_dispatch` runs, or `pull_request` runs when `T1_EVIDENCE_FORK=1`.
 
 ## 3. Component Breakdown
@@ -92,11 +97,13 @@ The non-code row follows D-016 literally: a skipped job is reported as missing. 
 | C11 | `state.test.js` carry-in | commit `0f96ff57`, test hunk only | AC-14 | routine |
 
 **Order (SR-09).** C2, C3, `t1-registry.json` and the evidence fixture have one owner.
-1. C6 (pin first), C11, C9, C10, C7: independent.
-2. C1, then C8 (needs C7).
-3. C2 + C3 + C5 as one change, so workflow `needs` and the registry never disagree.
-4. C4, including `t1-main-status`. It ships in the same PR as the gate (SR-21).
+1. C6 without the prune (install-action pin first, then the cache output), C11, C9, C10, C7: independent.
+2. `t1-runs.js` (C4) as a pure move of `select` and `classifyJobs` plus `T1_MAIN`, because the C1 fixtures, C3 and C5 read it. Then C1, then the C6 prune (needs `change-base.sh` and `noncode-paths.txt`) and C8 (needs C7).
+3. C2 + C3 + C5 as one change, so workflow `needs` and the registry never disagree. The test that pins the four `main` places lands here, when all four exist.
+4. The rest of C4, including `runKind` and `t1-main-status`. It ships in the same PR as the gate (SR-21).
 5. Push, capture the full-run fixture from the real run, commit it, push again.
+
+Do not push between steps 2 and 3. Until step 3 moves `one-method-guard` to the scope job, it runs in `ci-selftest`, where the prune would already have deleted files it reads, and it exits 2.
 
 ## 4. Scope classification — ADR-002 #6101
 
@@ -128,7 +135,8 @@ The non-code row follows D-016 literally: a skipped job is reported as missing. 
   - Only three forms are valid: `<dir>/**`, `<dir>/*.md` and an exact path ending in `.md`. `<dir>` is one or more literal segments of `A-Z a-z 0-9 . _ -`, never `.` or `..`.
   - Any other line makes the **whole file** invalid, which means code. That covers `*`, `**`, `.`, `/`, `**/*.md`, pathspec magic (`:`), and bare directories.
   - Bare directories matter: in a test repository, `crates`, `crates/`, `.`, `**` and an empty pattern each excluded a changed `crates/a.rs`, all with exit 0. All 22 B1 lines pass the rule.
-- Outputs: `code`, `base`, `reason`. File names go to the log only, escaped with `gh_escape`, never into an output.
+- Outputs: `code`, `base`, `reason`. File names go to the log only, escaped, never into an output.
+- **Escaping a name takes two steps.** `gh_escape` and `ghEscape` only break `::`; a newline or an ANSI code passes through, so a file name could forge a marker line. Names are therefore printed only through `esc_path` (bash) or `escName` (JS), which first turn control characters into visible text and then apply `gh_escape`. This includes the hits that `one-method-guard` prints. `gh_escape` itself is unchanged, so existing gates print what they print today.
 - Env in CI: `T1_EVENT`, `T1_REF`, `T1_BEFORE`. There is no base argument or variable for a caller to set. With no event, a local run is treated as a branch.
 - Local uncommitted changes are not classified; the script says so.
 - `just ci-pr` prints the classification as a row and states that it runs every gate regardless. Its exit codes stay 0/1/2.
@@ -172,6 +180,8 @@ The verdict is a closed table: two green rows, everything else red.
 
 - "Proven" means the job list and `t1-gates.json` agree.
 - On a fork PR, CI's base matches the local one only when the branch is up to date with `main`. If it is not, evidence fails with the mismatch message.
+- **SHA check on the manifest.** For a scope-skip, `t1-evidence` also requires `sha` in `t1-gates.json` to equal HEAD, except when the selected run's `event`, as GitHub reports it, is `pull_request`. There `sha` is the merge commit and can never equal HEAD. The exception must follow the run's event, not `T1_EVIDENCE_FORK`.
+- **The exception does not weaken evidence.** Every condition of nan-025 ADR-014 (#6103) still applies: GitHub lists the run under HEAD's SHA, the manifest's `run_id` is that run, HEAD classifies as non-code locally, and both bases are equal. Equal bases mean HEAD already contains the `main` commit that was merged in, so the merge commit has the same tree as HEAD (checked in a test repository; the trees differ when the branch is behind, and then the bases differ too). On a fork run `t1-evidence` also requires `event` in the manifest to be `pull_request` and `sha` to be 40 hex digits.
 - Artifact uploads for `t1-gates` and `t1-macos-status` set `overwrite: true`, so a re-run replaces them.
 
 ### CI machinery line (D-033)
@@ -185,7 +195,7 @@ A PR can edit the checks that judge it. `t1-evidence` therefore says, on every r
 | `unknown` | `CI machinery unknown, treat as changed: <reason>` | git error, no `origin/main`, or HEAD already on `main` |
 
 - Exactly one line, before any run lookup, so pass, fail and scope-skip all show it. The PASS marker also carries `ci_machinery=<state>`. **The exit code never depends on it.**
-- Additions, deletions and both sides of a rename count. Names are escaped (`gh_escape`) and capped at 20, with the total always shown.
+- Additions, deletions and both sides of a rename count. Names are escaped (`escName`, section 4) and capped at 20, with the total always shown.
 - One path list: `ALWAYS_CODE` in `change-base.sh`, the same list the classifier uses (section 4).
 - **The line is not proof on its own**, because the PR can edit `t1-evidence.js`. The merge recommendation repeats the check with a plain `git diff` that runs no code from the PR, and treats a missing line as changed.
 
@@ -300,14 +310,18 @@ GitHub's badge still shows a docs-only green. The verdict summary on a scope-ski
 
 **Kept literal:** `lib/shim-entry.js:102,143,145`. It is copied to `~/.unimatrix/bin` and may load only Node builtins before trust passes. A test compares it with the declaration for each platform.
 
+**Unknown platforms.** `supportsMode` returns false for `local` and true for `remote`, as the client behaves today: its checks refuse only local mode off Linux (FR-25).
+
 **Audit** (`--set audit`): undeclared, duplicate, invalid or contradicted mode, or a stale exception, fails and names the file. Expected exception entries:
 
 | `remote` file | Local primitive | Reason |
 |---|---|---|
 | `index.test.js`, `index-decoration.test.js` | `transport-uds` | loaded, no socket opened |
-| `c14-claude`, `c14-codex`, `c14-opencode` | UDS ingress | local cases carry `linuxLocal` |
+| `c14-claude`, `c14-codex` | UDS ingress | local cases carry `linuxLocal` |
 | `codex-detect`, `init-preflight`, `mcp-stdio-spawn` | `fake-package` | cases guarded by `supported` |
 | `bridge-headless-root` | `net` | TCP listener |
+
+**Hooks need the guard too.** `c14-claude.test.js:47` and `c14-codex.test.js:88` open a UDS in a `before` that runs on every OS, although the cases that use it carry `linuxLocal`. `requireLocalMode` would make that hook throw on macOS and fail the suite, in codex including its cloud cases. C8 creates the UDS ingress there only when `linuxLocal.skip` is unset. The codex HTTP ingress is still created, so no case is lost.
 
 **Expected `local` files (11):** `transport-uds`, `parity-uds-framing`, `parity-uds-sync-stdout`, four `parity-layer2*`, `wiring-e2e-local`, `pkg-binary-copy`, `compat-matrix`, `headless-smoke`.
 
@@ -324,7 +338,7 @@ Delivery confirms this from executed-file lists.
 
 ## 8. Reliability
 
-**Timeouts — ADR-007 #6086.** The Node runner kills any file after 180 s, or at `T1_DEADLINE_EPOCH_MS` if that is set and comes first, and names it. nextest already stops a test after 5 min and pytest after 60 s.
+**Timeouts — ADR-007 #6086.** The Node runner kills any file after 180 s, or at `T1_DEADLINE_EPOCH_MS` if that is set and comes first, and names it. It also fails and names a file with no static `it()` or `test()` call (`count()` in `check-test-count.js`): `node --test` reports an empty file as passed (seen on Node 18.20.8; R-13 scenario 2). All 97 files have at least one today. nextest already stops a test after 5 min and pytest after 60 s.
 
 | Job | Longest observed | `timeout-minutes` |
 |---|---|---|
@@ -440,8 +454,10 @@ This confirms the cache miss that B6 could only infer.
 | `build` job output | `cache-hit` | from `t1-provision` output `rust-cache-hit` |
 | `t1-provision` input | `prune-noncode`, default `'true'`; `'false'` in `scope` and `t1-verdict` | `action.yml` |
 | `t1-gates.json` v2 | `{version, outcome, sha, run_id, event, scope, cache, gates}` | `t1-verdict.js` |
-| `t1-registry.json` v2 | `jobs[]` with `cells[].modes` on Node client cells; `macos {workflow, job, cells}` | `scripts/ci/` |
+| `t1-registry.json` v2 | `jobs[]` with `cells[].modes` on Node client cells; `macos {workflow, job, cells}`, where each macOS cell is `{os, node, modes, suites}` and `suites` lists the legs the reporter expects (`node-hook-client`, `node-package`, `node-wiring-e2e`, `latency`) | `scripts/ci/` |
 | `PLATFORM_MODES`, `supportsMode(platform, mode)` | frozen map; boolean | new, `lib/platform-modes.js` |
+| `esc_path <name>` | prints one safe line | new, `change-base.sh` |
+| `escName(text)`, `oneLine(text, max)` | one safe line; `oneLine` also cuts to `max` (300) | new, `gate-lib.js` |
 | `linuxLocal` | same shape, now derived from `supportsMode` | `test/helpers/linux-local.js` |
 | `requireLocalMode(name)` | throws where local mode is unsupported | new, `linux-local.js` |
 | `modeOf(text)`, `auditSuites(files)` | mode or error; list of findings | new, `test/helpers/suite-modes.js` |

@@ -319,7 +319,7 @@ Priority: High x High = Critical; High x Med = High; High x Low or Med x Med = M
 **Impact**: Coverage for a healthy Node version is lost to a hang in another. ADR-001 (#6094) and ADR-007 (#6086) now stop each leg after 270 s inside a 5 min step limit; all step limits add up to 28 of 30 min.
 
 **Test Scenarios**:
-1. (L) The step limits in `t1-macos.yml` add up to no more than the job limit.
+1. (Stage 3c, once) A command shows that the step limits in `t1-macos.yml` add up to no more than the job limit; its output is pasted into `testing/RISK-COVERAGE-REPORT.md`. No fixture or selftest, so a later change is not caught (accepted, D-046).
 2. (L) A leg with a hung file and a short test deadline: the file is killed and named, files never started are listed, exit is non-zero.
 3. (L) A deadline that falls before the 180 s file limit, after it, and in the past: the earlier limit applies. An invalid value fails, and never means "no limit".
 4. (L) Every version hangs: each version is still attempted and has its own result.
