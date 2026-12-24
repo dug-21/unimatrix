@@ -4,7 +4,20 @@ Run IDs are GitHub Actions runs in dug-21/unimatrix. Canary and stand-in details
 
 ## Final HEAD
 
-@@FINAL@@
+This section describes `1f9ed1e013b1d28208d22494fe142723d8f9276f`. The commit that adds it changes only this file and has its own T1 run, whose `t1-evidence` output is given in the tester's return, not here.
+
+T1 run [51596362440](https://github.com/dug-21/unimatrix/actions/runs/51596362440), attempt 1: 36 of 36 jobs green, warm cache, 13.7 min. `just t1-evidence` exit 0:
+
+```
+CI machinery changed (47 files): .github/actions/t1-provision/action.yml, .github/workflows/t1-jobs.yml, .github/workflows/t1-macos.yml, .github/workflows/t1-pr.yml, .github/workflows/t1.yml, justfile, scripts/ci/change-base.sh, scripts/ci/ci-machinery.sh, scripts/ci/ci-pr.sh, scripts/ci/gate-lib.js, scripts/ci/gate-lib.sh, scripts/ci/negative-proof-scope.sh, scripts/ci/nextest.toml, scripts/ci/noncode-paths.txt, scripts/ci/noncode-prune.sh, scripts/ci/one-method-guard.js, scripts/ci/rust-size-baseline.json, scripts/ci/t1-evidence.js, scripts/ci/t1-gh.js, scripts/ci/t1-macos-leg.sh, ...
+T1-GATE t1-evidence PASS run=51596362440 attempt=1 sha=1f9ed1e013b1d28208d22494fe142723d8f9276f ci_machinery=changed
+```
+
+macOS is not part of T1 and is not a pass here. `just t1-macos-status` exit 1:
+
+```
+T1-GATE t1-macos-status FAIL pending run=51596362346 sha=1f9ed1e013b1d28208d22494fe142723d8f9276f
+```
 
 ## Coverage Summary
 
@@ -136,6 +149,7 @@ From run start to `t1-verdict` completion. Cache state is from `t1-gates.json`; 
 | **51502558225** (cited) | push | **13.0 min** | 21 s | log: `full match: true` |
 | 51579495527 | push | 13.1 min | 18 s | |
 | 51585171950 | dispatch | 13.5 min | 18 s | |
+| 51596362440 | push | 13.7 min | 34 s | final HEAD section |
 | 51575699350 | push | **17.7 min, over the limit** | 1 min 59 s | competed for runners with the canary runs |
 
 The slow run waited for runners: 45 s before its `scope` job was created, 1 min 43 s for `scope` and 2 min 4 s for `build` to start. AC-12 holds on an idle account and does not hold when several T1 runs overlap.
