@@ -1,6 +1,6 @@
 # Canary Evidence: nan-031
 
-Expected markers are committed before the branch is pushed (#6039). Observed values are added afterwards.
+Expected markers are committed before the branch is pushed (#6039). Observed values are added afterwards. Exception: the expected markers of the repeat after D-057 were written to this file before each push, but committed together with the observed values.
 
 ## Ordinary canaries
 
@@ -112,8 +112,80 @@ identical after replacing the name back: scripts/ci/test/main-pin.test.js
 
 ### Freshness (DD-9)
 
-`git diff --name-only ef8b15f3 42c1ba05 -- scripts/ci .github justfile` lists only `scripts/ci/test/fixtures/scope-skip-run.json`, the allowed exception. No stand-in step was repeated. Later changes are files under `product/features/nan-031/` and, for D-051, `crates/unimatrix-server/tests/pipeline_seed_rate.rs` and `packages/unimatrix/test/fixtures/test-counts.json`. None is on the DD-9 list.
+`git diff --name-only ef8b15f3 42c1ba05 -- scripts/ci .github justfile` lists only `scripts/ci/test/fixtures/scope-skip-run.json`, the allowed exception. No stand-in step was repeated at that point; D-057 later changed `scripts/ci`, see "Stand-in main, repeat after D-057". Later changes up to `852ca2a9` are files under `product/features/nan-031/` and, for D-051, `crates/unimatrix-server/tests/pipeline_seed_rate.rs` and `packages/unimatrix/test/fixtures/test-counts.json`. None is on the DD-9 list.
 
 CAN-1 to CAN-5 ran on `1a61652f`, before the `t1-macos.js` fix `86f67446`. That script is read only by the macOS workflow and the macOS readers, so only CAN-6 was repeated. CAN-5's macOS result (`failed`, row 6) uses a row the fix did not change. The later changes to `crates/unimatrix-server/tests/` and `product/` are outside the DD-9 list.
 
 The substitution commit is not an ancestor of the feature HEAD, and all four places say `main`.
+
+## Stand-in main, repeat after D-057
+
+`git diff --name-only ef8b15f3 48ee2604 -- scripts/ci .github justfile` lists `scripts/ci/noncode-prune.sh`, `scripts/ci/test-support/git-fixture.js`, `scripts/ci/test/prune.test.js` and the captured skip fixture. The first three trigger DD-9.
+
+What they can affect: the prune runs in every T1 job except `scope` and `t1-verdict`, in `macos-remote`, and in `macos-status`, which also runs on a docs-only push. The other two files are used only by `ci-selftest`.
+
+S is rebuilt on tip `48ee2604` with the same substitution. Branch names as before.
+
+| Step | Push | Expected |
+|---|---|---|
+| 0 | none | as in the first round: the five files only, each equal after replacing the name back; `just ci-selftest` green on S |
+| 1 | S, new branch | full run, base reason names a zero `before`, verdict `PASS`; `t1-prune-noncode PASS pruned=<n>`, n > 0, in every pruning job; `just t1-main-status` exit 0, names this run |
+| 2 | `canary/nan-031-same` at S | full run, reason `empty diff`, verdict `PASS`; prune passes as in step 1 |
+| 3, 3a | `canary/nan-031-docs`: S + a doc, a protocol and a skill file | only `scope` and `t1-verdict` run; `SCOPE-SKIP`, base S; `just t1-evidence` exit 3, `CI machinery unchanged` |
+| 3b | same push | `macos-status` prunes with `PASS` and succeeds; record `scope=non-code`, `outcome=missing`, `not required: non-code change`; `just t1-macos-status` exit 3 |
+| 6 | A (breaks `rust-fmt`), then B and C (docs-only), three pushes to S | B and C are green skips that end before A; none is cancelled; A red at `rust-fmt` only, its pruning jobs print `t1-prune-noncode PASS`; `t1-main-status` exit 1 `failed`, names A; macOS runs of B and C succeed uncancelled |
+| 7 | delete every branch | `git ls-remote --heads origin 'canary/*'` empty |
+
+### Observed, repeat
+
+S = `6e76727f`, one commit on tip `48ee2604`. Readers ran in a checkout of the stand-in branches after fetching S.
+
+| Step | Run | Observed | Result |
+|---|---|---|---|
+| 0 | local | byte check below; `just ci-selftest` on S: 362 pass, 0 fail | as expected |
+| 1 | T1 [51613107064](https://github.com/dug-21/unimatrix/actions/runs/51613107064) | 36 of 36 jobs green; `t1-scope PASS code=true base=none reason=no before sha on canary/nan-031-main push`; `t1-verdict PASS 19 gates success`; `t1-prune-noncode PASS pruned=13216` in all 34 pruning jobs, Linux and Windows; `t1-main-status PASS run=51613107064 newer_skipped=0`, exit 0 | as expected |
+| 2 | T1 [51613117003](https://github.com/dug-21/unimatrix/actions/runs/51613117003) | 36 of 36 jobs green; `code=true base=6e76727f... reason=empty diff`; `t1-verdict PASS`; the same prune line in all 34 pruning jobs | as expected |
+| 3, 3a | T1 [51613119144](https://github.com/dug-21/unimatrix/actions/runs/51613119144) (`5a8747af`) | 2 jobs ran, 20 skipped; `t1-verdict SCOPE-SKIP base=6e76727f... reason=all 3 path(s) allowlisted`; `t1-gates.json` `outcome=scope-skip`; `CI machinery unchanged`; `t1-evidence SCOPE-SKIP`, exit 3 | as expected |
+| 3b | macOS [51613119246](https://github.com/dug-21/unimatrix/actions/runs/51613119246) | `macos-status` success, `t1-prune-noncode PASS pruned=13216`; record `scope=non-code`, `outcome=missing`, `not required: non-code change`; `t1-macos-status SCOPE-SKIP`, exit 3 | as expected |
+| 6 | A, B, C below | A red: `rust-fmt FAIL`, `t1-verdict FAIL results failing: rust-fmt`, the other 34 jobs green, prune `PASS` in all 34 pruning jobs. `t1-main-status FAIL failed run=51615611512 sha=e9618efb...`, passing over C and B, exit 1 | as expected |
+| 7 | none | `git ls-remote --heads origin 'canary/*'` empty; local branches and worktree removed; S is not an ancestor of the feature HEAD; `origin/main` still `6ac5c77f` | as expected |
+
+Step 6, 2026-12-24 UTC:
+
+| Push | T1 run | Start | End | Result | macOS run |
+|---|---|---|---|---|---|
+| A `e9618efb` | [51615611512](https://github.com/dug-21/unimatrix/actions/runs/51615611512) | 15:32:42 | 15:42:02 | red, `rust-fmt` only; not cancelled | [51615611265](https://github.com/dug-21/unimatrix/actions/runs/51615611265), cancelled by hand at cleanup while running |
+| B `60e682e5` | [51615661517](https://github.com/dug-21/unimatrix/actions/runs/51615661517) | 15:32:59 | 15:34:38 | green `SCOPE-SKIP` | [51615661436](https://github.com/dug-21/unimatrix/actions/runs/51615661436), success, prune `PASS` |
+| C `006ddb33` | [51615702951](https://github.com/dug-21/unimatrix/actions/runs/51615702951) | 15:33:13 | 15:34:44 | green `SCOPE-SKIP` | [51615702724](https://github.com/dug-21/unimatrix/actions/runs/51615702724), success, prune `PASS` |
+
+B and C ended more than 7 min before A. A's macOS job had been given a runner: the prune passed in the four provisioning steps seen and the legs for Node 18, 20 and 22 passed before the cancel. This is not a macOS pass; its record is `missing`, `cancelled after start`.
+
+The macOS runs of steps 1 and 2 (51613106979, 51613115836) were cancelled by hand to free runners.
+
+```
+tip 48ee26049ef905bc79427dfd2eff55d76741f18b
+S 6e76727f4d09e102a03d8cb2200595b9515e42ae
+.github/workflows/t1-macos.yml
+.github/workflows/t1.yml
+scripts/ci/change-base.sh
+scripts/ci/t1-runs.js
+scripts/ci/test/main-pin.test.js
+identical after replacing the name back: .github/workflows/t1-macos.yml
+identical after replacing the name back: .github/workflows/t1.yml
+identical after replacing the name back: scripts/ci/change-base.sh
+identical after replacing the name back: scripts/ci/t1-runs.js
+identical after replacing the name back: scripts/ci/test/main-pin.test.js
+```
+
+### Not repeated
+
+| Step | Why |
+|---|---|
+| 3c, draft PR | Reads only the T1 result of a docs-only commit: `scope` and `t1-verdict`, which do not prune |
+| 4, guard violation | Same two T1 jobs only |
+| 5, docs push to S | Its T1 run has the same two jobs, and the readers did not change. Its `macos-status` job is covered by 3b and by B and C, which are also docs-only pushes to S scoped from `event.before` |
+| CAN-1, CAN-2, CAN-5 | DD-9 covers stand-in steps, not canaries. Their jobs prune, but a wrong guard would stop every pruning job; steps 1, 2 and 6 show it passes in each. The breaks they prove do not involve the prune |
+| CAN-3, CAN-4 | No gate ran; the T1 jobs that did run do not prune |
+| CAN-6 | The only pruning it reaches is in the jobs and in `macos-status`, seen passing in steps 1, 2, 3b and 6 |
+
+The commit that adds this section changes only files under `product/features/nan-031/`, none on the DD-9 list.

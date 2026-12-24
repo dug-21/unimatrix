@@ -2,7 +2,46 @@
 
 Run IDs are GitHub Actions runs in dug-21/unimatrix. Canary and stand-in details: `testing/canary-evidence.md`.
 
-## Final HEAD
+## Gate 3c rework 2 (D-052 to D-061)
+
+Code tip `48ee2604`. The commit that adds this section changes only files under `product/features/nan-031/` and has its own T1 run, given in the tester's return.
+
+T1 run [51612792634](https://github.com/dug-21/unimatrix/actions/runs/51612792634), attempt 1: 36 of 36 jobs green, warm cache, 15.6 min, **over the 15 min limit** while two full stand-in runs competed for runners (D-055). `just t1-evidence` exit 0; `CI machinery changed (47 files)`:
+
+```
+T1-GATE t1-evidence PASS run=51612792634 attempt=1 sha=48ee26049ef905bc79427dfd2eff55d76741f18b ci_machinery=changed
+T1-GATE t1-macos-status FAIL missing run=51612792484 attempt=1 sha=48ee26049ef905bc79427dfd2eff55d76741f18b cancelled before provisioning (unassigned or superseded)
+```
+
+Local, on `48ee2604` with uncommitted files under `product/features/nan-031/`: `just ci-pr` exit 0, 28 gates, 25 PASS and 3 WARN (`size-ratchet`, `deny-advisories`, `deny-licenses`); `infra-smoke` collected=37 passed=37; `ci-selftest` 362; `negative-proof` a b1 b2 detected. Workspace link smoke PASS. T1 `rust-test`: 7,251 passed, 37 skipped; losses 41, 82 and 39 of 10,000.
+
+### Accepted by the human
+
+Accepted as unproven or as known limits. None is a pass. Numbers are the unmapped items in `reports/gate-3c-report.md`.
+
+| Items | Decision | Where tracked |
+|---|---|---|
+| #6, #7, #8, #11: proven by fixture only | D-052: accepted, D-040 allows fixtures as proof | here |
+| #2, #9, #10, #18 | D-053: accepted | IMPLEMENTATION-BRIEF, Follow-up Validation |
+| #12, #13, #15: detection limits | D-054: accepted | #12 and #13: comment on #1099 |
+| #14: 17.7 min warm run under contention | D-055: accepted; the 15 min budget is unchanged | here. The 15.6 min run above is a second case |
+| S-4: `.claude/skills/**`, symlinks and submodules under allowlisted paths count as non-code | D-058: accepted for this PR | comment on #1067 |
+| Gap E: 33 older suites missing from `test-counts.json`, 171 cases of headroom | D-059: accepted | #1104 |
+
+### Fixed
+
+| Item | Decision | Evidence |
+|---|---|---|
+| S-3: prune guarded only by `CI=true` | D-057 | Needs `CI=true` and `GITHUB_ACTIONS=true`. PR-02 covers each variable missing or wrong; `ci-selftest` 362 pass, locally and on S. On real runners the prune passes in every pruning T1 job on Linux and Windows, in `macos-status`, and on a macOS runner (canary-evidence.md, repeat after D-057) |
+| Gap F: rate guard misses a deleted check | D-060 | `every_rebuilt_fixture_has_a_rate_check` and `call_scan_finds_calls_anywhere_but_not_in_comments_or_strings` added; the older guard now finds calls anywhere in a line. Mutations by the developer: `agents/nan-031-agent-17-rate-guard-report.md`. Limits listed there |
+
+### Follow-up issues
+
+- #1102 (S-1): log output escaping of untrusted strings.
+- #1103 (S-2): `install-action` `cargo-binstall` fallback.
+- #1104 (gap E): `test-counts.json`.
+
+## Earlier HEAD, `1f9ed1e0`
 
 This section describes `1f9ed1e013b1d28208d22494fe142723d8f9276f`. The commit that adds it changes only this file and has its own T1 run, whose `t1-evidence` output is given in the tester's return, not here. Gate 3c rework follows it: `aff5cffb` changes only files under `product/features/nan-031/`; the D-051 change after that adds one Rust test and three `test-counts.json` entries, so it needs its own T1 run.
 
@@ -34,12 +73,12 @@ T1-GATE t1-macos-status FAIL pending run=51596362346 sha=1f9ed1e013b1d28208d2249
 | R-07 | Scope-skip used as a pass | RR-01 to RR-16; step 3a exit 3, step 5 exit 1; RR-60 to RR-63 | PASS | Full; fork path by fixture only |
 | R-08 | macOS delays the gate, or missing reads as passed | MW-01 to MW-17 (`macos.test.js`); CAN-6; step 3b; unassigned jobs 51500059621, 51575699295 | PASS after a fix | Full |
 | R-09 | Guard violation masked | VC-10 to VC-14; CAN-3 51574596126; step 4 51581750463 | PASS | Full |
-| R-10 | Prune step | PR-01 to PR-11; `pruned=13206` in every gate job of 51502558225, Linux, Windows and macOS; counts below | PASS | Full |
+| R-10 | Prune step | PR-01 to PR-11; both guard variables (D-057), repeated on real runners; `pruned=13206` in every gate job of 51502558225, Linux, Windows and macOS; counts below | PASS | Full |
 | R-11 | Suite modes lose coverage | SM-01 to SM-12; case comparison below; Windows and macOS logs list the dropped files | PASS | Full; an unlisted primitive is not found (SM-07) |
 | R-12 | Client refusals change | PD-01 to PD-10; Windows and macOS cells green | PASS | Full |
 | R-13 | Per-file runner loses failures | RN-01 to RN-14; CAN-5 51574596057 | PASS after a test fix | Full |
 | R-14 | UDS test clock | UC-01 to UC-12 | PASS | Full |
-| R-15 | Rebuilds hide a regression | PE-01 to PE-11, PE-15; loss counts below | PASS after a test fix | Full, within the known 2% limit |
+| R-15 | Rebuilds hide a regression | PE-01 to PE-11, PE-15; rate guard tightened (D-060); loss counts below | PASS after a test fix | Full, within the known 2% limit |
 | R-16 | Test file split | PE-12 (no name lost, 11 added), PE-13, PE-14 | PASS | Full |
 | R-17 | Contract files disagree | WG-01 to WG-04, VC-07, RR-08, RR-46; 36 jobs map to the registry in 51502558225; full-run fixture captured from it | PASS | Full |
 | R-18 | A macOS hang costs other versions | MW-20 to MW-27, RN-07 to RN-09; CAN-5 on macOS 51574597827: all four versions still ran | PASS | Partial: scenario 5 is a limit |
@@ -48,8 +87,8 @@ T1-GATE t1-macos-status FAIL pending run=51596362346 sha=1f9ed1e013b1d28208d2249
 | R-21 | Scope gate masks proven breaks | CAN-1 51574595617, CAN-2 51574594942 | PASS | Full |
 | R-22 | Superseded and lapsed runs look alike | MW-10 to MW-13; rule posted to #1068 and checked on superseded run 51574510396 | PASS | Full, with the documented limit. MW-13 (re-run) by fixture only |
 | R-23 | The stand-in differs by more than the name | WG-05 to WG-07; byte check | PASS | Full |
-| R-24 | Stale stand-in evidence | Freshness check: only the skip fixture differs | PASS | Full |
-| R-25 | Stand-in merged or left behind | PR #1100 closed unmerged; no `canary/*` branch left; substitution commit not in HEAD | PASS | Full |
+| R-24 | Stale stand-in evidence | D-057 changed `scripts/ci`: stand-in rebuilt on `48ee2604`, byte check redone, steps 0, 1, 2, 3, 3a, 3b, 6 and 7 repeated, reasons given for the rest | PASS | Full |
+| R-25 | Stand-in merged or left behind | PR #1100 closed unmerged; no `canary/*` branch left, checked again after the repeat; neither substitution commit not in HEAD | PASS | Full |
 
 ## Test Results
 
@@ -131,6 +170,8 @@ Failed: 0 in every row. Compared by case name on Node 20 (SM-20). The losses are
 > reachability_two_point_fixture_never_rebuilds
 ```
 
+D-060 adds two more names, `call_scan_finds_calls_anywhere_but_not_in_comments_or_strings` and `every_rebuilt_fixture_has_a_rate_check`: 5,019 at `48ee2604`.
+
 The 16 original `pipeline_e2e` tests keep every `assert*!` and `panic!` they had (compared by script, not with `git diff --color-moved`). Eight of them gained one `panic!("unexpected fixture size: ...")` guard.
 
 ### Integration tests (infra-001)
@@ -176,10 +217,11 @@ From run start to `t1-verdict` completion. Cache state is from `t1-gates.json`; 
 | **51502558225** (cited) | push | **13.0 min** | 21 s | log: `full match: true` |
 | 51579495527 | push | 13.1 min | 18 s | |
 | 51585171950 | dispatch | 13.5 min | 18 s | |
-| 51596362440 | push | 13.7 min | 34 s | final HEAD section |
+| 51596362440 | push | 13.7 min | 34 s | earlier HEAD, `1f9ed1e0` |
+| 51612792634 | push | **15.6 min, over the limit** | not measured | competed with the repeated stand-in runs |
 | 51575699350 | push | **17.7 min, over the limit** | 1 min 59 s | competed for runners with the canary runs |
 
-The slow run waited for runners: 45 s before its `scope` job was created, 1 min 43 s for `scope` and 2 min 4 s for `build` to start. AC-12 holds on an idle account and does not hold when several T1 runs overlap.
+The 17.7 min run waited for runners: 45 s before its `scope` job was created, 1 min 43 s for `scope` and 2 min 4 s for `build` to start. AC-12 holds on an idle account and does not hold when several T1 runs overlap.
 
 Cold runs, not judged: 51500059608 16.8 min, 51579501571 17.8 min, 51581740953 12.4 min, 51581241332 19.4 min. The first push of a new branch is normally cold.
 
@@ -279,7 +321,7 @@ All timeouts equal the ARCHITECTURE section 8 table. Accepted cost: a timeout or
 | 2 | An unassigned macOS job arrives as `abandoned`; the record said `unexpected state` (still `missing` and red) | code and design | fixed by a developer, `86f67446`; ARCHITECTURE section 2 corrected |
 | 3 | `reachability_requires_every_seed` failed in about 6% of runs: the second of two points can be lost | test, and the ADR-009 wording | fixed, `e3f264df`; ADR-009 is now #6115; figure posted on #1099 |
 
-No new GitHub issue was filed.
+No new GitHub issue was filed at that point. Gate 3c follow-ups are listed under Gate 3c rework 2.
 
 ## Gate 3b warnings
 
@@ -291,7 +333,7 @@ No new GitHub issue was filed.
 
 ## Gaps and limits
 
-No risk is without coverage. These are not proven:
+No risk is without coverage. These are not proven. The human decisions on the unmapped ones are listed under Gate 3c rework 2:
 
 - **Fork PRs (E4), including the fork scope-skip of D-047:** fixtures only. Unproven until a real fork PR runs.
 - The literal name `main` in a live push run: fixtures, the pin test and the byte check only.

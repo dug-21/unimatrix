@@ -6,8 +6,8 @@ The fixture has files under each code root, allowlisted docs, and a copy of the 
 
 ## Prune
 
-- PR-01: `CI=true`, valid list: every allowlisted tracked file is gone, all others remain, `git status --porcelain` is empty, `skip-worktree` set, count printed and equal to the number deleted, exit 0.
-- PR-02: `CI` unset, empty, `false` or `1`: exit 2, untouched.
+- PR-01: `CI=true` and `GITHUB_ACTIONS=true`, valid list: every allowlisted tracked file is gone, all others remain, `git status --porcelain` is empty, `skip-worktree` set, count printed and equal to the number deleted, exit 0.
+- PR-02 (D-057): each of `CI` and `GITHUB_ACTIONS` unset, empty, `false` or `1` while the other is `true`, and both unset: exit 2, untouched.
 - PR-03: list gains `scripts/ci/test/**`: exit 2, matching files named, **untouched**. This is the line that would delete its own selftests.
 - PR-04: one line under each code root in turn (`crates/x/**`, `packages/x/**`, `patches/**`, `scripts/**`, `.github/**`, `.cargo/**`, `product/test/**`): exit 2, untouched.
 - PR-05: the bad line placed after 22 valid ones: exit 2, untouched. No partial deletion.

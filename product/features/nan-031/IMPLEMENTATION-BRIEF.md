@@ -359,6 +359,13 @@ These need the code on the real `main`. They gate neither the merge nor closing 
 - First fork PR through `t1-pr.yml`.
 - Manual dispatch of `t1-macos.yml`.
 
+Accepted at Gate 3c as unproven before merge (D-053; numbers are the unmapped items in `reports/gate-3c-report.md`):
+
+- #2: a fork PR in general, with the same outcomes as a branch PR.
+- #9: GitHub ending a hung macOS step at its step limit, keeping the outputs already written and going on to the next version.
+- #10: a macOS job superseded while still queued. The record cannot separate it from an unassigned job.
+- #18: CAN-1 to CAN-5 ran before the fix `86f67446` and were not repeated.
+
 ## Accepted Residuals (Gate 3c cites by ID; none waives a red run)
 
 | Residual | Tracking |

@@ -30,8 +30,8 @@ Rules:
 | `crates/unimatrix-server/tests/pipeline_common/mod.rs` | Shared by the three pipeline test files |
 
 Fixture traps, binding on Stage 3b:
-1. **Scrub the environment** in every fixture run: `CI`, `GITHUB_OUTPUT`, `GITHUB_STEP_SUMMARY`, `GITHUB_ENV`, `T1_EVENT`, `T1_REF`, `T1_BEFORE`, `NP_*`, `T1_OUT`, `T1_REGISTRY`, `T1_EVIDENCE_FORK`, `T1_DEADLINE_EPOCH_MS`. `ci-selftest` itself runs with `CI=true`.
-2. **Prune tests run only in a temp repository.** With `CI=true` in the real one they delete 13,000 files. The helper refuses a cwd inside this repository.
+1. **Scrub the environment** in every fixture run: `CI`, `GITHUB_ACTIONS`, `GITHUB_OUTPUT`, `GITHUB_STEP_SUMMARY`, `GITHUB_ENV`, `T1_EVENT`, `T1_REF`, `T1_BEFORE`, `NP_*`, `T1_OUT`, `T1_REGISTRY`, `T1_EVIDENCE_FORK`, `T1_DEADLINE_EPOCH_MS`. `ci-selftest` itself runs with `CI=true`.
+2. **Prune tests run only in a temp repository.** With `CI=true` and `GITHUB_ACTIONS=true` in the real one they delete 13,000 files. The helper refuses a cwd inside this repository.
 3. **`ci-selftest` runs pruned.** No selftest may read `.claude/**`, `product/features/**` or another allowlisted file. The six-file text check is therefore CHK, not a selftest. `git ls-files` still lists pruned files.
 4. **The main-branch name comes from the constants**, including the `refs/remotes/origin/<name>` ref in fixtures. A hard-coded `main` makes `ci-selftest` red on the stand-in (R-23 s4).
 5. **Nested `node --test`**: `NODE_TEST_CONTEXT` must not reach the child. Newer Node versions can skip nested runs and exit 0. Each runner test file includes a failing-file control.

@@ -99,7 +99,7 @@ Priority: High x High = Critical; High x Med = High; High x Low or Med x Med = M
 2. (L) One change each under `scripts/ci/`, `.github/` and to `justfile`, with an allowlist that covers them: code.
 3. (L) An unreadable or invalid allowlist plus an always-code change: code, for the always-code reason.
 4. (L) The **real** allowlist matches no tracked file under `crates/`, `packages/`, `patches/`, `scripts/`, `.github/`, `.cargo/` or `product/test/` (`CODE_ROOTS`).
-5. (L) The allowlist gains the valid line `scripts/ci/test/**`, with `CI=true`: `noncode-prune.sh` exits 2, names the files, and deletes nothing. No file is marked `skip-worktree`. This must hold although the line covers the selftests themselves.
+5. (L) The allowlist gains the valid line `scripts/ci/test/**`, with `CI=true` and `GITHUB_ACTIONS=true`: `noncode-prune.sh` exits 2, names the files, and deletes nothing. No file is marked `skip-worktree`. This must hold although the line covers the selftests themselves.
 6. (L) The same for one line under each other code root, and for a bad line placed after valid ones: exit 2, nothing deleted.
 7. (L) Real git fixture repositories: one change under each of `.github/**`, `scripts/ci/**` and `justfile`, a deletion, and a rename out of `scripts/ci/`: `changed`. Near misses (`scripts/other.sh`, `docs/justfile`): `unchanged`. No `origin/main`, a git error, or HEAD on `main`: `unknown, treat as changed`.
 8. (L) 21 files: 20 names and the full total. A file name with a newline and `T1-GATE`: no forged marker or second line.
@@ -213,7 +213,7 @@ Priority: High x High = Critical; High x Med = High; High x Low or Med x Med = M
 **Test Scenarios**:
 1. (R) First real run: test counts for `rust-test`, `infra-smoke`, `negative-proof` and all Windows cells equal the unpruned baseline.
 2. (L) A gate that reads an allowlisted file fails when pruned.
-3. (L) The recipe exits 2 without `CI=true` and leaves the work tree untouched.
+3. (L) The recipe exits 2 unless both `CI=true` and `GITHUB_ACTIONS=true` (D-057), and leaves the work tree untouched.
 4. (L) A pattern matching no tracked file, and symlinks under `.agents/skills/`: only the link is deleted, not its target.
 5. (R) Each gate log shows a non-zero pruned count, and `binary-verify` still sees a clean build.
 
@@ -462,7 +462,7 @@ These need the code on the real `main`. They gate neither the merge nor the clos
 | Changed file names (fork-controlled) | Forged output or marker, log injection | False green on one PR; token is read-only, no secrets | R-20 |
 | `noncode-paths.txt` edited in a PR | Cannot exempt its own PR; after merge, a bad line affects every later PR | All of T1 | R-03, R-04 |
 | CI scripts edited in a PR | The PR runs its own classifier and verdict | One PR, and `main` once merged | Cannot be prevented in the repository; accepted (D-033). `CI machinery` line and merge call-out, R-04 |
-| Allowlist patterns used for deletion | Deletes work-tree files, including tests | CI checkout only | `CI=true` guard and `CODE_ROOTS` check, R-04, R-10 |
+| Allowlist patterns used for deletion | Deletes work-tree files, including tests | CI checkout only | Guard on `CI=true` and `GITHUB_ACTIONS=true` (D-057), `CODE_ROOTS` check, R-04, R-10 |
 | Artifacts read by local readers | Misleading JSON in agent output | The reader's decision | Validate fields, escape output, cross-check with the job list (R-07) |
 
 No path traversal is expected in the prune, because it acts only on `git ls-files` results. Confirm it does not follow symlinks.
