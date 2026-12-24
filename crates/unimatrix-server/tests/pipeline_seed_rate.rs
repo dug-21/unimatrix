@@ -110,19 +110,159 @@ async fn loss_rate_four_point_fixture() {
 // Selftests (no model needed)
 // ---------------------------------------------------------------------------
 
-/// Every test in this file that runs `check_loss_rate`, by name.
-fn loss_rate_callers(source: &str) -> BTreeSet<String> {
-    let mut current = None;
-    let mut callers = BTreeSet::new();
-    for line in source.lines().map(str::trim_start) {
-        let item = line.strip_prefix("async ").unwrap_or(line);
-        if let Some(rest) = item.strip_prefix("fn ") {
-            current = rest.split(['(', '<']).next();
-        } else if line.starts_with("check_loss_rate(") {
-            callers.insert(current.expect("call outside a function").to_string());
+/// The tokens of Rust `source`, without comments. A string literal is one token
+/// (raw strings with up to two `#`, written `\x23` in the pattern).
+fn code_tokens(source: &str) -> Vec<&str> {
+    let token = regex::Regex::new(concat!(
+        r#"(?s)//[^\n]*|/\*|b?r"[^"]*"|b?r\x23\x23".*?"\x23\x23|b?r\x23".*?"\x23|"(?:\\.|[^"\\])*""#,
+        r#"|'(?:\\.[^']*|[^'\\])'|'?\w+|\S"#
+    ))
+    .expect("token pattern");
+    let comment_mark = regex::Regex::new(r"/\*|\*/").expect("comment pattern");
+    let mut tokens = Vec::new();
+    let mut pos = 0;
+    let mut depth = 0; // block comments nest
+    loop {
+        let pattern = if depth > 0 { &comment_mark } else { &token };
+        let Some(found) = pattern.find_at(source, pos) else {
+            return tokens;
+        };
+        pos = found.end();
+        match found.as_str() {
+            "/*" => depth += 1,
+            "*/" if depth > 0 => depth -= 1,
+            text if text.starts_with("//") => {}
+            text => tokens.push(text),
         }
     }
-    callers
+}
+
+#[derive(Debug)]
+struct Call {
+    caller: String,
+    args: Vec<String>,
+    /// Every `points: &NAME` in the calling function.
+    points: BTreeSet<String>,
+}
+
+/// Every call of `callee` in `source`, wherever it stands on its line.
+fn calls_of(callee: &str, source: &str) -> Vec<Call> {
+    let tokens = code_tokens(source);
+    let mut starts: Vec<usize> = (0..tokens.len())
+        .filter(|&i| tokens[i] == "fn" && tokens.get(i + 1).is_some_and(|t| *t != "("))
+        .collect();
+    starts.push(tokens.len());
+
+    let mut calls = Vec::new();
+    for bounds in starts.windows(2) {
+        let caller = tokens[bounds[0] + 1];
+        let body = &tokens[bounds[0] + 2..bounds[1]];
+        let points: BTreeSet<String> = body
+            .windows(4)
+            .filter(|w| w[..3] == ["points", ":", "&"])
+            .map(|w| w[3].to_string())
+            .collect();
+        for i in (0..body.len()).filter(|&i| body[i..].starts_with(&[callee, "("])) {
+            calls.push(Call {
+                caller: caller.to_string(),
+                args: call_args(&body[i + 2..]),
+                points: points.clone(),
+            });
+        }
+    }
+    calls
+}
+
+/// The arguments of a call; `tokens` start after its opening parenthesis.
+fn call_args(tokens: &[&str]) -> Vec<String> {
+    let mut args = vec![String::new()];
+    let mut depth = 0;
+    for token in tokens {
+        match *token {
+            ")" if depth == 0 => break,
+            "," if depth == 0 => {
+                args.push(String::new());
+                continue;
+            }
+            "(" | "[" | "{" => depth += 1,
+            ")" | "]" | "}" => depth -= 1,
+            _ => {}
+        }
+        args.last_mut().expect("one argument").push_str(token);
+    }
+    args
+}
+
+/// The point sets in `source` that setup may rebuild: all but `SINGLE_BUILD` fixtures.
+fn rebuilt_points(source: &str) -> BTreeSet<String> {
+    let mut rebuilt = BTreeSet::new();
+    for call in calls_of("build_reachable", source) {
+        if call.args[1] != "SINGLE_BUILD" {
+            assert!(!call.points.is_empty(), "no `points: &NAME` in {call:?}");
+            rebuilt.extend(call.points);
+        }
+    }
+    rebuilt
+}
+
+/// The point sets that `source` runs a loss-rate check on.
+fn checked_points(source: &str) -> BTreeSet<String> {
+    calls_of("check_loss_rate", source)
+        .iter()
+        .map(|call| call.args[1].trim_start_matches('&').to_string())
+        .collect()
+}
+
+/// ADR-009: rebuilding can hide a regression, so each fixture that may be rebuilt needs a
+/// loss-rate check. Deleting the check, its call or its whole test fails here.
+#[test]
+fn every_rebuilt_fixture_has_a_rate_check() {
+    let mut rebuilt = BTreeSet::new();
+    let dir = std::fs::read_dir(concat!(env!("CARGO_MANIFEST_DIR"), "/tests"));
+    for file in dir.expect("read tests directory") {
+        let path = file.expect("directory entry").path();
+        if path.extension().is_some_and(|ext| ext == "rs") {
+            let source = std::fs::read_to_string(&path).expect("read test source");
+            if source.contains("mod pipeline_common;") {
+                rebuilt.extend(rebuilt_points(&source));
+            }
+        }
+    }
+    assert!(!rebuilt.is_empty(), "no fixture that may be rebuilt found");
+
+    let checked = checked_points(include_str!("pipeline_seed_rate.rs"));
+    let unchecked: Vec<_> = rebuilt.difference(&checked).collect();
+    assert!(
+        unchecked.is_empty(),
+        "may be rebuilt but have no loss-rate check: {unchecked:?}"
+    );
+}
+
+#[test]
+fn call_scan_finds_calls_anywhere_but_not_in_comments_or_strings() {
+    let source = r##"
+        async fn check_loss_rate(points: &[Point]) {}
+        fn same_line() { check_loss_rate("a, (b", &ONE, K).await; }
+        fn after_let<'a>() { let _ = ('"', check_loss_rate("x", &TWO, K)); }
+        fn split() { check_loss_rate
+            ("x", &THREE, K); }
+        fn commented() {
+            // check_loss_rate("x", &NO, K);
+            /* don't /* nest */ http://x
+            check_loss_rate("x", &NO, K); */
+        }
+        fn quoted() { let _ = ("\" check_loss_rate(", r#"" check_loss_rate("#); }
+        fn many() { let t = Topology { points: &FOUR }; build_reachable("m", 5, K, &t); }
+        fn single() { let t = Topology { points: &NO }; build_reachable("s", SINGLE_BUILD, K, &t); }
+    "##;
+    let calls = calls_of("check_loss_rate", source);
+    let callers: Vec<&str> = calls.iter().map(|c| c.caller.as_str()).collect();
+    assert_eq!(callers, ["same_line", "after_let", "split"]);
+    let names = |points: &[&str]| points.iter().map(|p| p.to_string()).collect();
+    let checked: BTreeSet<String> = names(&["ONE", "TWO", "THREE"]);
+    assert_eq!(checked_points(source), checked);
+    let rebuilt: BTreeSet<String> = names(&["FOUR"]);
+    assert_eq!(rebuilt_points(source), rebuilt);
 }
 
 /// The name prefix selected by the one nextest override that prints passing output.
@@ -173,7 +313,11 @@ fn every_rate_check_is_selected_by_the_printing_override() {
         .map(str::to_string)
         .collect();
 
-    let callers = loss_rate_callers(include_str!("pipeline_seed_rate.rs"));
+    let callers: BTreeSet<String> =
+        calls_of("check_loss_rate", include_str!("pipeline_seed_rate.rs"))
+            .into_iter()
+            .map(|call| call.caller)
+            .collect();
     assert!(!callers.is_empty(), "no loss-rate check found");
     assert_eq!(
         callers, selected,

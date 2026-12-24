@@ -155,7 +155,7 @@ Register entries are in DECISIONS.md. ADRs live in Unimatrix.
 | scripts/ci/change-base.sh (new) | `change_base`, `read_noncode_patterns`, `CODE_ROOTS`, `ALWAYS_CODE`, `T1_MAIN` |
 | scripts/ci/ci-machinery.sh (new) | Did the change touch CI machinery (no recipe) |
 | scripts/ci/t1-scope.sh, noncode-paths.txt (new) | Classifier and the SCOPE B1 allowlist (22 lines) |
-| scripts/ci/noncode-prune.sh (new) | Check against `CODE_ROOTS`, then prune; `CI=true` only |
+| scripts/ci/noncode-prune.sh (new) | Check against `CODE_ROOTS`, then prune; `CI=true` and `GITHUB_ACTIONS=true` only |
 | scripts/ci/negative-proof-scope.sh | Source shared base logic; keep its own policy |
 | scripts/ci/t1-runs.js (new) | Shared `select`, `classifyJobs`, `runKind`, `T1_MAIN` |
 | scripts/ci/t1-evidence.js | Scope-skip handling, exit 3, `machineryLine`, informational macOS and duration/cache lines |
@@ -277,7 +277,7 @@ No run or no record: missing. Running: pending. Scope failed: missing. Non-code 
 | `change_base <event> <ref> <before>` | sets `CB_KIND` (`base`, `none`, `unresolved`), `CB_BASE`, `CB_REASON`; no policy |
 | `read_noncode_patterns <file>` | patterns, or non-zero with bad line number; the only parser |
 | `t1-range.sh <from> <to>` | prints `code=true\|false` and paths |
-| `just t1-prune-noncode` | exit 0; 2 unless `CI=true`, or list invalid or matching `CODE_ROOTS` (nothing deleted) |
+| `just t1-prune-noncode` | exit 0; 2 unless `CI=true` and `GITHUB_ACTIONS=true`, or list invalid or matching `CODE_ROOTS` (nothing deleted) |
 | `just t1-evidence` | exit 0 pass, 1 fail, 2 error, 3 scope-skip; always prints one `CI machinery changed (<n> files): ...`, `unchanged` or `unknown, treat as changed: <reason>` line, which never changes the exit code |
 | `ci-machinery.sh` | NUL-separated `state`, `base`, `reason`, files; exit 0 |
 | `machineryLine({state, reason, files})` | one line; names escaped, capped at 20 |

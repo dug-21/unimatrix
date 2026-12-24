@@ -28,7 +28,10 @@ const using = (allow, fn) => {
   try { fn(d); } finally { cleanup(d); }
 };
 
-function prune(d, env = { CI: 'true' }) {
+const RUNNER = { CI: 'true', GITHUB_ACTIONS: 'true' };
+
+// cleanEnv() drops both variables, so `env` alone decides the guard, also on a runner that exports them.
+function prune(d, env = RUNNER) {
   assertDisposable(d);
   const r = spawnSync('bash', [SCRIPT], { cwd: d, encoding: 'utf8', env: cleanEnv(env) });
   return { code: r.status, out: r.stdout, err: r.stderr };
@@ -55,13 +58,22 @@ test('PR-01, PR-08 prunes exactly the allowlisted tracked files; status stays cl
   assert.strictEqual(r.out, `T1-GATE t1-prune-noncode PASS pruned=${want.length}\n`);
 }));
 
-test('PR-02 refuses unless CI is exactly true', () => using(REAL, (d) => {
-  for (const env of [{}, { CI: '' }, { CI: 'false' }, { CI: '1' }]) {
-    const r = prune(d, env);
-    assert.strictEqual(r.code, 2);
-    assert.match(r.out, /^T1-GATE t1-prune-noncode ERROR guard refusing/m);
-    assertUntouched(d);
-  }
+for (const [name, other] of [['CI', 'GITHUB_ACTIONS'], ['GITHUB_ACTIONS', 'CI']]) {
+  test(`PR-02 refuses unless ${name} is exactly true, with ${other}=true`, () => using(REAL, (d) => {
+    for (const value of [undefined, '', 'false', '1']) {
+      const env = { [other]: 'true' };
+      if (value !== undefined) env[name] = value;
+      const r = prune(d, env);
+      assert.strictEqual(r.code, 2, `${name}=${value}: ${r.out}`);
+      assert.match(r.out, /^T1-GATE t1-prune-noncode ERROR guard refusing/m);
+      assertUntouched(d);
+    }
+  }));
+}
+
+test('PR-02 refuses with neither variable set', () => using(REAL, (d) => {
+  assert.strictEqual(prune(d, {}).code, 2);
+  assertUntouched(d);
 }));
 
 test('the test helper refuses this repository', () => {

@@ -145,7 +145,7 @@ Do not push between steps 2 and 3. Until step 3 moves `one-method-guard` to the 
 
 **On a code change with a violation, no gate runs (accepted, D-031).** This keeps one rule: a scope job that did not succeed is red. The author sees the fault in under a minute, and `just ci-pr` catches it locally.
 
-**Allowlist decay (SR-06) — ADR-003 #6099.** Every gate job deletes the allowlisted files before running, so a gate that starts needing one by name fails in its own PR. Files found by discovery can vanish without a failure (DD-6, above). Tested on a copy of `61b81ff9` with 13,153 files pruned: identical pass counts for `ci-selftest`, `node-hook-client`, `node-package`, `node-wiring-e2e`, and `inference-sites`, `toolchain-guard`, `node-audit-suites` and `node-test-count` passed. The Rust and infra-001 gates were checked by path search only; the first real run settles them.
+**Allowlist decay (SR-06) — ADR-003 #6117.** Every gate job deletes the allowlisted files before running, so a gate that starts needing one by name fails in its own PR. Files found by discovery can vanish without a failure (DD-6, above). Tested on a copy of `61b81ff9` with 13,153 files pruned: identical pass counts for `ci-selftest`, `node-hook-client`, `node-package`, `node-wiring-e2e`, and `inference-sites`, `toolchain-guard`, `node-audit-suites` and `node-test-count` passed. The Rust and infra-001 gates were checked by path search only; the first real run settles them.
 
 ## 5. Verdict and evidence — nan-025 ADR-010 #6078, nan-025 ADR-014 #6113
 
@@ -441,7 +441,7 @@ This confirms the cache miss that B6 could only infer.
 |---|---|---|
 | `just t1-scope` | exit 0; outputs `code=true\|false`, `base=<sha>\|none`, `reason=<text>`; marker `T1-GATE t1-scope PASS code=…` | new, `t1-scope.sh` |
 | `change_base <event> <ref> <before>` | sets `CB_KIND`, `CB_BASE`, `CB_REASON` | new, `change-base.sh` |
-| `just t1-prune-noncode` | exit 0; exit 2 unless `CI=true` | new, `noncode-prune.sh`; an invalid allowlist, or one that matches a file under `CODE_ROOTS`, also exits 2 and deletes nothing |
+| `just t1-prune-noncode` | exit 0; exit 2 unless `CI=true` and `GITHUB_ACTIONS=true` (D-057) | new, `noncode-prune.sh`; an invalid allowlist, or one that matches a file under `CODE_ROOTS`, also exits 2 and deletes nothing |
 | `just t1-evidence` | exit 0/1/2/3 | `t1-evidence.js` |
 | `just t1-main-status` | exit 0/1/2 | new, `t1-main-status.js` |
 | `just t1-macos-leg <node>` | exit 0/1/2; one output per suite: `success`, `failure` or `not-run` | new, `t1-macos-leg.sh` |

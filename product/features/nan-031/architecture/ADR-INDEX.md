@@ -15,7 +15,7 @@ Only uni-architect creates, corrects, or deprecates ADRs, or edits this file. If
 |-----|--------------|-------|---------------------|--------|
 | ADR-001 | 6094 | macOS arm64 in its own workflow | One arm64 job in `t1-macos.yml` with an always-run reporter; never part of the T1 run, so it cannot delay verdict or evidence. One bounded step per Node version; all limits fit the 30 min job limit | active |
 | ADR-002 | 6101 | All-or-nothing scope from a fail-safe allowlist | Non-code only if a non-empty cumulative diff is fully allowlisted; any doubt runs everything. CI machinery is always code; an invalid allowlist line means code; guard runs in the scope job | active |
-| ADR-003 | 6099 | Non-code paths removed before every gate | CI deletes allowlisted files first, so a gate that starts needing one by name fails in its own PR; it refuses (exit 2) an allowlist that matches a file under the code roots | active |
+| ADR-003 | 6117 | Non-code paths removed before every gate | CI deletes allowlisted files first, so a gate that starts needing one by name fails in its own PR; it refuses (exit 2) an allowlist that matches a file under the code roots, and unless `CI=true` and `GITHUB_ACTIONS=true` | active |
 | ADR-004 | 6071 | One platform-mode declaration | `lib/platform-modes.js` drives client refusals, test guards and the CI cell check; `shim-entry.js` stays literal, parity-tested | active |
 | ADR-005 | 6072 | Suite mode declared in every Node test file | The runner selects by it; the audit checks it against local-only primitives and a reasoned exception table | active |
 | ADR-006 | 6112 | `just t1-main-status` | "Is main green?" is answered from the newest full run, never by falling back to an older one, and only if no code changed after it | active |
@@ -30,7 +30,7 @@ Only uni-architect creates, corrects, or deprecates ADRs, or edits this file. If
 |-----|-----|-----|--------|
 | ADR-001 | 6076 (then 6087) | 6094 | DD-4: step limits exceeded the job limit. D-028, D-034: decisions recorded |
 | ADR-002 | 6069 (then 6085, 6089, 6097) | 6101 | DD-2, DD-5: allowlist could exempt its own PR; file format undefined. DD-6: claim about the prune narrowed. D-033: accepted residual and its control recorded. D-041: skip path is provable before merge |
-| ADR-003 | 6070 (then 6090, 6091) | 6099 | DD-6: claim about the prune narrowed; check before deleting added. Citation of nan-025 ADR-004 made explicit; D-033 control recorded |
+| ADR-003 | 6070 (then 6090, 6091, 6099) | 6117 | DD-6: claim about the prune narrowed; check before deleting added. Citation of nan-025 ADR-004 made explicit; D-033 control recorded. D-057: guard also requires `GITHUB_ACTIONS=true` |
 | ADR-006 | 6073 (then 6084, 6088) | 6112 | DD-1: green over an untested code commit. Gate 3b W-1: a proven skip also needs an agreeing `t1-gates.json` |
 | ADR-007 | 6074 | 6086 | DD-4: suite deadline added |
 | ADR-009 | 6075 (then 6092, 6093, 6096, 6098) | 6115 | W-2: rebuilds can hide a partial regression; claim corrected. D-036: loss-rate check added; 2-point fixtures never rebuilt. D-038: 5 builds in total. Stage 3c: only the first of two points is always found, the second is lost in 5.9% of builds |

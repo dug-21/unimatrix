@@ -12,7 +12,10 @@ source "$(dirname "${BASH_SOURCE[0]}")/change-base.sh"
 G=t1-prune-noncode
 MAX_PATHS=20
 
-[ "${CI:-}" = true ] || gate_error "$G" guard "refusing: deletes work-tree files, CI=true only"
+# Both are needed: dev shells and tools often export CI=true, only a GitHub runner sets the other.
+if [ "${CI:-}" != true ] || [ "${GITHUB_ACTIONS:-}" != true ]; then
+  gate_error "$G" guard "refusing: deletes work-tree files, needs CI=true and GITHUB_ACTIONS=true"
+fi
 top="$(git rev-parse --show-toplevel 2>/dev/null)" || gate_error "$G" git "not a git work tree"
 cd "$top" || gate_error "$G" git "cannot cd to repo root"
 read_noncode_patterns scripts/ci/noncode-paths.txt || gate_error "$G" allowlist "allowlist $NC_ERROR; nothing deleted"
