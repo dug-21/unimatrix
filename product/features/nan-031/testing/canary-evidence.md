@@ -112,7 +112,7 @@ identical after replacing the name back: scripts/ci/test/main-pin.test.js
 
 ### Freshness (DD-9)
 
-`git diff --name-only ef8b15f3 42c1ba05 -- scripts/ci .github justfile` lists only `scripts/ci/test/fixtures/scope-skip-run.json`, the allowed exception. No stand-in step was repeated. Commits after `42c1ba05` change only files under `product/features/nan-031/`.
+`git diff --name-only ef8b15f3 42c1ba05 -- scripts/ci .github justfile` lists only `scripts/ci/test/fixtures/scope-skip-run.json`, the allowed exception. No stand-in step was repeated. Later changes are files under `product/features/nan-031/` and, for D-051, `crates/unimatrix-server/tests/pipeline_seed_rate.rs` and `packages/unimatrix/test/fixtures/test-counts.json`. None is on the DD-9 list.
 
 CAN-1 to CAN-5 ran on `1a61652f`, before the `t1-macos.js` fix `86f67446`. That script is read only by the macOS workflow and the macOS readers, so only CAN-6 was repeated. CAN-5's macOS result (`failed`, row 6) uses a row the fix did not change. The later changes to `crates/unimatrix-server/tests/` and `product/` are outside the DD-9 list.
 

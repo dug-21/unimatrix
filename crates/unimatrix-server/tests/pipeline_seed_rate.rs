@@ -7,6 +7,7 @@
 mod pipeline_common;
 
 use std::cell::{Cell, RefCell};
+use std::collections::BTreeSet;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::Arc;
 use std::time::Instant;
@@ -108,6 +109,77 @@ async fn loss_rate_four_point_fixture() {
 // ---------------------------------------------------------------------------
 // Selftests (no model needed)
 // ---------------------------------------------------------------------------
+
+/// Every test in this file that runs `check_loss_rate`, by name.
+fn loss_rate_callers(source: &str) -> BTreeSet<String> {
+    let mut current = None;
+    let mut callers = BTreeSet::new();
+    for line in source.lines().map(str::trim_start) {
+        let item = line.strip_prefix("async ").unwrap_or(line);
+        if let Some(rest) = item.strip_prefix("fn ") {
+            current = rest.split(['(', '<']).next();
+        } else if line.starts_with("check_loss_rate(") {
+            callers.insert(current.expect("call outside a function").to_string());
+        }
+    }
+    callers
+}
+
+/// The name prefix selected by the one nextest override that prints passing output.
+fn printed_prefix(config: &str) -> String {
+    let config: toml::Value = toml::from_str(config).expect("parse nextest.toml");
+    let overrides = config["profile"]["ci"]["overrides"].as_array();
+    let filters: Vec<&str> = overrides
+        .expect("overrides")
+        .iter()
+        .filter(|o| o.get("success-output").and_then(|v| v.as_str()) == Some("final"))
+        .map(|o| o["filter"].as_str().expect("filter"))
+        .collect();
+    assert_eq!(filters.len(), 1, "one printing override: {filters:?}");
+    let binary = format!(
+        "binary_id(={}::{}) & test(/^",
+        env!("CARGO_PKG_NAME"),
+        env!("CARGO_CRATE_NAME")
+    );
+    let prefix = filters[0]
+        .strip_prefix(binary.as_str())
+        .and_then(|rest| rest.strip_suffix("/)"))
+        .unwrap_or_else(|| panic!("override does not select this binary: {}", filters[0]));
+    assert!(
+        !prefix.is_empty() && prefix.chars().all(|c| c.is_ascii_lowercase() || c == '_'),
+        "prefix must be literal text: {prefix}"
+    );
+    prefix.to_string()
+}
+
+/// nextest hides the output of passing tests. If a loss-rate check is renamed, or the
+/// override in `nextest.toml` changes, its loss count would vanish from the log unnoticed.
+#[test]
+fn every_rate_check_is_selected_by_the_printing_override() {
+    let config = concat!(env!("CARGO_MANIFEST_DIR"), "/../../scripts/ci/nextest.toml");
+    let prefix = printed_prefix(&std::fs::read_to_string(config).expect("read nextest.toml"));
+
+    let exe = std::env::current_exe().expect("test binary");
+    let listed = std::process::Command::new(exe)
+        .args(["--list", "--format", "terse"])
+        .output()
+        .expect("list tests");
+    assert!(listed.status.success(), "{listed:?}");
+    let selected: BTreeSet<String> = String::from_utf8(listed.stdout)
+        .expect("utf-8 test list")
+        .lines()
+        .filter_map(|line| line.strip_suffix(": test"))
+        .filter(|name| name.starts_with(&prefix))
+        .map(str::to_string)
+        .collect();
+
+    let callers = loss_rate_callers(include_str!("pipeline_seed_rate.rs"));
+    assert!(!callers.is_empty(), "no loss-rate check found");
+    assert_eq!(
+        callers, selected,
+        "left: tests that run a loss-rate check; right: tests whose output nextest prints"
+    );
+}
 
 #[derive(Debug)]
 struct LoopRun {

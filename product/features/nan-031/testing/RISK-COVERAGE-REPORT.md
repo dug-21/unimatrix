@@ -4,7 +4,7 @@ Run IDs are GitHub Actions runs in dug-21/unimatrix. Canary and stand-in details
 
 ## Final HEAD
 
-This section describes `1f9ed1e013b1d28208d22494fe142723d8f9276f`. The commit that adds it changes only this file and has its own T1 run, whose `t1-evidence` output is given in the tester's return, not here. The Gate 3c rework commit after it changes only files under `product/features/nan-031/` and also has its own run.
+This section describes `1f9ed1e013b1d28208d22494fe142723d8f9276f`. The commit that adds it changes only this file and has its own T1 run, whose `t1-evidence` output is given in the tester's return, not here. Gate 3c rework follows it: `aff5cffb` changes only files under `product/features/nan-031/`; the D-051 change after that adds one Rust test and three `test-counts.json` entries, so it needs its own T1 run.
 
 T1 run [51596362440](https://github.com/dug-21/unimatrix/actions/runs/51596362440), attempt 1: 36 of 36 jobs green, warm cache, 13.7 min. `just t1-evidence` exit 0:
 
@@ -40,7 +40,7 @@ T1-GATE t1-macos-status FAIL pending run=51596362346 sha=1f9ed1e013b1d28208d2249
 | R-13 | Per-file runner loses failures | RN-01 to RN-14; CAN-5 51574596057 | PASS after a test fix | Full |
 | R-14 | UDS test clock | UC-01 to UC-12 | PASS | Full |
 | R-15 | Rebuilds hide a regression | PE-01 to PE-11, PE-15; loss counts below | PASS after a test fix | Full, within the known 2% limit |
-| R-16 | Test file split | PE-12 (no name lost, 10 added), PE-13, PE-14 | PASS | Full |
+| R-16 | Test file split | PE-12 (no name lost, 11 added), PE-13, PE-14 | PASS | Full |
 | R-17 | Contract files disagree | WG-01 to WG-04, VC-07, RR-08, RR-46; 36 jobs map to the registry in 51502558225; full-run fixture captured from it | PASS | Full |
 | R-18 | A macOS hang costs other versions | MW-20 to MW-27, RN-07 to RN-09; CAN-5 on macOS 51574597827: all four versions still ran | PASS | Partial: scenario 5 is a limit |
 | R-19 | T1 over 15 min, or cold cited as warm | VC-15; Timing below | PASS | Full, see the contention note |
@@ -91,6 +91,8 @@ T1-GATE t1-macos-status FAIL pending run=51596362346 sha=1f9ed1e013b1d28208d2249
 | UC-12: 200 repetitions of 3 UDS files, 32 busy loops on 16 cores | 600 file runs, 0 failures |
 | `reachability_requires_every_seed`, 3,000 repetitions after its fix | 0 failures |
 
+After the D-051 change, uncommitted on `aff5cffb`, these were rerun: `rust-test` PASS (7,249 passed, 37 skipped; losses 41, 75 and 42 of 10,000, all printed), `rust-fmt`, `rust-clippy`, `size-ratchet-gate` and `node-test-count` PASS. The whole of `ci-pr` was not repeated.
+
 `ci-pr` marks the tree dirty because this report, `ACCEPTANCE-MAP.md` and `canary-evidence.md` were uncommitted, and because of the untracked directory `product/features/1079/`, which is not part of this feature.
 
 ### Unit and Node tests in T1
@@ -108,18 +110,20 @@ Failed: 0 in every row. Compared by case name on Node 20 (SM-20). The losses are
 
 ### Test-name comparison for the file split (R-16, PE-12)
 
-`cargo nextest list -p unimatrix-server`, names sorted, binary name ignored. Before: merge-base `6ac5c77f`, 5,006 names. After: `8453fc05`, 5,016 names. None lost, 10 added. Full `diff`:
+`cargo nextest list -p unimatrix-server`, names sorted, binary name ignored. Before: merge-base `6ac5c77f`, 5,006 names. After: the tree with the D-051 change, 5,017 names. None lost, 11 added (10 at `8453fc05`; the W-3 guard is the eleventh). Full `diff`:
 
 ```
 136a137
 > count_losses_detects_five_percent
-2239a2241,2243
+446a448
+> every_rate_check_is_selected_by_the_printing_override
+2239a2242,2244
 > loss_rate_four_point_fixture
 > loss_rate_retains_terminal_active_head
 > loss_rate_superseded_but_active
-3377a3382
+3377a3383
 > missing_model_fails_when_ci_set
-3454a3460,3464
+3454a3461,3465
 > rate_exceeded_boundary
 > reachability_lost_seed_fails_after_five_builds
 > reachability_requires_every_seed
@@ -281,8 +285,8 @@ No new GitHub issue was filed.
 
 | ID | Status |
 |---|---|
-| W-3: a renamed `loss_rate_*` test would silently stop printing its count | **Open, non-blocking.** The counts are in the logs of the runs above. A guard would change `scripts/ci/**` and need a new stand-in |
-| W-4: two new test files are not in the `test-counts.json` baseline | **Open, non-blocking.** The baseline is a snapshot of `main` and covers 64 of 100 suites, so other files are missing too |
+| W-3: a renamed `loss_rate_*` test would silently stop printing its count | Closed (D-051). `every_rate_check_is_selected_by_the_printing_override` in `pipeline_seed_rate.rs` fails unless the tests that run a loss-rate check are exactly those the `nextest.toml` override prints. Shown to fail on: a renamed test, a new check with another name, and an override with a changed prefix, a changed binary or no `success-output`. No file under `scripts/ci`, `.github` or `justfile` changed |
+| W-4: new test files are not in the `test-counts.json` baseline | Closed (D-051, by uni-js-dev). `suite-modes.test.js` (10), `run-hook-client.test.js` (19) and `platform-modes.test.js` (11, not named by W-4) are listed; `just node-test-count` PASS, 67 suites, 1,470 tests. Every suite new in nan-031 is now listed. Remaining: 33 of 100 suites, all older than nan-031, are unlisted; 13 listed suites exceed their baseline by 171 cases in total, which could be dropped unnoticed; the guard does not report an unlisted suite |
 | W-5: synthetic evidence fixtures | Closed. Full run from 51502558225 (`32a83954`), skip from 51581745814 (`42c1ba05`). `fixtures/macos-abandoned-run.json` was added with fix 2. Records built inside tests are labelled synthetic |
 
 ## Gaps and limits
