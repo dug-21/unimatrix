@@ -110,7 +110,11 @@ The running server accepts the new value and refuses the old one without a resta
 
 Bundles issued by 0.12.x without `--headless` carry the host token. After the upgrade every one of them gets `401`, and **hook telemetry stops without an error on the client**, so work through the full list of clients. `--headless` bundles keep working.
 
-To avoid a gap for a client, give it a `--headless --mode read-write` bundle on 0.12.x before step 1 (no Admin), then a default bundle in step 4.
+To avoid a gap for a client, give it an interim `--headless --mode read-write` bundle on 0.12.x before step 1 (no Admin), then a default bundle in step 4. Labels are never reused, so the interim and default bundles need different labels, for example `<client>-<slug>-interim` and `<client>-<slug>`. Once the client is attached with its step-4 bundle, revoke the interim token:
+
+```bash
+docker exec <container> unimatrix --project-dir /data client-bundle <slug> --revoke <client>-<slug>-interim
+```
 
 1. **Back up `tokens.json`**, if it exists (it holds hashes, not tokens):
 
@@ -126,6 +130,8 @@ To avoid a gap for a client, give it a `--headless --mode read-write` bundle on 
    docker exec <container> unimatrix --project-dir /data rotate-host-token
    ```
 
+   If this fails with `tokens.lock open failed`, see [Root-owned `tokens.lock`](#root-owned-tokenslock).
+
 4. **Re-issue a bundle for every client of every project**, and attach it:
 
    ```bash
@@ -138,7 +144,41 @@ To avoid a gap for a client, give it a `--headless --mode read-write` bundle on 
 
 Old bundles cannot be restored after step 3, and enabling the host token does not bring them back. Issue new ones.
 
-**Rolling back to 0.12.x.** Those versions reject a `tokens.json` that contains `admin` tokens, and then refuse every scoped token, including `--headless` ones. Stop the server, restore the backup from step 1, and start the old version. Tokens issued after the backup are lost, so re-issue those bundles.
+**Rolling back to 0.12.x.** Those versions reject a `tokens.json` that contains `admin` tokens, and then refuse every scoped token, including `--headless` ones. Stop the server, restore the backup from step 1, and start the old version:
+
+```bash
+docker run --rm -v unimatrix-data:/data busybox \
+  cp -p /data/.unimatrix/<hash>/tokens.json.bak /data/.unimatrix/<hash>/tokens.json
+```
+
+Restoring the backup has two side effects:
+
+- **Tokens revoked after the backup come back to life.** The backup predates those revocations, so each one is valid again. Keep a record of every `--revoke` label you run after step 1, and after the restore run `docker exec <container> unimatrix --project-dir /data client-bundle <slug> --revoke <label>` again for each one.
+- **If step 3 was skipped, old bundles work on every project again.** The host token file is not part of the backup, so its value is unchanged and the old bundles' embedded host token is accepted on every project. Run step 3 before any rollback.
+
+Tokens issued after the backup are lost, so re-issue those bundles.
+
+### Root-owned `tokens.lock`
+
+Running `--headless` or `--revoke` as root on 0.12.x can leave `{data_dir}/tokens.lock` owned by root with mode `0600`. The server user (UID 65532) then cannot open it: `rotate-host-token` (step 3) fails, and every `client-bundle` run (step 4 included) fails, with `tokens.lock open failed`. Re-running the command as the default container user does not clear it, because the lock is opened as it is and not re-owned.
+
+**Step A: complete the command as root.** Running the command with `-u 0` succeeds against the running container, and `tokens.json` and `token` stay owned by UID 65532 with mode `0600`. This applies to step 3 (`rotate-host-token`) and step 4 (`client-bundle`):
+
+```bash
+docker exec -u 0 <container> unimatrix --project-dir /data rotate-host-token
+docker exec -u 0 <container> unimatrix --project-dir /data client-bundle <slug> --label <client>-<slug>
+```
+
+This does not repair the lock. Later non-root commands keep failing until the lock is chowned.
+
+**Step B: fix the lock ownership.** The image is distroless: it has no shell, `chown` or `rm`, so the fix runs from a helper container on the data volume (the same pattern as the `tokens.json` backup):
+
+```bash
+docker run --rm -v unimatrix-data:/data busybox \
+  chown 65532:65532 /data/.unimatrix/<hash>/tokens.lock
+```
+
+After this, the default container user can run `client-bundle` and `rotate-host-token` again.
 
 ---
 
