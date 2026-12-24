@@ -32,8 +32,6 @@ Unimatrix is this project's memory platform — the decisions, patterns, lessons
 3. **ADRs:** if `product/features/{feature-id}/architecture/ADR-INDEX.md` exists, read it and `context_get` every ADR that touches your task. ADRs are binding; only uni-architect may change them — raise conflicts to the scrum master.
 4. **Report it:** your return MUST include `Unimatrix entries consulted: #id, #id, …`. If Unimatrix is unavailable, write `Unimatrix unavailable: <error>` instead — never skip silently.
 
-Gate check (all gates): every agent report under review carries `Unimatrix entries consulted` (or an explicit `unavailable`/`skipped` line). A missing line is a REWORKABLE FAIL.
-
 
 ## Three Gates, One Agent
 
