@@ -5,7 +5,7 @@
 # shellcheck disable=SC2034  # the variables are read by the sourcing scripts
 
 # Plain assignment, so a value in the environment is overwritten. t1-runs.js holds the JS copy.
-T1_MAIN=main
+T1_MAIN=canary/nan-031-main
 ZERO_SHA=0000000000000000000000000000000000000000
 # Always code, decided before the allowlist is read: the allowlist cannot exempt its own change.
 ALWAYS_CODE=('.github/**' 'scripts/ci/**' 'justfile')

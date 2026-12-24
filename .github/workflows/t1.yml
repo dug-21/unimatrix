@@ -14,8 +14,8 @@ permissions:
   contents: read
 
 concurrency:
-  group: t1-${{ github.ref == 'refs/heads/main' && github.sha || github.ref }}
-  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+  group: t1-${{ github.ref == 'refs/heads/canary/nan-031-main' && github.sha || github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/canary/nan-031-main' }}
 
 jobs:
   t1:

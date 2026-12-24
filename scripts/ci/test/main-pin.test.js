@@ -7,7 +7,7 @@ const fs = require('fs');
 const path = require('path');
 const { REPO } = require('../test-support/git-fixture.js');
 
-const NAME = 'main';
+const NAME = 'canary/nan-031-main';
 
 const PLACES = {
   'scripts/ci/change-base.sh': { find: /^.*\bT1_MAIN=.*$/gm, want: [`T1_MAIN=${NAME}`] },

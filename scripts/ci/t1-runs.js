@@ -3,7 +3,7 @@
 
 // Name of the main branch. A constant (ADR-010 #6105): never read from the environment.
 // change-base.sh holds the bash copy.
-const T1_MAIN = 'main';
+const T1_MAIN = 'canary/nan-031-main';
 
 const RUNNING = new Set(['in_progress', 'queued', 'waiting', 'pending', 'requested']);
 const JOB_RE = /^t1 \/ ([a-z0-9-]+)(?: \(os=([^,]+), node=([^)]+)\))?$/;
