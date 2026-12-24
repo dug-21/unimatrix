@@ -40,7 +40,11 @@ Not proven: behaviour on a real fork PR (E4).
 - **W-1, `t1-evidence` on a full run: B, decided by the human in D-049 (accept as built).** ARCH 5 and ADR-014 (#6103 -> #6113) now require an agreeing `t1-gates.json` on full runs. ADR-014 also records the fork-PR exception (D-047). Both ADR indexes updated.
 - **W-2: fixed.** `transport-uds` has 42 cases: 33 from before and 9 added by C9. The permitted macOS loss by case name stays 33.
 
+## Correction after the first real macOS runs
+
+- **R-22 limit (class A).** ARCH 2 said `needs` reports unassigned and superseded jobs both as `cancelled`. Job logs show `abandoned` for the unassigned job (run 51500059621) and `cancelled` for three jobs in cancelled runs (51574596223, 51574595595, 51574594779). Sentence corrected; the limit itself stands. ADR-001 (#6094) makes no claim about `needs`, so it and the index are unchanged.
+
 ## Knowledge Stewardship
 - Queried: mcp__unimatrix__context_briefing and context_search -- the relevant ADRs; nothing prior on escaping file names.
-- Unimatrix entries consulted: #6103, #6078, #6094, #6072, #6086, #6071, #6101, #6088
+- Unimatrix entries consulted: #6103, #6078, #6094, #6072, #6086, #6071, #6101, #6088, #6114
 - Stored: entry #6112 "ADR-006: just t1-main-status is the one answer to 'is main green?'" via context_correct of #6088; entry #6113 "ADR-014: Gate 3c runs just ci-pr and cites a SHA-matched T1 run" via context_correct of #6103
