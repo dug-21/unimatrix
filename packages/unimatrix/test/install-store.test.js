@@ -173,6 +173,17 @@ test("non-linux: no binary copy, no error", () => {
   S.installStore(opts(home, mkSource("1.0.0", process.platform === "linux"), mkProject(), { platform: process.platform === "win32" ? "win32" : process.platform, arch: "x64" }));
 });
 
+test("platform package copied only where the platform has a local mode (nan-031 PD-04f)", posixOnly, () => {
+  const linuxPkg = PLATFORMS[`linux-${process.arch}`];
+  for (const platform of ["linux", "darwin", "freebsd"]) {
+    const home = tmp("is-home-");
+    // required: off Linux nothing is looked up, so a missing or present package never matters
+    S.installStore(opts(home, mkSource("1.0.0", !!linuxPkg), mkProject(), { platform, requireBinary: !!linuxPkg }));
+    const copied = fs.existsSync(path.join(ij(home).packageRoot, "node_modules"));
+    assert.equal(copied, platform === "linux" && !!linuxPkg, platform);
+  }
+});
+
 test("two concurrent inits give one consistent install.json", posixOnly, () => {
   const home = tmp("is-home-"), src = mkSource("1.0.0"), proj = mkProject();
   const code = `require(${JSON.stringify(path.join(__dirname, "..", "lib", "install-store.js"))}).installStore(${JSON.stringify(opts(home, src, proj))})`;

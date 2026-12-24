@@ -37,6 +37,7 @@ const { spawn } = require("child_process");
 
 const { startRealServer, resolveServerBinary } = require("../helpers/real-server");
 const transportUds = require("../../lib/hook-client/transport-uds");
+const { holdUdsDeadline, udsClockEnv } = require("../helpers/uds-clock"); // C9 (ADR-009)
 
 const ENTRY = path.resolve(__dirname, "../../lib/hook-client/index.js");
 const INJECTION_HEADER = "--- Unimatrix Context ---\n";
@@ -53,6 +54,13 @@ after(async () => {
 });
 
 // ── helpers ──────────────────────────────────────────────────────────────
+
+/** C9: success-path describe blocks hold the UDS deadline for their in-process calls. */
+function holdUdsInDescribe() {
+  let restore = null;
+  before(() => { restore = holdUdsDeadline(); });
+  after(() => { if (restore) restore(); });
+}
 
 /** One user/assistant transcript exchange (matches the Layer-2 fixtures). */
 function exchange(tag, n) {
@@ -175,7 +183,7 @@ function spawnClient(event, stdin, extraEnv) {
   delete env.UNIMATRIX_REMOTE_FINGERPRINT;
   if (env.UNIMATRIX_REMOTE_URL) env.UNIMATRIX_REMOTE_FINGERPRINT = server.pinnedFp;
   if (env.UNIMATRIX_REMOTE_URL && !env.UNIMATRIX_PROJECT_ROOT) env.UNIMATRIX_PROJECT_ROOT = server.projectDir; // D-052
-  return runProc(process.execPath, [ENTRY, event], stdin, env);
+  return runProc(process.execPath, [ENTRY, event], stdin, env.UNIMATRIX_REMOTE_URL ? env : udsClockEnv(env));
 }
 
 /** Spawn the compiled FROZEN Rust hook (no `accept`) against the live daemon. */
@@ -263,6 +271,7 @@ function newWarnErrors(before, after) {
 // ── AC-03: live round-trip framing + sync I/O ──────────────────────────────
 
 describe("AC-03 — live UDS round-trip: frames decode, sync trio behaves", { skip: IS_WINDOWS }, () => {
+  holdUdsInDescribe();
   it("test_uds_ping_sync_roundtrip_pong", async () => {
     const res = await server.udsPost({ type: "Ping" }, { sync: true });
     assert.ok(res.ok, "Ping round-trips over the live socket");
@@ -304,6 +313,7 @@ describe("AC-03 — live UDS round-trip: frames decode, sync trio behaves", { sk
 // ── AC-07: transcript_delta over UDS merges into the F2 buffer ──────────────
 
 describe("AC-07 — transcript_delta over UDS merges into the F2 buffer (content)", { skip: IS_WINDOWS }, () => {
+  holdUdsInDescribe();
   it("test_transcript_delta_over_uds_merges_into_f2_buffer", async () => {
     const sid = "ac07-merge";
     let bytes = "";
@@ -319,6 +329,7 @@ describe("AC-07 — transcript_delta over UDS merges into the F2 buffer (content
 // ── AC-06: PreCompact single server-built block over UDS ────────────────────
 
 describe("AC-06 / R-17 — PreCompact single server-built block over UDS", { skip: IS_WINDOWS }, () => {
+  holdUdsInDescribe();
   it("test_uds_precompact_single_server_built_block", async () => {
     const sid = "ac06-single";
     let bytes = "";
@@ -342,6 +353,7 @@ describe("AC-06 / R-17 — PreCompact single server-built block over UDS", { ski
 // ── AC-11 / R-08 s4: frozen Rust hook vs TS client, same daemon ─────────────
 
 describe("AC-11 / R-08 s4 — FROZEN Rust hook e2e vs TS client (byte-identical)", { skip: IS_WINDOWS }, () => {
+  holdUdsInDescribe();
   it("test_frozen_rust_hook_precompact_byte_identical_to_ts_client", async () => {
     // THE deployed-frozen-hook safety proof. The frozen Rust binary sends NO
     // `accept` → the daemon returns typed BriefingContent (never Text), and the
@@ -386,6 +398,7 @@ describe("AC-11 / R-08 s4 — FROZEN Rust hook e2e vs TS client (byte-identical)
 // ── R-01 / R-18: FNF large frame + truncation contract ─────────────────────
 
 describe("R-01 / R-18 — FNF frame size + truncation contract", { skip: IS_WINDOWS }, () => {
+  holdUdsInDescribe();
   it("test_frame_cap_boundary_exact_and_over", () => {
     // The wire cap is byte-shared with wire.rs: exactly 1,048,576 B payload
     // encodes; one byte over rejects BEFORE any write (live framing boundary;
@@ -455,6 +468,7 @@ describe("R-01 / R-18 — FNF frame size + truncation contract", { skip: IS_WIND
 // ── AC-08 / R-12: no-SubagentStop full lifecycle ───────────────────────────
 
 describe("AC-08 / R-12 — full lifecycle with SubagentStop NEVER sent", { skip: IS_WINDOWS }, () => {
+  holdUdsInDescribe();
   it("test_no_subagentstop_full_lifecycle", async () => {
     const sid = "r12-lifecycle";
     const logBefore = server.serverLog();
@@ -486,6 +500,7 @@ describe("AC-08 / R-12 — full lifecycle with SubagentStop NEVER sent", { skip:
 // ── AC-04 / R-10: cross-transport replay, both directions ──────────────────
 
 describe("AC-04 / R-10 — cross-transport replay (both directions), session-id split", { skip: IS_WINDOWS }, () => {
+  holdUdsInDescribe();
   it("test_replay_uds_origin_frames_over_http", async () => {
     // A queue staged with transport-agnostic frames (their UDS origin is
     // immaterial — frames carry no transport state, no `accept`) replays over

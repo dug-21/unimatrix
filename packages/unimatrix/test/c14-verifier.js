@@ -23,6 +23,7 @@ const path = require("path");
 const { spawn } = require("child_process");
 
 const config = require("../lib/hook-client/config.js");
+const { udsClockEnv } = require("./helpers/uds-clock.js");
 const { startStubServer } = require("./helpers/stub-server.js");
 const { makeCaFixture } = require("./helpers/ca-fixture.js");
 
@@ -449,7 +450,7 @@ async function makeUdsIngress(machine) {
   return {
     kind: "local-uds",
     cwd: projectRoot,
-    env: machineEnv(m),
+    env: udsClockEnv(machineEnv(m)),
     socketPath,
     frameCount() { return frames.length; },
     framesSince(n) { return frames.slice(n); },

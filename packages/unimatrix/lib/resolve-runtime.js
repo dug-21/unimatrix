@@ -2,6 +2,7 @@
 
 const fs = require("fs");
 const path = require("path");
+const { supportsMode } = require("./platform-modes.js");
 
 const PLATFORMS = {
   "linux-x64": "@dug-21/unimatrix-linux-x64",
@@ -162,7 +163,7 @@ function resolveRuntime(p) {
   }
 
   const out = { binary: null, clientRoot, binarySource: null, clientSource };
-  if (p.transport !== "local" || p.platform !== "linux") return out;
+  if (p.transport !== "local" || !supportsMode(p.platform, "local")) return out;
 
   const envBin = env.UNIMATRIX_BINARY;
   if (typeof envBin === "string" && envBin !== "") {
