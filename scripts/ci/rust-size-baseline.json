@@ -392,7 +392,7 @@
     },
     "crates/unimatrix-server/src/uds/listener.rs": {
       "kind": "prod",
-      "lines": 10219,
+      "lines": 10212,
       "inline_test_mods": 1
     },
     "crates/unimatrix-server/src/uds/mcp_listener.rs": {
