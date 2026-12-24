@@ -209,12 +209,13 @@ describe("run-hook-client: one process per file", () => {
   it("RN-11: output is one block per file; over 1 MB is neither cut nor blocks", () => {
     const lines = 20000;
     const noisy = (tag) =>
-      'test("noise", () => {});\nfor (let i = 0; i < ' + lines + '; i++) console.log("' + tag + '" + "~".repeat(60) + i);\n';
+      'test("noise", () => {});\nfor (let i = 0; i < ' + lines + '; i++) console.log("' + tag + '" + "^".repeat(60) + i);\n';
     const r = run(suites({ a: noisy("AAA"), b: noisy("BBB") }), { concurrency: 2 });
     assert.equal(r.status, 0, r.out.slice(-2000));
+    // "~" would also match the 8.3 temp path (RUNNER~1) that Windows prints in each file header.
     // node 18 splits a line where a pipe chunk ends, so count characters, not lines.
-    assert.equal(r.out.split("~").length - 1, 2 * lines * 60);
-    const [aFirst, aLast, bFirst, bLast] = ["AAA~", "BBB~"].flatMap((t) => [r.out.indexOf(t), r.out.lastIndexOf(t)]);
+    assert.equal(r.out.split("^").length - 1, 2 * lines * 60);
+    const [aFirst, aLast, bFirst, bLast] = ["AAA^", "BBB^"].flatMap((t) => [r.out.indexOf(t), r.out.lastIndexOf(t)]);
     assert.ok(aFirst >= 0 && bFirst >= 0 && (aLast < bFirst || bLast < aFirst), "blocks are not interleaved");
   });
 
