@@ -409,6 +409,9 @@ impl UsageService {
 
 #[cfg(test)]
 mod usage_tests {
+    // `record_access` writes in a detached task. Wait for it with
+    // `service.flush().await`; never add a fixed sleep (GH #1105).
+
     use super::*;
     use sqlx::Row;
     use unimatrix_store::test_helpers::open_test_store;
@@ -486,8 +489,8 @@ mod usage_tests {
             },
         );
 
-        // Wait for spawn_blocking to complete
-        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+        // Wait for the detached recording task to finish
+        service.flush().await;
 
         let entry = store.get(id).await.expect("get");
         assert!(
@@ -518,7 +521,7 @@ mod usage_tests {
             },
         );
 
-        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+        service.flush().await;
 
         let entry = store.get(id).await.expect("get");
         assert_eq!(entry.helpful_count, 1);
@@ -545,7 +548,7 @@ mod usage_tests {
             },
         );
 
-        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+        service.flush().await;
 
         let entry = store.get(id).await.expect("get");
         assert_eq!(entry.unhelpful_count, 1);
@@ -572,7 +575,7 @@ mod usage_tests {
                 learning_allowed: true,
             },
         );
-        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+        service.flush().await;
 
         // Correct to helpful
         service.record_access(
@@ -590,7 +593,7 @@ mod usage_tests {
                 learning_allowed: true,
             },
         );
-        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+        service.flush().await;
 
         let entry = store.get(id).await.expect("get");
         assert_eq!(entry.helpful_count, 1);
@@ -619,7 +622,7 @@ mod usage_tests {
                     learning_allowed: true,
                 },
             );
-            tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+            service.flush().await;
         }
 
         let entry = store.get(id).await.expect("get");
@@ -648,7 +651,7 @@ mod usage_tests {
                     learning_allowed: true,
                 },
             );
-            tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+            service.flush().await;
         }
 
         let entry = store.get(id).await.expect("get");
@@ -678,7 +681,7 @@ mod usage_tests {
                 learning_allowed: true,
             },
         );
-        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+        service.flush().await;
 
         let entry = store.get(id).await.expect("get");
         assert!(entry.access_count >= 1);
@@ -688,7 +691,6 @@ mod usage_tests {
     #[tokio::test]
     async fn test_record_access_fire_and_forget_returns_quickly() {
         let (service, _store, _dir) = make_usage_service().await;
-        let start = std::time::Instant::now();
         service.record_access(
             &[1, 2, 3],
             AccessSource::McpTool,
@@ -704,12 +706,16 @@ mod usage_tests {
                 learning_allowed: true,
             },
         );
-        let elapsed = start.elapsed();
-        assert!(
-            elapsed.as_millis() < 50,
-            "record_access should return quickly, took {}ms",
-            elapsed.as_millis()
+        // Current-thread runtime: the spawned task cannot run until this test awaits.
+        assert_eq!(
+            service
+                .test_hooks
+                .in_flight
+                .load(std::sync::atomic::Ordering::SeqCst),
+            1,
+            "record_access should return before the recording task finishes"
         );
+        service.flush().await;
     }
 
     #[tokio::test]
@@ -732,7 +738,7 @@ mod usage_tests {
                 learning_allowed: true,
             },
         );
-        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+        service.flush().await;
 
         let rows = sqlx::query("SELECT entry_id FROM feature_entries WHERE feature_id = ?1")
             .bind("vnc-009")
@@ -769,7 +775,7 @@ mod usage_tests {
                 learning_allowed: true,
             },
         );
-        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+        service.flush().await;
 
         let count: i64 = sqlx::query_scalar::<_, i64>(
             "SELECT COUNT(*) FROM feature_entries WHERE feature_id = ?1",
@@ -777,11 +783,15 @@ mod usage_tests {
         .bind("vnc-009")
         .fetch_one(store.write_pool_server())
         .await
-        .unwrap_or(0);
+        .expect("count feature_entries");
         assert_eq!(
             count, 0,
             "restricted agent feature entry should not be recorded"
         );
+
+        // The recording task ran, so the absence above is meaningful.
+        let entry = store.get(id).await.expect("get");
+        assert_eq!(entry.access_count, 1, "access should still be recorded");
     }
 
     /// T-INT-01: Verify confidence is recomputed after recording MCP usage.
@@ -809,7 +819,7 @@ mod usage_tests {
                 learning_allowed: true,
             },
         );
-        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+        service.flush().await;
 
         let entry = store.get(id).await.expect("get");
         assert!(
@@ -842,7 +852,7 @@ mod usage_tests {
                 learning_allowed: true,
             },
         );
-        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+        service.flush().await;
         assert_eq!(store.get(id).await.unwrap().access_count, 1);
 
         // Second call: same agent+entry -> deduped
@@ -861,7 +871,7 @@ mod usage_tests {
                 learning_allowed: true,
             },
         );
-        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+        service.flush().await;
         assert_eq!(
             store.get(id).await.unwrap().access_count,
             1,
@@ -891,7 +901,7 @@ mod usage_tests {
                 learning_allowed: true,
             },
         );
-        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+        service.flush().await;
 
         let entry = store.get(id).await.expect("get");
         assert_eq!(
@@ -922,7 +932,7 @@ mod usage_tests {
                 learning_allowed: true,
             },
         );
-        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+        service.flush().await;
 
         let entry = store.get(id).await.expect("get");
         assert_eq!(
@@ -957,7 +967,7 @@ mod usage_tests {
                 learning_allowed: true,
             },
         );
-        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+        service.flush().await;
 
         let entry = store.get(id).await.expect("get");
         assert_eq!(
@@ -993,7 +1003,7 @@ mod usage_tests {
                 learning_allowed: true,
             },
         );
-        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+        service.flush().await;
         assert_eq!(
             store.get(id).await.unwrap().access_count,
             2,
@@ -1017,7 +1027,7 @@ mod usage_tests {
                 learning_allowed: true,
             },
         );
-        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+        service.flush().await;
         assert_eq!(
             store.get(id).await.unwrap().access_count,
             2,
@@ -1090,8 +1100,8 @@ mod usage_tests {
             },
         );
 
-        // Allow spawn to complete
-        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+        // Wait for the detached recording task to finish
+        service.flush().await;
 
         let row = sqlx::query(
             "SELECT phase FROM feature_entries WHERE feature_id = 'crt-025' AND entry_id = ?1",
@@ -1131,7 +1141,7 @@ mod usage_tests {
             },
         );
 
-        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+        service.flush().await;
 
         let row = sqlx::query(
             "SELECT phase FROM feature_entries WHERE feature_id = 'crt-025-null' AND entry_id = ?1",
@@ -1180,7 +1190,7 @@ mod usage_tests {
                 learning_allowed: true,
             },
         );
-        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+        service.flush().await;
 
         // Step 2: briefing at weight=0 must not increment access_count
         let entry = store.get(entry_id).await.expect("entry");
@@ -1205,7 +1215,7 @@ mod usage_tests {
                 learning_allowed: true,
             },
         );
-        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+        service.flush().await;
 
         // Step 4: dedup slot was not consumed by briefing — context_get must increment by 2
         let entry = store.get(entry_id).await.expect("entry");
@@ -1278,7 +1288,7 @@ mod usage_tests {
                 learning_allowed: true,
             },
         );
-        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+        service.flush().await;
 
         // All entries must remain at access_count = 0
         for id in [id_x, id_y, id_z] {
@@ -1307,7 +1317,7 @@ mod usage_tests {
                 },
             );
         }
-        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+        service.flush().await;
 
         for id in [id_x, id_y, id_z] {
             let entry = store.get(id).await.expect("entry");
@@ -1344,7 +1354,7 @@ mod usage_tests {
                 },
             );
         }
-        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+        service.flush().await;
 
         // access_count must be 0 after both briefing calls
         let entry = store.get(id).await.expect("entry");
@@ -1369,7 +1379,7 @@ mod usage_tests {
                 learning_allowed: true,
             },
         );
-        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+        service.flush().await;
 
         let entry = store.get(id).await.expect("entry");
         assert_eq!(
