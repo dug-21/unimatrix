@@ -6,6 +6,8 @@
 - `crates/unimatrix-server/tests/pipeline_seed_rate.rs` (new, 274)
 - `crates/unimatrix-server/tests/pipeline_common/mod.rs` (new, 355)
 - `scripts/ci/rust-size-baseline.json` (`pipeline_e2e.rs` entry removed by `--tighten`; no other change)
+- `scripts/ci/nextest.toml` (output override for `loss_rate_*`)
+- `scripts/ci/test/quarantine.test.js` (the committed-overrides test only)
 
 No change under `crates/*/src`.
 
@@ -47,7 +49,7 @@ Run once, from a nextest archive, 8 threads, 2,347 s. 7,000 runs, 0 failures, 0 
 `proposed_seed_excluded` and `off_path_identical_to_baseline` assert only absence and have no check.
 
 ## Issues
-1. **Loss counts are not visible in CI.** Under profile `ci`, nextest hides the output of passing tests in both the log and JUnit (checked: 0 `losses=` lines). The test plan expects the counts in the log. It needs a `success-output` override in `scripts/ci/nextest.toml`, which is outside C10. Without it, CI evidence is the JUnit duration plus the rule that a missing model fails when `CI` is set.
+1. **Loss counts in the CI log: fixed.** `scripts/ci/nextest.toml` has a `success-output = "final"` override for the three `loss_rate_*` tests. Checked with the `ci` profile and with `just rust-test` (PASS, 7,248 passed): the printed log shows 69, 32 and 35 losses of 10,000. JUnit still omits the counts. The selftest in `quarantine.test.js` that allowed no overrides now requires exactly this one override with only these two keys; adding `retries`, a `test-group` or a second override to a copy made it fail. `quarantine.test.js`: 26 passed. `just ci-selftest`: 358 passed, 1 failed, outside this component (`RR-07c`, evidence tests, being edited concurrently).
 2. **Pseudocode table error.** It gives `k` = 12 only for `retains_terminal_active_head`; the existing `superseded_but_active` test also uses 12. The code keeps 12 for the test, its probe and its rate check.
 
 ## Differences from the pseudocode

@@ -21,3 +21,10 @@ path = "junit.xml"
 #   [[profile.ci.overrides]]
 #   filter = 'binary_id(=unimatrix-store) & test(=registry::tests::reset)'
 #   test-group = 'serial'
+
+# Not a serial override: prints the loss counts of the three seed-rate checks, which
+# nextest hides for passing tests (nan-031 AC-17). "final" puts them at the end of the
+# log, inside the part that rust-test.sh prints.
+[[profile.ci.overrides]]
+filter = 'binary_id(=unimatrix-server::pipeline_seed_rate) & test(/^loss_rate_/)'
+success-output = "final"

@@ -7,7 +7,9 @@ const T1_MAIN = 'main';
 
 const RUNNING = new Set(['in_progress', 'queued', 'waiting', 'pending', 'requested']);
 const JOB_RE = /^t1 \/ ([a-z0-9-]+)(?: \(os=([^,]+), node=([^)]+)\))?$/;
-const BLOCKING_MODES = new Set(['gating', 'warn']);
+const BLOCKING_MODES = new Set(['scope', 'gating', 'warn']);
+const SHA_RE = /^[0-9a-f]{40}$/;
+const VERDICT = 't1-verdict';
 
 // Pure: choose the run to cite. Returns {blockers, run, others}.
 function select(runs, head) {
@@ -26,6 +28,12 @@ function select(runs, head) {
   return { blockers, run, others };
 }
 
+// Registry id of a job name, also when a skipped job's matrix was never expanded. Else null.
+function jobId(name) {
+  const m = /^t1 \/ ([a-z0-9-]+)(?: \(.*\))?$/.exec(String(name));
+  return m ? m[1] : null;
+}
+
 const cellKey = (id, os, node) => `${id}|${os}|${node === null || node === undefined ? 'null' : node}`;
 
 // Pure: map run jobs onto registry cells. Returns {blockers, rows}.
@@ -34,10 +42,21 @@ function classifyJobs(jobs, registry) {
   const rows = [];
   const byId = new Map(registry.jobs.map((j) => [j.id, j]));
   const seen = new Map();
+  const unexpanded = new Set();
   for (const job of jobs || []) {
     const name = String(job.name || '');
     if (!name.startsWith('t1 / ')) continue;
     const m = JOB_RE.exec(name);
+    const matrix = byId.get(jobId(name));
+    if (job.conclusion === 'skipped' && matrix && matrix.cells.length > 1
+      && !(m && matrix.cells.some((c) => cellKey(matrix.id, c.os, c.node) === cellKey(matrix.id, m[2], m[3])))) {
+      if (!unexpanded.has(matrix.id)) {
+        unexpanded.add(matrix.id);
+        blockers.push(`${matrix.id} skipped (matrix not expanded)`);
+        rows.push({ name: `t1 / ${matrix.id}`, mode: matrix.mode, status: job.status, conclusion: job.conclusion });
+      }
+      continue;
+    }
     const reg = m && byId.get(m[1]);
     if (!reg) {
       blockers.push(`unmapped job ${name}`);
@@ -63,7 +82,9 @@ function classifyJobs(jobs, registry) {
       const key = cellKey(reg.id, c.os, c.node);
       const hits = seen.get(key) || [];
       const label = `${reg.id} (os=${c.os}, node=${c.node})`;
-      if (hits.length === 0) blockers.push(`missing cell ${label}`);
+      if (hits.length === 0) {
+        if (!unexpanded.has(reg.id)) blockers.push(`missing cell ${label}`);
+      }
       else if (hits.length > 1) blockers.push(`duplicate cell ${label}`);
       else if (BLOCKING_MODES.has(reg.mode) && hits[0].conclusion !== 'success') {
         blockers.push(`${hits[0].name} ${hits[0].conclusion || hits[0].status}`);
@@ -78,4 +99,52 @@ function classifyJobs(jobs, registry) {
   return { blockers, rows };
 }
 
-module.exports = { T1_MAIN, select, classifyJobs };
+// Pure: 'scope-skip' only if the jobs prove that no gate ran on a non-code change; 'full' only if every
+// gating and warn cell ran once and succeeded; anything else is 'incomplete'.
+function runKind(jobs, registry) {
+  const byId = new Map();
+  let unknown = false;
+  for (const job of (jobs || []).filter((j) => String(j.name).startsWith('t1 / '))) {
+    const id = jobId(job.name);
+    if (!registry.jobs.some((j) => j.id === id)) unknown = true;
+    if (!byId.has(id)) byId.set(id, []);
+    byId.get(id).push(job);
+  }
+  const of = (id) => byId.get(id) || [];
+  const all = (list, conclusion) => list.length > 0 && list.every((j) => j.conclusion === conclusion);
+  const once = (id) => of(id).length === 1 && all(of(id), 'success');
+  const scopeIds = registry.jobs.filter((j) => j.mode === 'scope').map((j) => j.id);
+  const others = registry.jobs.filter((j) => j.mode !== 'scope' && j.id !== VERDICT);
+
+  if (!once(VERDICT)) return 'incomplete';
+  if (!unknown && scopeIds.length === 1 && once(scopeIds[0]) && others.every((j) => all(of(j.id), 'skipped'))) return 'scope-skip';
+
+  // Runs from before the scope gate have no scope job and may have jobs the registry no longer lists.
+  if (!scopeIds.every((id) => of(id).length === 0 || once(id))) return 'incomplete';
+  const cellRan = (reg, c) => {
+    const hits = of(reg.id).filter((job) => {
+      const m = JOB_RE.exec(job.name);
+      if (!m) return false;
+      return m[2] === undefined ? reg.cells.length === 1 : cellKey(reg.id, m[2], m[3]) === cellKey(reg.id, c.os, c.node);
+    });
+    return hits.length === 1 && hits[0].conclusion === 'success';
+  };
+  const required = others.filter((j) => BLOCKING_MODES.has(j.mode));
+  return required.every((reg) => reg.cells.every((c) => cellRan(reg, c))) ? 'full' : 'incomplete';
+}
+
+// Pure: does t1-gates.json `g` belong to `run` (a `gh run list` row) and agree with `kind`?
+// On a pull_request run its sha is the merge commit, which can never equal the head (D-047). The
+// exception follows the event GitHub reports for the run.
+function manifestAgrees(g, run, kind) {
+  if (!g || typeof g !== 'object' || g.version !== 2) return false;
+  if (g.outcome !== kind || String(g.run_id) !== String(run.databaseId)) return false;
+  if (typeof g.sha !== 'string' || !SHA_RE.test(g.sha)) return false;
+  if (run.event === 'pull_request' ? g.event !== 'pull_request' : g.sha !== run.headSha) return false;
+  const scope = g.scope || {};
+  if (scope.result !== 'success') return false;
+  if (kind !== 'scope-skip') return scope.code === 'true';
+  return scope.code === 'false' && typeof scope.base === 'string' && SHA_RE.test(scope.base);
+}
+
+module.exports = { T1_MAIN, select, classifyJobs, jobId, runKind, manifestAgrees };

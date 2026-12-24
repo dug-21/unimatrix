@@ -308,7 +308,7 @@ Task(subagent_type: "uni-tester",
     1. The new bug-specific tests written by the developer (`cargo test -p <crate> <filter>`)
     2. Push the branch; run `just ci-pr` (fmt, clippy, rust-test, infra-smoke, ...)
     3. Integration suites relevant to the bug area via `just infra-suite "<suites>"` (see USAGE-PROTOCOL.md suite table)
-    4. Wait for T1 on HEAD, then `just t1-evidence` and post the run ID
+    4. Wait for T1 on HEAD, then `just t1-evidence` and post the run ID and the `just t1-macos-status` line
 
     INTEGRATION TEST FAILURE TRIAGE (CRITICAL):
     - CAUSED BY THIS BUG FIX → Report back to Bugfix Leader for rework.
@@ -321,7 +321,7 @@ Task(subagent_type: "uni-tester",
     a specific test), verify that specific test now passes and remove its
     @pytest.mark.xfail marker.
 
-    Return: `just ci-pr` table, `t1-evidence` run ID, any failures,
+    Return: `just ci-pr` table, `t1-evidence` run ID and the `just t1-macos-status` line, any failures,
             integration test counts, any GH Issues filed.")
 ```
 
@@ -344,7 +344,7 @@ Task(subagent_type: "uni-validator",
     Issue: #{issue-number}
 
     Validate FROM ARTIFACTS — read the diff and the tester's already-posted results
-    (its GH Issue comment). Run only `just ci-pr` and `just t1-evidence` (FR-58/D-019);
+    (its GH Issue comment). Run only `just ci-pr`, `just t1-evidence` and `just t1-macos-status` (FR-58/D-019);
     do not run ad-hoc cargo, clippy, or pytest suites yourself. Gate needs `gh` auth;
     branch must be pushed and T1 complete before validation. If the tester's results
     are missing or ambiguous, return REWORKABLE FAIL rather than re-running — the gap
@@ -357,7 +357,10 @@ Task(subagent_type: "uni-validator",
     - No unsafe code introduced
     - Fix is minimal (no unrelated changes included)
     - New test(s) would have caught the original bug
-    - `just t1-evidence` PASS on HEAD
+    - `just t1-evidence` passes on HEAD under the shared rule (run ID cited)
+
+    **Shared rule (T1 evidence):** `just t1-evidence` exit 0 is the pass. Exit 3 (SCOPE-SKIP) is accepted only when the change under review has no code; cite the marker line. For any code change, exit 3 is a blocker. macOS is not part of T1. Report the `just t1-macos-status` line as it is: `missing`, `pending` or `failed` never blocks and is never written as passed. Do not wait for it. Copy the `CI machinery` line into your report.
+
     - Any xfail markers added have corresponding GH Issues
     - If bug was discovered by integration test, that test's xfail marker was removed
     - Knowledge stewardship: investigator, architect, and rust-dev phase comments each contain

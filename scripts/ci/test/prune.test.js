@@ -126,16 +126,25 @@ test('PR-10 a second run passes with the same count', () => using(REAL, (d) => {
   assert.deepStrictEqual(prune(d), first);
 }));
 
-test('SC-25 the prune and t1-scope read an allowlist the same way', () => {
-  for (const text of ['docs/research/**\r\n\r\n', '# c\n docs/research/** ', 'docs/research/**\n/abs/**\n', 'docs/research/**\nx/** # n\n', '\n']) {
+test('SC-25 the prune, t1-scope and t1-range read an allowlist the same way', () => {
+  const good = 'docs/research/**\n';
+  const accepted = [`\n${good}`, ` \t\n${good}`, `${good}\n`, 'docs/research/**', `# c\n${good}`, 'docs/research/**\r\n\r\n', '# c\n docs/research/** '];
+  const invalid = ['.', '*', '**', '/', '**/*.md', ':(top)x', 'crates', 'crates/', '../x/**', 'a/./b/**', 'x/** # note', 'docs/*.txt', 'a b/**',
+    '/abs/**', '!x/**'].map((l) => `${good}${l}\n${good}`);
+  for (const [ok, text] of [...accepted.map((t) => [true, t]), ...[...invalid, '\n', ''].map((t) => [false, t])]) {
     using(text, (d) => {
       fs.writeFileSync(path.join(d, 'docs/research/-rf'), 'changed');
       git(d, 'commit', '-qam', 'c');
-      const s = spawnSync('bash', [path.join(CI_DIR, 't1-scope.sh')], { cwd: d, encoding: 'utf8', env: cleanEnv() }).stdout;
+      const bash = (name, ...args) => spawnSync('bash', [path.join(CI_DIR, name), ...args], { cwd: d, encoding: 'utf8', env: cleanEnv() });
+      const s = bash('t1-scope.sh').stdout;
+      const t = bash('t1-range.sh', git(d, 'rev-parse', 'HEAD~1'), git(d, 'rev-parse', 'HEAD'));
       const p = prune(d);
-      const err = /reason=(allowlist .*)$/m.exec(s);
-      if (err) assert.ok(p.code === 2 && p.out.includes(`${err[1]};`), `${s}${p.out}`);
-      else assert.ok(/^code=false$/m.test(s) && p.code === 0, `${s}${p.out}`);
+      const seen = `${JSON.stringify(text)}\n${s}${t.stdout}${p.out}`;
+      assert.strictEqual(t.status, 0, seen);
+      assert.ok(t.stdout.startsWith(`code=${!ok}\0`), seen);
+      assert.strictEqual(p.code, ok ? 0 : 2, seen);
+      if (ok) assert.match(s, /^code=false$/m, seen);
+      else assert.ok(p.out.includes(`${/reason=(allowlist .*)$/m.exec(s)[1]};`), seen);
     });
   }
 });

@@ -1,70 +1,124 @@
 'use strict';
-// t1-evidence (ADR-014, R-05): Gate 3c citation of the real T1 run on HEAD.
-// Selects the newest T1 run for HEAD, maps every job to a registry cell, and blocks on any
-// missing/duplicate/unmapped cell or non-success gating|warn cell. Exit 0 pass, 1 blocker,
-// 2 tool error (gh missing/unauthenticated, unparsable JSON).
-const fs = require('fs');
+// t1-evidence (nan-025 ADR-014 #6103): Gate 3c citation of the real T1 run on HEAD.
+// Selects the newest T1 run for HEAD and maps every job to a registry cell. Exit 0 pass, 1 blocker,
+// 2 tool error, 3 SCOPE-SKIP: no gate ran, proven by the job list, by t1-gates.json and by a local
+// classification of HEAD with the same base. Never a pass for a code change.
 const path = require('path');
-const { spawnSync } = require('child_process');
 const lib = require('./gate-lib.js');
-const { select, classifyJobs } = require('./t1-runs.js');
+const { reader, spawn } = require('./t1-gh.js');
+const { T1_MAIN, select, classifyJobs, runKind, manifestAgrees } = require('./t1-runs.js');
 
 const GATE = 't1-evidence';
-const REPO = path.resolve(__dirname, '..', '..');
+const MAX_FILES = 20;
+const LIMIT_MIN = 15;
+const MACOS_TIMEOUT_MS = 60000;
+const gh = reader(GATE);
 
-function run(cmd, args) {
-  const r = spawnSync(cmd, args, { cwd: REPO, encoding: 'utf8' });
-  if (r.error || r.status !== 0) {
-    lib.error(GATE, cmd, lib.ghEscape(`${cmd} ${args[0]} ${args[1] || ''} failed: ${(r.stderr || String(r.error || '')).trim().split('\n')[0]}`));
-  }
-  return r.stdout;
+// Pure: the one CI machinery line. The files are untrusted names.
+function machineryLine({ state, reason, files }) {
+  if (state === 'unchanged') return 'CI machinery unchanged';
+  if (state !== 'changed') return `CI machinery unknown, treat as changed: ${lib.oneLine(reason)}`;
+  const shown = files.slice(0, MAX_FILES).map(lib.escName).join(', ');
+  return `CI machinery changed (${files.length} files): ${shown}${files.length > MAX_FILES ? ', ...' : ''}`;
 }
 
-function parse(text, what) {
-  try {
-    return JSON.parse(text);
-  } catch (_) {
-    return lib.error(GATE, 'json', `unparsable ${what}`);
+// Never fails: anything unexpected is "unknown".
+function readMachinery() {
+  const r = spawn('bash', [path.join(__dirname, 'ci-machinery.sh')]);
+  const [state, , reason, ...files] = String(r.stdout || '').split('\0');
+  const ended = files.pop() === '';
+  const shape = state === 'changed' ? files.length > 0 : ['unchanged', 'unknown'].includes(state) && files.length === 0;
+  if (r.error || r.status !== 0 || !ended || !shape) return { state: 'unknown', reason: 'ci-machinery.sh failed', files: [] };
+  return { state, reason, files };
+}
+
+// Information only: macOS is not part of T1.
+function macosLine(head) {
+  const r = spawn(process.execPath, [path.join(__dirname, 't1-macos.js'), 'status', head], { timeout: MACOS_TIMEOUT_MS });
+  const marker = /^T1-GATE t1-macos-status (.+)$/.exec(String(r.stdout || '').trim().split('\n').pop());
+  return `macOS (not part of T1): ${!r.error && [0, 1, 3].includes(r.status) && marker ? marker[1] : 'UNKNOWN'}`;
+}
+
+// Pure. Information only.
+function durationLine({ info, jobs, manifest }) {
+  const verdict = jobs.find((j) => j.name === 't1 / t1-verdict') || {};
+  const minutes = (Date.parse(verdict.completed_at) - Date.parse(info.run_started_at)) / 60000;
+  const cache = manifest && ['warm', 'cold'].includes(manifest.cache) ? manifest.cache : 'unknown';
+  const time = Number.isFinite(minutes) ? minutes.toFixed(1) : '?';
+  return `T1 ${time} min (limit ${LIMIT_MIN}), cache ${cache}, attempt ${info.run_attempt || '?'}${minutes > LIMIT_MIN ? ' OVER' : ''}`;
+}
+
+// The proof of the run: exit 2 if t1-gates.json cannot be fetched, 1 if it contradicts the job list.
+function requireManifest(found, run, kind) {
+  if (found.error) lib.error(GATE, 'manifest', lib.oneLine(found.error));
+  if (!manifestAgrees(found.manifest, run, kind)) lib.fail(GATE, 'manifest', `job list and t1-gates.json disagree run=${run.databaseId}`);
+}
+
+// What `just t1-scope` prints for HEAD, without anything CI or the caller set.
+function localScope() {
+  const env = { ...process.env };
+  for (const k of Object.keys(env)) if (k.startsWith('T1_') || k === 'GITHUB_OUTPUT') delete env[k];
+  const r = spawn('bash', [path.join(__dirname, 't1-scope.sh')], { env });
+  const out = String(r.stdout || '');
+  const get = (key) => (new RegExp(`^${key}=(.*)$`, 'm').exec(out) || [])[1];
+  const code = get('code');
+  if (r.error || r.status !== 0 || !['true', 'false'].includes(code)) lib.error(GATE, 'scope', 'local t1-scope failed');
+  return { code, base: get('base'), reason: get('reason'), paths: out.split('\n').filter((l) => l.startsWith('  ')) };
+}
+
+// Always exits.
+function scopeSkipPath(run, attempt, head) {
+  if (run.event === 'push' && run.headBranch === T1_MAIN) {
+    lib.fail(GATE, 'main-skip', `a skipped push to ${T1_MAIN} is not evidence; run: just t1-main-status`);
   }
+  const found = gh.manifest(run.databaseId);
+  requireManifest(found, run, 'scope-skip');
+  const { base } = found.manifest.scope;
+  const local = localScope();
+  if (local.code !== 'false') {
+    local.paths.forEach((l) => console.log(l));
+    lib.fail(GATE, 'code-change', `local classification is code: ${lib.oneLine(local.reason)}`);
+  }
+  if (local.base !== base) lib.fail(GATE, 'base', `CI base=${base} local base=${local.base}; run: git fetch origin ${T1_MAIN}`);
+  lib.scopeSkip(GATE, `run=${run.databaseId} attempt=${attempt} sha=${head} base=${base} reason=${lib.oneLine(local.reason)}`);
 }
 
 function main() {
-  const auth = spawnSync('gh', ['auth', 'status'], { cwd: REPO, encoding: 'utf8' });
-  if (auth.error || auth.status !== 0) lib.error(GATE, 'prereq', 'BLOCKER gh unavailable or unauthenticated');
-  let registry;
-  try {
-    registry = JSON.parse(fs.readFileSync(process.env.T1_REGISTRY || path.join(__dirname, 't1-registry.json'), 'utf8'));
-    if (!Array.isArray(registry.jobs)) throw new Error('no jobs array');
-  } catch (e) {
-    lib.error(GATE, 'registry', lib.ghEscape(`cannot load registry: ${e.message}`));
-  }
-  const head = run('git', ['rev-parse', 'HEAD']).trim();
+  const head = gh.run('git', ['rev-parse', 'HEAD']).trim();
+  // Before any lookup, so that every later exit shows it. It never changes the exit code.
+  const machinery = readMachinery();
+  console.log(machineryLine(machinery));
+  gh.auth();
+  const registry = gh.registry();
   // No `--commit`: older gh lacks it; select() filters by headSha (absent -> blocker, fail-safe).
-  const wf = process.env.T1_EVIDENCE_FORK === '1' ? 't1-pr.yml' : 't1.yml';
-  const runs = parse(run('gh', ['run', 'list', '--workflow', wf, '--limit', '100',
-    '--json', 'databaseId,status,conclusion,headSha,event,headBranch,createdAt,url']), 'gh run list');
-  const sel = select(runs, head);
+  const sel = select(gh.runs(process.env.T1_EVIDENCE_FORK === '1' ? 't1-pr.yml' : 't1.yml'), head);
   if (!sel.run) {
     sel.blockers.forEach((b) => console.log(`BLOCKER: ${b}`));
     lib.fail(GATE, 'run', lib.ghEscape(sel.blockers[0]));
   }
+  const { run } = sel;
+  const id = String(run.databaseId);
+  const jobs = gh.jobs(id);
+  const info = gh.runInfo(id);
+  const attempt = info.run_attempt || '?';
+  console.log(`run ${id} attempt ${attempt} event ${run.event} ${run.url || ''}`);
   for (const o of sel.others) console.log(`older run ${o.databaseId} (${o.event}) ${o.conclusion}`);
-  const id = String(sel.run.databaseId);
-  // Paginated jobs API, latest attempt per job: `gh run view --json jobs` truncates at 30 jobs.
-  const jobs = parse(`[${run('gh', ['api', '--paginate', `repos/{owner}/{repo}/actions/runs/${id}/jobs?filter=latest&per_page=100`,
-    '--jq', '.jobs[] | {id, name, status, conclusion, run_attempt, started_at, completed_at, html_url}'])
-    .trim().split('\n').filter(Boolean).join(',')}]`, 'gh api jobs');
-  const attempt = run('gh', ['api', `repos/{owner}/{repo}/actions/runs/${id}`, '--jq', '.run_attempt']).trim() || '?';
-  console.log(`run ${id} attempt ${attempt} event ${sel.run.event} ${sel.run.url || ''}`);
+  const kind = runKind(jobs, registry);
+  console.log(macosLine(head));
+  if (kind === 'scope-skip' && !sel.blockers.length) scopeSkipPath(run, attempt, head);
+
   const cls = classifyJobs(jobs, registry);
-  for (const r of cls.rows) console.log(`${r.name.padEnd(56)} ${r.mode.padEnd(11)} ${r.conclusion || r.status}`);
+  for (const r of cls.rows) console.log(`${lib.escName(r.name).padEnd(56)} ${r.mode.padEnd(11)} ${r.conclusion || r.status}`);
+  const found = gh.manifest(id);
+  console.log(durationLine({ info, jobs, manifest: found.manifest }));
   const blockers = [...sel.blockers, ...cls.blockers];
   if (blockers.length) {
-    blockers.forEach((b) => console.log(`BLOCKER: ${lib.ghEscape(b)}`));
+    blockers.forEach((b) => console.log(`BLOCKER: ${lib.escName(b)}`));
     lib.fail(GATE, 'blockers', `${blockers.length} blocker(s) run=${id} sha=${head}`);
   }
-  lib.pass(GATE, `run=${id} attempt=${attempt} sha=${head}`);
+  requireManifest(found, run, 'full');
+  lib.pass(GATE, `run=${id} attempt=${attempt} sha=${head} ci_machinery=${machinery.state}`);
 }
 
 if (require.main === module) main();
-module.exports = { select, classifyJobs };
+module.exports = { select, classifyJobs, machineryLine, durationLine };

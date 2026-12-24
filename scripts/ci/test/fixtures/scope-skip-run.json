@@ -1,0 +1,351 @@
+{
+ "synthetic": "Written by hand for nan-031. Replace this file with the capture of stand-in step 3a (same keys: run = gh run list row, info, jobs, manifest = t1-gates.json) and drop this note.",
+ "run": {
+  "conclusion": "success",
+  "createdAt": "2026-12-24T03:00:00Z",
+  "databaseId": 99000000001,
+  "event": "push",
+  "headBranch": "docs-only",
+  "headSha": "5c1f5c1f5c1f5c1f5c1f5c1f5c1f5c1f5c1f5c1f",
+  "status": "completed",
+  "url": "https://github.com/dug-21/unimatrix/actions/runs/99000000001"
+ },
+ "info": {
+  "run_attempt": 1,
+  "run_started_at": "2026-12-24T03:00:00Z"
+ },
+ "jobs": [
+  {
+   "id": 99000000101,
+   "name": "t1 / scope",
+   "status": "completed",
+   "conclusion": "success",
+   "run_attempt": 1,
+   "started_at": "2026-12-24T03:00:10Z",
+   "completed_at": "2026-12-24T03:00:40Z",
+   "html_url": "https://github.com/dug-21/unimatrix/actions/runs/99000000001/job/99000000101"
+  },
+  {
+   "id": 99000000102,
+   "name": "t1 / build",
+   "status": "completed",
+   "conclusion": "skipped",
+   "run_attempt": 1,
+   "started_at": "2026-12-24T03:00:41Z",
+   "completed_at": "2026-12-24T03:00:41Z",
+   "html_url": "https://github.com/dug-21/unimatrix/actions/runs/99000000001/job/99000000102"
+  },
+  {
+   "id": 99000000103,
+   "name": "t1 / rust-fmt",
+   "status": "completed",
+   "conclusion": "skipped",
+   "run_attempt": 1,
+   "started_at": "2026-12-24T03:00:41Z",
+   "completed_at": "2026-12-24T03:00:41Z",
+   "html_url": "https://github.com/dug-21/unimatrix/actions/runs/99000000001/job/99000000103"
+  },
+  {
+   "id": 99000000104,
+   "name": "t1 / rust-clippy",
+   "status": "completed",
+   "conclusion": "skipped",
+   "run_attempt": 1,
+   "started_at": "2026-12-24T03:00:41Z",
+   "completed_at": "2026-12-24T03:00:41Z",
+   "html_url": "https://github.com/dug-21/unimatrix/actions/runs/99000000001/job/99000000104"
+  },
+  {
+   "id": 99000000105,
+   "name": "t1 / rust-test",
+   "status": "completed",
+   "conclusion": "skipped",
+   "run_attempt": 1,
+   "started_at": "2026-12-24T03:00:41Z",
+   "completed_at": "2026-12-24T03:00:41Z",
+   "html_url": "https://github.com/dug-21/unimatrix/actions/runs/99000000001/job/99000000105"
+  },
+  {
+   "id": 99000000106,
+   "name": "t1 / infra-smoke",
+   "status": "completed",
+   "conclusion": "skipped",
+   "run_attempt": 1,
+   "started_at": "2026-12-24T03:00:41Z",
+   "completed_at": "2026-12-24T03:00:41Z",
+   "html_url": "https://github.com/dug-21/unimatrix/actions/runs/99000000001/job/99000000106"
+  },
+  {
+   "id": 99000000107,
+   "name": "t1 / init-temp-home",
+   "status": "completed",
+   "conclusion": "skipped",
+   "run_attempt": 1,
+   "started_at": "2026-12-24T03:00:41Z",
+   "completed_at": "2026-12-24T03:00:41Z",
+   "html_url": "https://github.com/dug-21/unimatrix/actions/runs/99000000001/job/99000000107"
+  },
+  {
+   "id": 99000000108,
+   "name": "t1 / node-wiring-local",
+   "status": "completed",
+   "conclusion": "skipped",
+   "run_attempt": 1,
+   "started_at": "2026-12-24T03:00:41Z",
+   "completed_at": "2026-12-24T03:00:41Z",
+   "html_url": "https://github.com/dug-21/unimatrix/actions/runs/99000000001/job/99000000108"
+  },
+  {
+   "id": 99000000109,
+   "name": "t1 / parity-layer2",
+   "status": "completed",
+   "conclusion": "skipped",
+   "run_attempt": 1,
+   "started_at": "2026-12-24T03:00:41Z",
+   "completed_at": "2026-12-24T03:00:41Z",
+   "html_url": "https://github.com/dug-21/unimatrix/actions/runs/99000000001/job/99000000109"
+  },
+  {
+   "id": 99000000110,
+   "name": "t1 / contract",
+   "status": "completed",
+   "conclusion": "skipped",
+   "run_attempt": 1,
+   "started_at": "2026-12-24T03:00:41Z",
+   "completed_at": "2026-12-24T03:00:41Z",
+   "html_url": "https://github.com/dug-21/unimatrix/actions/runs/99000000001/job/99000000110"
+  },
+  {
+   "id": 99000000111,
+   "name": "t1 / negative-proof",
+   "status": "completed",
+   "conclusion": "skipped",
+   "run_attempt": 1,
+   "started_at": "2026-12-24T03:00:41Z",
+   "completed_at": "2026-12-24T03:00:41Z",
+   "html_url": "https://github.com/dug-21/unimatrix/actions/runs/99000000001/job/99000000111"
+  },
+  {
+   "id": 99000000112,
+   "name": "t1 / inference-sites",
+   "status": "completed",
+   "conclusion": "skipped",
+   "run_attempt": 1,
+   "started_at": "2026-12-24T03:00:41Z",
+   "completed_at": "2026-12-24T03:00:41Z",
+   "html_url": "https://github.com/dug-21/unimatrix/actions/runs/99000000001/job/99000000112"
+  },
+  {
+   "id": 99000000113,
+   "name": "t1 / toolchain-guard",
+   "status": "completed",
+   "conclusion": "skipped",
+   "run_attempt": 1,
+   "started_at": "2026-12-24T03:00:41Z",
+   "completed_at": "2026-12-24T03:00:41Z",
+   "html_url": "https://github.com/dug-21/unimatrix/actions/runs/99000000001/job/99000000113"
+  },
+  {
+   "id": 99000000114,
+   "name": "t1 / size-ratchet",
+   "status": "completed",
+   "conclusion": "skipped",
+   "run_attempt": 1,
+   "started_at": "2026-12-24T03:00:41Z",
+   "completed_at": "2026-12-24T03:00:41Z",
+   "html_url": "https://github.com/dug-21/unimatrix/actions/runs/99000000001/job/99000000114"
+  },
+  {
+   "id": 99000000115,
+   "name": "t1 / deny",
+   "status": "completed",
+   "conclusion": "skipped",
+   "run_attempt": 1,
+   "started_at": "2026-12-24T03:00:41Z",
+   "completed_at": "2026-12-24T03:00:41Z",
+   "html_url": "https://github.com/dug-21/unimatrix/actions/runs/99000000001/job/99000000115"
+  },
+  {
+   "id": 99000000116,
+   "name": "t1 / ci-selftest",
+   "status": "completed",
+   "conclusion": "skipped",
+   "run_attempt": 1,
+   "started_at": "2026-12-24T03:00:41Z",
+   "completed_at": "2026-12-24T03:00:41Z",
+   "html_url": "https://github.com/dug-21/unimatrix/actions/runs/99000000001/job/99000000116"
+  },
+  {
+   "id": 99000000117,
+   "name": "t1 / node-hook-client (os=${{ matrix.os }}, node=${{ matrix.node }})",
+   "status": "completed",
+   "conclusion": "skipped",
+   "run_attempt": 1,
+   "started_at": "2026-12-24T03:00:41Z",
+   "completed_at": "2026-12-24T03:00:41Z",
+   "html_url": "https://github.com/dug-21/unimatrix/actions/runs/99000000001/job/99000000117"
+  },
+  {
+   "id": 99000000118,
+   "name": "t1 / node-package (os=${{ matrix.os }}, node=${{ matrix.node }})",
+   "status": "completed",
+   "conclusion": "skipped",
+   "run_attempt": 1,
+   "started_at": "2026-12-24T03:00:41Z",
+   "completed_at": "2026-12-24T03:00:41Z",
+   "html_url": "https://github.com/dug-21/unimatrix/actions/runs/99000000001/job/99000000118"
+  },
+  {
+   "id": 99000000119,
+   "name": "t1 / node-audit",
+   "status": "completed",
+   "conclusion": "skipped",
+   "run_attempt": 1,
+   "started_at": "2026-12-24T03:00:41Z",
+   "completed_at": "2026-12-24T03:00:41Z",
+   "html_url": "https://github.com/dug-21/unimatrix/actions/runs/99000000001/job/99000000119"
+  },
+  {
+   "id": 99000000120,
+   "name": "t1 / node-wiring-e2e (os=${{ matrix.os }}, node=${{ matrix.node }})",
+   "status": "completed",
+   "conclusion": "skipped",
+   "run_attempt": 1,
+   "started_at": "2026-12-24T03:00:41Z",
+   "completed_at": "2026-12-24T03:00:41Z",
+   "html_url": "https://github.com/dug-21/unimatrix/actions/runs/99000000001/job/99000000120"
+  },
+  {
+   "id": 99000000121,
+   "name": "t1 / latency (os=${{ matrix.os }}, node=${{ matrix.node }})",
+   "status": "completed",
+   "conclusion": "skipped",
+   "run_attempt": 1,
+   "started_at": "2026-12-24T03:00:41Z",
+   "completed_at": "2026-12-24T03:00:41Z",
+   "html_url": "https://github.com/dug-21/unimatrix/actions/runs/99000000001/job/99000000121"
+  },
+  {
+   "id": 99000000122,
+   "name": "t1 / t1-verdict",
+   "status": "completed",
+   "conclusion": "success",
+   "run_attempt": 1,
+   "started_at": "2026-12-24T03:00:50Z",
+   "completed_at": "2026-12-24T03:01:20Z",
+   "html_url": "https://github.com/dug-21/unimatrix/actions/runs/99000000001/job/99000000122"
+  }
+ ],
+ "manifest": {
+  "version": 2,
+  "outcome": "scope-skip",
+  "sha": "5c1f5c1f5c1f5c1f5c1f5c1f5c1f5c1f5c1f5c1f",
+  "run_id": "99000000001",
+  "event": "push",
+  "scope": {
+   "result": "success",
+   "code": "false",
+   "base": "ba5eba5eba5eba5eba5eba5eba5eba5eba5eba5e",
+   "reason": "all 3 path(s) allowlisted",
+   "guard": ""
+  },
+  "cache": "unknown",
+  "gates": [
+   {
+    "name": "build",
+    "result": "skipped",
+    "mode": "gating"
+   },
+   {
+    "name": "rust-fmt",
+    "result": "skipped",
+    "mode": "gating"
+   },
+   {
+    "name": "rust-clippy",
+    "result": "skipped",
+    "mode": "gating"
+   },
+   {
+    "name": "rust-test",
+    "result": "skipped",
+    "mode": "gating"
+   },
+   {
+    "name": "infra-smoke",
+    "result": "skipped",
+    "mode": "gating"
+   },
+   {
+    "name": "init-temp-home",
+    "result": "skipped",
+    "mode": "gating"
+   },
+   {
+    "name": "node-wiring-local",
+    "result": "skipped",
+    "mode": "gating"
+   },
+   {
+    "name": "parity-layer2",
+    "result": "skipped",
+    "mode": "gating"
+   },
+   {
+    "name": "contract",
+    "result": "skipped",
+    "mode": "gating"
+   },
+   {
+    "name": "negative-proof",
+    "result": "skipped",
+    "mode": "gating"
+   },
+   {
+    "name": "inference-sites",
+    "result": "skipped",
+    "mode": "gating"
+   },
+   {
+    "name": "toolchain-guard",
+    "result": "skipped",
+    "mode": "gating"
+   },
+   {
+    "name": "size-ratchet",
+    "result": "skipped",
+    "mode": "warn"
+   },
+   {
+    "name": "deny",
+    "result": "skipped",
+    "mode": "warn"
+   },
+   {
+    "name": "ci-selftest",
+    "result": "skipped",
+    "mode": "gating"
+   },
+   {
+    "name": "node-hook-client",
+    "result": "skipped",
+    "mode": "gating"
+   },
+   {
+    "name": "node-package",
+    "result": "skipped",
+    "mode": "gating"
+   },
+   {
+    "name": "node-audit",
+    "result": "skipped",
+    "mode": "gating"
+   },
+   {
+    "name": "node-wiring-e2e",
+    "result": "skipped",
+    "mode": "gating"
+   }
+  ]
+ }
+}

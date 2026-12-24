@@ -155,7 +155,9 @@ After code implementation (Stage 3b) and before Gate 3c, run the integration har
 | Schema or storage changes | `lifecycle` (restart persistence), `volume` |
 | Any change at all | `smoke` (minimum gate) |
 
-**Minimum gate requirement:** `just infra-smoke` (inside `just ci-pr`) must pass, and `just t1-evidence` must cite a green T1 run on HEAD before Gate 3c. Full suite run is recommended but not blocking if specific suites are irrelevant to the feature.
+**Minimum gate requirement:** `just infra-smoke` (inside `just ci-pr`) must pass, and `just t1-evidence` must pass on HEAD under the shared rule before Gate 3c. Full suite run is recommended but not blocking if specific suites are irrelevant to the feature.
+
+**Shared rule (T1 evidence):** `just t1-evidence` exit 0 is the pass. Exit 3 (SCOPE-SKIP) is accepted only when the change under review has no code; cite the marker line. For any code change, exit 3 is a blocker. macOS is not part of T1. Report the `just t1-macos-status` line as it is: `missing`, `pending` or `failed` never blocks and is never written as passed. Do not wait for it. Copy the `CI machinery` line into your report.
 
 ### During Bug Fix Sessions
 
@@ -319,7 +321,7 @@ When the bug is fixed in a later PR, remove the `xfail` marker. If the test star
 
 ### uni-validator (Gate 3c)
 
-1. Verify `just ci-pr` (incl. `infra-smoke`) and `just t1-evidence` passed (minimum gate).
+1. Verify `just ci-pr` (incl. `infra-smoke`) passed and `just t1-evidence` passes on HEAD under the shared rule (minimum gate).
 2. Verify any `xfail` markers have corresponding GH Issues.
 3. Verify no tests were deleted or commented out to make the suite pass.
 4. Include integration test results in the gate report.

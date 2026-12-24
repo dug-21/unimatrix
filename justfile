@@ -92,6 +92,11 @@ t1-macos-status sha="":
 t1-evidence:
     node scripts/ci/t1-evidence.js
 
+# Is the main branch green? Reads its newest full T1 run
+[linux]
+t1-main-status:
+    node scripts/ci/t1-main-status.js
+
 [linux]
 parity-drift:
     bash scripts/check-parity-drift.sh
