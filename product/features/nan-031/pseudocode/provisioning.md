@@ -28,9 +28,10 @@ Take only the pin from `f7d1df27`, not its Intel runner change (D-004). With `ru
 ```
 G=t1-prune-noncode
 source gate-lib.sh, change-base.sh
-[ "$CI" = true ] || gate_error G guard "refusing: deletes work-tree files, CI=true only"
+# both needed: dev shells and tools often export CI=true, only a GitHub runner sets the other
+CI != true or GITHUB_ACTIONS != true -> gate_error G guard "refusing: deletes work-tree files, needs CI=true and GITHUB_ACTIONS=true"
 cd to repo top or gate_error
-read_noncode_patterns scripts/ci/noncode-paths.txt || gate_error G allowlist "$NC_ERROR"   # nothing deleted
+read_noncode_patterns scripts/ci/noncode-paths.txt || gate_error G allowlist "allowlist $NC_ERROR; nothing deleted"
 list = mktemp or gate_error
 git ls-files -z -- ':(glob)<each pattern>' > list        rc != 0 -> gate_error G git
 
@@ -55,11 +56,11 @@ gate_pass G "pruned=<total>"
 
 ## Errors
 
-Exit 2 with nothing deleted: not CI, allowlist invalid, code root matched. Exit 2 also on a git or delete error, which fails the job.
+Exit 2 with nothing deleted: `CI` or `GITHUB_ACTIONS` is not `true`, allowlist invalid, code root matched. Exit 2 also on a git or delete error, which fails the job.
 
 ## Key test scenarios
 
-- Without `CI=true`: exit 2, tree untouched.
+- Without `CI=true`, without `GITHUB_ACTIONS=true`, or without both: exit 2, tree untouched.
 - Allowlist gains `scripts/ci/test/**`: exit 2, names files, nothing deleted, no `S` flag in `git ls-files -v`. Same for one line under each other code root and for a bad line after good ones.
 - Invalid allowlist: exit 2, nothing deleted. Same parse result as `t1-scope` on the same file.
 - Symlink pruned, target kept. Second run passes. `git status --porcelain` is empty afterwards.
