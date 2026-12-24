@@ -409,8 +409,7 @@ impl UsageService {
 
 #[cfg(test)]
 mod usage_tests {
-    // `record_access` writes in a detached task. Wait for it with
-    // `service.flush().await`; never add a fixed sleep (GH #1105).
+    // `record_access` writes in a detached task: wait with `flush()`, never a fixed sleep (GH #1105).
 
     use super::*;
     use sqlx::Row;
@@ -488,8 +487,6 @@ mod usage_tests {
                 learning_allowed: true,
             },
         );
-
-        // Wait for the detached recording task to finish
         service.flush().await;
 
         let entry = store.get(id).await.expect("get");
@@ -707,14 +704,9 @@ mod usage_tests {
             },
         );
         // Current-thread runtime: the spawned task cannot run until this test awaits.
-        assert_eq!(
-            service
-                .test_hooks
-                .in_flight
-                .load(std::sync::atomic::Ordering::SeqCst),
-            1,
-            "record_access should return before the recording task finishes"
-        );
+        let hooks = &service.test_hooks;
+        let in_flight = hooks.in_flight.load(std::sync::atomic::Ordering::SeqCst);
+        assert_eq!(in_flight, 1, "write must still be in flight");
         service.flush().await;
     }
 
@@ -1099,8 +1091,6 @@ mod usage_tests {
                 learning_allowed: true,
             },
         );
-
-        // Wait for the detached recording task to finish
         service.flush().await;
 
         let row = sqlx::query(
