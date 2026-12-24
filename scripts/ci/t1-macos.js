@@ -17,6 +17,8 @@ const GH_TIMEOUT_MS = 20000;
 const NOT_REQUIRED = 'not required: non-code change';
 const SCOPES = ['code', 'non-code', 'unknown'];
 const OUTCOMES = ['passed', 'failed', 'missing'];
+// Job results of row 5. `needs` says 'abandoned' when no runner took the job; the jobs API says 'cancelled'.
+const JOB_NOT_RUN = ['cancelled', 'abandoned', 'skipped'];
 const NOT_RUN = [undefined, null, '', 'not-run', 'skipped', 'cancelled'];
 
 function legState(raw) {
@@ -43,8 +45,8 @@ function macosOutcome({ scope, job, legs }) {
   if (code !== 'true' && code !== 'false') return done('unknown', 'missing', 'scope success without a valid code value', true);
   const name = code === 'true' ? 'code' : 'non-code';
   if (name === 'non-code' && jobResult === 'skipped') return done(name, 'missing', NOT_REQUIRED, false);
-  if (name === 'code' && (jobResult === 'cancelled' || jobResult === 'skipped')) {
-    // `needs` cannot tell an unassigned job from a superseded one (R-22, #1068).
+  if (name === 'code' && JOB_NOT_RUN.includes(jobResult)) {
+    // A 'cancelled' job may be unassigned or superseded; `needs` does not say which (R-22, #1068).
     const why = started
       ? 'cancelled after start (superseded, timed out or cancelled)'
       : 'cancelled before provisioning (unassigned or superseded)';

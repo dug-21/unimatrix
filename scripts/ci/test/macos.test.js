@@ -9,6 +9,7 @@ const { spawnSync } = require('child_process');
 const { REPO, CI_DIR, cleanEnv } = require('../test-support/git-fixture.js');
 const { macosOutcome, NOT_REQUIRED } = require('../t1-macos.js');
 const REGISTRY = require('../t1-registry.json');
+const ABANDONED = require('./fixtures/macos-abandoned-run.json');
 
 const SCRIPT = path.join(CI_DIR, 't1-macos.js');
 const LEGS = REGISTRY.macos.cells.flatMap((c) => c.suites.map((suite) => ({ node: c.node, suite })));
@@ -39,8 +40,8 @@ test('MW-02 non-code and skipped -> missing (not required), green', () => {
   assert.deepStrictEqual([...short(v), v.reason], ['non-code', 'missing', false, 'not required: non-code change']);
 });
 
-test('MW-03, MW-04, MW-05, MW-11 cancelled or skipped on code -> missing before any leg is read', () => {
-  for (const result of ['cancelled', 'skipped']) {
+test('MW-03, MW-04, MW-05, MW-11 cancelled, abandoned or skipped on code -> missing before any leg is read', () => {
+  for (const result of ['cancelled', 'abandoned', 'skipped']) {
     const none = outcome('true', result, [], '', '');
     assert.deepStrictEqual([...short(none), none.reason],
       ['code', 'missing', true, 'cancelled before provisioning (unassigned or superseded)']);
@@ -73,7 +74,7 @@ test('MW-08 every leg success -> passed', () => {
 
 test('MW-09 anything else -> missing, unexpected state', () => {
   for (const v of [
-    outcome('false', 'success', []), outcome('false', 'cancelled', []), outcome('true', 'failure', []),
+    outcome('false', 'success', []), outcome('false', 'cancelled', []), outcome('false', 'abandoned', []), outcome('true', 'failure', []),
     outcome('true', 'success', ['odd']), outcome('true', 'success', ['odd', '']), outcome('true', 'odd', []), outcome('true', undefined, []),
     macosOutcome({ scope: { result: 'success', code: 'true' }, job: { result: 'success' } }),
     macosOutcome({ scope: { result: 'success', code: 'true' }, job: { result: 'success' }, legs: [] }),
@@ -88,7 +89,7 @@ test('property: exactly one input shape passes', () => {
   const passed = [];
   for (const result of ['success', 'failure', 'cancelled', 'skipped', undefined]) {
     for (const code of ['true', 'false', '', undefined, 'True', true]) {
-      for (const job of ['success', 'failure', 'cancelled', 'skipped', undefined, 'odd']) {
+      for (const job of ['success', 'failure', 'cancelled', 'abandoned', 'skipped', undefined, 'odd']) {
         for (const a of raws) {
           for (const b of raws) {
             const v = macosOutcome({ scope: { result, code }, job: { result: job, started: 'success' },
@@ -143,6 +144,16 @@ test('MW-03 report: a job that never started is red and missing', () => {
   assert.strictEqual(r.code, 1);
   assert.match(r.last, /^T1-GATE t1-macos-report FAIL missing cancelled before provisioning/);
   assert.match(r.summary, /macOS arm64: missing \(`cancelled before provisioning/);
+});
+
+test('MW-03, MW-11 real run: a job no runner took (needs result abandoned)', () => {
+  assert.strictEqual(ABANDONED.needs['macos-remote'].result, 'abandoned');
+  const r = report({ env: { T1_NEEDS: JSON.stringify(ABANDONED.needs), GITHUB_RUN_ID: ABANDONED.run_id, T1_HEAD_SHA: ABANDONED.head_sha } });
+  const reason = 'cancelled before provisioning (unassigned or superseded)';
+  assert.strictEqual(r.code, 1);
+  assert.strictEqual(r.last, `T1-GATE t1-macos-report FAIL missing ${reason}`);
+  assert.deepStrictEqual([r.record.scope, r.record.outcome, r.record.reason, r.record.sha], ['code', 'missing', reason, ABANDONED.head_sha]);
+  assert.deepStrictEqual(r.record.legs, LEGS.map((l) => ({ ...l, outcome: 'not-run' })));
 });
 
 test('MW-14 hostile text is one inert line', () => {
