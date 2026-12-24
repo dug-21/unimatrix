@@ -364,3 +364,5 @@ M9: Build & Deploy (nan) — parallel track
 | M6 | — | Thin-shell agents (enabled by hooks) |
 | M7 | — | Visual management layer |
 | M8 | — | Multi-project scale |
+
+<!-- nan-031 canary: docs-only change -->

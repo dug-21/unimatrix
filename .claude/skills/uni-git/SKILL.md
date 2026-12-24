@@ -120,3 +120,5 @@ Each worktree contains a full `target/` build directory (~1-2GB). Failing to cle
 - Never commit `.env`, credentials, or build artifacts
 - Never skip pre-commit hooks (`--no-verify`)
 - Feature branches auto-delete after merge
+
+<!-- nan-031 canary: docs-only change -->

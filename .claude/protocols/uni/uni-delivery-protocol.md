@@ -696,3 +696,5 @@ then — close the feature cycle, then run the retro. Strict order: **merge → 
 
 `context_cycle(stop)` is non-purging (ADR-005) and the review never purges, so the post-close retro reads
 an intact buffer. A close before merge, or a retro before close, is a defect.
+
+<!-- nan-031 canary: docs-only change -->
