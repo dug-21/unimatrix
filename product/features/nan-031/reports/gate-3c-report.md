@@ -2,8 +2,65 @@
 
 > Gate: 3c (Final Risk-Based Validation)
 > Date: 2026-12-24
+> HEAD: 4b598bce1785c1934a6dc59479bdedd0e9a175b4 (re-check, rework 2 of 2)
+> Result: REWORKABLE FAIL on one item (public text about S-1). Code, evidence and coverage pass.
+
+## Re-check (rework 2)
+
+| Check | Status | Notes |
+|---|---|---|
+| D-057 prune guard | PASS | Needs `CI=true` and `GITHUB_ACTIONS=true`. With the old guard restored in a scratch copy, PR-02 `GITHUB_ACTIONS` fails |
+| D-060 rate guard | PASS | Call commented out: both guards fail. Whole test deleted: `every_rebuilt_fixture_has_a_rate_check` fails. Call not at line start under the same name: passes, as it should. File restored |
+| DD-9 stand-in repeat | PASS | Steps 0, 1, 2, 3, 3a, 3b, 6, 7 repeated; 3c, 4, 5, CAN-1 to CAN-6 not, with sound reasons. 11 run IDs match branch, SHA and conclusion. No `canary/*` branch on the remote |
+| D-053 in brief | PASS | #2, #9, #10, #18 under Follow-up Validation |
+| D-052 to D-055 human-accepted | PASS | `Decided-by = human`; listed in RISK-COVERAGE-REPORT and below |
+| ADR, ARCHITECTURE, pseudocode match code | PASS (WARN) | ADR-003 #6117 and ADR-INDEX match. SPECIFICATION, brief, strategy and two pseudocode files still cite #6099, which resolves to #6117 |
+| S-1 public text | **FAIL** | Committed files and #1080 comments add no finding detail. PR #1101 does, beyond the permitted wording (D-056). Locations are given in the gate's return, not here |
+| `just ci-pr` on HEAD | PASS | exit 0, 28 gates, 25 PASS, 3 WARN (`size-ratchet`, `deny-advisories`, `deny-licenses`); `infra-smoke` 37/37; `rust-test` 7,251 passed, 37 skipped, losses 36, 87, 35 of 10,000; `negative-proof` a b1 b2 detected. `dirty=true` from untracked `product/features/1079/` |
+| T1 on HEAD | PASS | run 51620502397, 13.8 min (limit 15), cache warm |
+
+### Evidence
+
+```
+T1-GATE t1-evidence PASS run=51620502397 attempt=1 sha=4b598bce1785c1934a6dc59479bdedd0e9a175b4 ci_machinery=changed
+CI machinery changed (47 files): .github/actions/t1-provision/action.yml, .github/workflows/t1-jobs.yml, .github/workflows/t1-macos.yml, .github/workflows/t1-pr.yml, .github/workflows/t1.yml, justfile, scripts/ci/change-base.sh, scripts/ci/ci-machinery.sh, scripts/ci/ci-pr.sh, scripts/ci/gate-lib.js, scripts/ci/gate-lib.sh, scripts/ci/negative-proof-scope.sh, scripts/ci/nextest.toml, scripts/ci/noncode-paths.txt, scripts/ci/noncode-prune.sh, scripts/ci/one-method-guard.js, scripts/ci/rust-size-baseline.json, scripts/ci/t1-evidence.js, scripts/ci/t1-gh.js, scripts/ci/t1-macos-leg.sh, ...
+T1-GATE t1-macos-status FAIL missing run=51620502346 attempt=1 sha=4b598bce1785c1934a6dc59479bdedd0e9a175b4 cancelled before provisioning (unassigned or superseded)
+```
+
+macOS is not part of T1; `missing` is not a pass.
+
+### Accepted by the human (not passes)
+
+| Items | Entry |
+|---|---|
+| #6, #7, #8, #11: fixture only | D-052 |
+| #2, #9, #10, #18 | D-053 |
+| #12, #13, #15: detection limits | D-054 (#12, #13 on #1099) |
+| #14: warm run over 15 min under contention | D-055 (D-062 applies it to the 15.6 min run) |
+
+### Mapping
+All items 1-21 are now mapped: 1 D-047; 2 D-053; 3-5 D-040, D-041; 6-8 D-052; 9, 10 D-053; 11 D-052; 12, 13 D-054; 14 D-055; 15 D-054; 16, 17 closed (D-051); 18 D-053; 19 D-046; 20 D-033; 21 D-015. S-4 D-058, gap E D-059, gap F D-060.
+
+Unmapped (WARN, non-blocking): the D-060 guard's scan limits (`#[ignore]`d rate test; a call that never runs; `reach_loop` or an aliased `build_reachable`) are recorded only in `agents/nan-031-agent-17-rate-guard-report.md`, with no register entry.
+
+## Rework Required (rework 2)
+
+| Issue | Who | What to Fix |
+|---|---|---|
+| PR #1101 text exceeds D-056 on S-1 | coordinator / primary | Reduce it to "log output escaping of untrusted strings"; the human removes prior revisions. No code change or commit |
+
+This was the last rework iteration. The item is new in this pass, not a repeat failure.
+
+## Knowledge Stewardship (rework 2)
+- Queried: `context_briefing`; `context_get` 6117, 6105.
+- Stored: nothing novel to store -- one occurrence of the public-text issue.
+
+---
+
+# Earlier passes (superseded where rework 2 differs)
+
 > HEAD: f01247b2be9854d156ca692bb41348eaf1357664 (re-check, rework 1; first pass was on 8453fc05)
-> Result: PASS for everything except the open unmapped items (2, 6-15, 18), which await a human decision (H4) and are not accepted coverage
+> Result then: PASS except open unmapped items (2, 6-15, 18)
 
 ## Re-check (rework 1)
 
