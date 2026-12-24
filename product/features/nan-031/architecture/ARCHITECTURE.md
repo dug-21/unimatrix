@@ -147,7 +147,7 @@ Do not push between steps 2 and 3. Until step 3 moves `one-method-guard` to the 
 
 **Allowlist decay (SR-06) — ADR-003 #6099.** Every gate job deletes the allowlisted files before running, so a gate that starts needing one by name fails in its own PR. Files found by discovery can vanish without a failure (DD-6, above). Tested on a copy of `61b81ff9` with 13,153 files pruned: identical pass counts for `ci-selftest`, `node-hook-client`, `node-package`, `node-wiring-e2e`, and `inference-sites`, `toolchain-guard`, `node-audit-suites` and `node-test-count` passed. The Rust and infra-001 gates were checked by path search only; the first real run settles them.
 
-## 5. Verdict and evidence — nan-025 ADR-010 #6078, nan-025 ADR-014 #6103
+## 5. Verdict and evidence — nan-025 ADR-010 #6078, nan-025 ADR-014 #6113
 
 The verdict is a closed table: two green rows, everything else red.
 
@@ -171,7 +171,9 @@ The verdict is a closed table: two green rows, everything else red.
 
 | Run on HEAD | Local `t1-scope` | Result |
 |---|---|---|
-| Full, all green | not consulted | 0 PASS |
+| Full, all green, manifest agrees | not consulted | 0 PASS |
+| Full, all green, manifest malformed or contradicting the jobs | not consulted | 1 FAIL |
+| Full or skipped, all green, manifest cannot be downloaded | — | 2 ERROR |
 | Full, anything else; running; none | — | 1 FAIL |
 | Proven scope-skip | non-code, same base | **3 SCOPE-SKIP** |
 | Proven scope-skip | code | 1 FAIL, deciding paths |
@@ -179,9 +181,11 @@ The verdict is a closed table: two green rows, everything else red.
 | Scope-skipped `main` push | — | 1 FAIL, use `just t1-main-status` |
 
 - "Proven" means the job list and `t1-gates.json` agree.
+- **A full green run needs the same agreement (D-049).** The manifest must be version 2, carry the run's `run_id`, say `outcome` `full` and `code` `true` with a successful scope, and pass the SHA check below. This only makes evidence stricter: a manifest never turns a failing job list green, and job blockers are reported first.
+- **If the manifest is missing or expired** (artifacts are kept 90 days), the run can no longer be cited. After a `gh` error, run the command again; otherwise dispatch T1 on the branch.
 - On a fork PR, CI's base matches the local one only when the branch is up to date with `main`. If it is not, evidence fails with the mismatch message.
-- **SHA check on the manifest.** For a scope-skip, `t1-evidence` also requires `sha` in `t1-gates.json` to equal HEAD, except when the selected run's `event`, as GitHub reports it, is `pull_request`. There `sha` is the merge commit and can never equal HEAD. The exception must follow the run's event, not `T1_EVIDENCE_FORK`.
-- **The exception does not weaken evidence.** Every condition of nan-025 ADR-014 (#6103) still applies: GitHub lists the run under HEAD's SHA, the manifest's `run_id` is that run, HEAD classifies as non-code locally, and both bases are equal. Equal bases mean HEAD already contains the `main` commit that was merged in, so the merge commit has the same tree as HEAD (checked in a test repository; the trees differ when the branch is behind, and then the bases differ too). On a fork run `t1-evidence` also requires `event` in the manifest to be `pull_request` and `sha` to be 40 hex digits.
+- **SHA check on the manifest (D-047).** For a full run and for a scope-skip, `t1-evidence` also requires `sha` in `t1-gates.json` to equal HEAD, except when the selected run's `event`, as GitHub reports it, is `pull_request`. There `sha` is the merge commit and can never equal HEAD. The exception must follow the run's event, not `T1_EVIDENCE_FORK`.
+- **The exception does not weaken evidence.** For a scope-skip, every condition of nan-025 ADR-014 (#6113) still applies: GitHub lists the run under HEAD's SHA, the manifest's `run_id` is that run, HEAD classifies as non-code locally, and both bases are equal. Equal bases mean HEAD already contains the `main` commit that was merged in, so the merge commit has the same tree as HEAD (checked in a test repository; the trees differ when the branch is behind, and then the bases differ too). On a fork run `t1-evidence` also requires `event` in the manifest to be `pull_request` and `sha` to be 40 hex digits. A full fork run tests the merge commit, as before this feature.
 - Artifact uploads for `t1-gates` and `t1-macos-status` set `overwrite: true`, so a re-run replaces them.
 
 ### CI machinery line (D-033)

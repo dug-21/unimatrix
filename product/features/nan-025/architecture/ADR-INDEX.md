@@ -26,7 +26,7 @@ Only uni-architect creates, corrects, or deprecates ADRs, or edits this file. If
 | ADR-011 | 6081 | Negative proof | Fail-safe merge-base scope over broad globs (no self-audit); same-job positive control per case (real-code regression in a control = proof ERROR); staged counting shim validated by every proof run; fault-specific assertions; extra globs accepted (D-029); base logic shared with `t1-scope` | active (corrected from #5992 → #5999 → #6001 → #6010 → #6016 → #6021, D-024/D-029; retro: D-046, canary 16, TMPDIR work dir; nan-031: #6047 → #6081) |
 | ADR-012 | 6020 | W0 size ratchet | Node script + baseline; R2/R3/R5 + R1 warn; R4 excluded; CI warn-only; Gate 3b `size-ratchet-gate`: `-M` rename = same file, any other created/grown over-limit file (split products included) FAILs without issue-linked `approved_raises`; fresh merge-base (D-023, D-028, R-32) | active (corrected from #5993 → #6017 → #6019, D-023/R-32/D-028) |
 | ADR-013 | 5994 | cargo-deny | Three checks, per-check warn/deny var, JSON classification; tool errors red | active |
-| ADR-014 | 6103 | Gate 3c contract + retirement | `just ci-pr` + `just t1-evidence` (headSha filtered in code, paginated jobs API); one-time inventory comparison and `${{` grep at Gate 3c; Gate 3b size gate; strict `one-method-guard` (no allow marker), uni-only scope + CLAUDE.md line (D-022); a scope-skip returns exit 3 and is never a pass; prints whether the change touches CI machinery | active (corrected from #5995 → #6004 → #6011 → #6018, D-022/D-023/D-024; retro: t1-evidence gh fixes a5ffb588, D-048/D-049; nan-031: #6048 → #6079 → #6095 → #6103) |
+| ADR-014 | 6113 | Gate 3c contract + retirement | `just ci-pr` + `just t1-evidence` (headSha filtered in code, paginated jobs API); one-time inventory comparison and `${{` grep at Gate 3c; Gate 3b size gate; strict `one-method-guard` (no allow marker), uni-only scope + CLAUDE.md line (D-022); a pass or skip needs an agreeing `t1-gates.json`; a scope-skip returns exit 3 and is never a pass; prints whether the change touches CI machinery | active (corrected from #5995 → #6004 → #6011 → #6018, D-022/D-023/D-024; retro: t1-evidence gh fixes a5ffb588, D-048/D-049; nan-031: #6048 → #6079 → #6095 → #6103 → #6113) |
 
 ## Cross-feature corrections made in this pass
 
@@ -54,4 +54,4 @@ Only uni-architect creates, corrects, or deprecates ADRs, or edits this file. If
 | ADR-003 | 6022 | 6080 | nan-031 AC-08, AC-15 |
 | ADR-010 | 6015 | 6078 | nan-031 D-024 |
 | ADR-011 | 6047 | 6081 | nan-031 ADR-002: shared base logic |
-| ADR-014 | 6048 (then 6079, 6095) | 6103 | nan-031 D-024, D-015, D-033, D-041 |
+| ADR-014 | 6048 (then 6079, 6095, 6103) | 6113 | nan-031 D-024, D-015, D-033, D-041, D-047, D-049 |

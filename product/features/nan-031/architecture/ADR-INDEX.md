@@ -36,7 +36,7 @@ Only uni-architect creates, corrects, or deprecates ADRs, or edits this file. If
 | ADR-009 | 6075 (then 6092, 6093, 6096) | 6098 | W-2: rebuilds can hide a partial regression; claim corrected. D-036: loss-rate check added; 2-point fixtures never rebuilt. D-038: 5 builds in total |
 | ADR-010 | 6100 (then 6102, 6104) | 6105 | Byte check limited to the substituted files; other uses of the name `main` listed. DD-8: run-grouping proof must fail under the old group. DD-9: repeat rule uses the always-code list |
 
-DD-1 to DD-9 are listed in `RISK-TEST-STRATEGY.md`, W-2 in `ALIGNMENT-REPORT.md`. DD-3 needed no ADR change: nan-025 ADR-010 (#6078) and ADR-014 (#6103) already treat `latency` as report-only.
+DD-1 to DD-9 are listed in `RISK-TEST-STRATEGY.md`, W-2 in `ALIGNMENT-REPORT.md`. DD-3 needed no ADR change: nan-025 ADR-010 (#6078) and ADR-014 (#6113) already treat `latency` as report-only.
 
 ## Cross-feature corrections made in this pass
 
@@ -46,6 +46,6 @@ These describe the state once nan-031 merges, and say so. Their rows are in `pro
 |-------|--------|--------|
 | #6064 → #6082 (nan-025 ADR-004) | corrected | Intel macOS cells never shipped; macOS is arm64 and leaves the T1 graph (D-004, D-008, D-015, D-016). CODEOWNERS wording corrected |
 | #6015 → #6078 (nan-025 ADR-010) | amended | Exit 3 and SCOPE-SKIP marker; closed verdict table; manifest and registry v2 (D-024) |
-| #6048 → #6079 → #6095 → #6103 (nan-025 ADR-014) | amended | Scope-skip handling in `t1-evidence`; macOS outside evidence; `CI machinery` line (D-033); skip fixture captured before merge (D-041) |
+| #6048 → #6079 → #6095 → #6103 → #6113 (nan-025 ADR-014) | amended | Scope-skip handling in `t1-evidence`; macOS outside evidence; `CI machinery` line (D-033); skip fixture captured before merge (D-041); `t1-gates.json` must agree on full runs too (D-049); fork-PR SHA exception (D-047) |
 | #6022 → #6080 (nan-025 ADR-003) | amended | `main` grouped by SHA; `t1-macos.yml` added |
 | #6047 → #6081 (nan-025 ADR-011) | amended | Shared base logic; a non-ancestor `before` now runs the proof |

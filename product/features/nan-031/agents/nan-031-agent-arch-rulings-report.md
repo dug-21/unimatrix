@@ -1,6 +1,6 @@
 # Agent Report: nan-031-agent-arch-rulings (uni-architect, Stage 3a)
 
-Rulings on the 11 questions raised in Stage 3a. Only `architecture/ARCHITECTURE.md` changed. The rulings changed no ADR. The Gate 3b follow-up below corrected ADR-006 and its index row.
+Rulings on the 11 questions raised in Stage 3a. Only `architecture/ARCHITECTURE.md` changed. The rulings changed no ADR. The Gate 3b follow-up below corrected ADR-006 and nan-025 ADR-014.
 
 | # | Ruling | Class | ARCH section |
 |---|---|---|---|
@@ -37,10 +37,10 @@ Not proven: behaviour on a real fork PR (E4).
 ## Gate 3b warnings
 
 - **W-1, `t1-main-status`: A.** ARCH 6 already said "proven scope-skip". ARCH 6 and ADR-006 (#6088 -> #6112) now state that the manifest is part of the proof.
-- **W-1, `t1-evidence` on a full run: B, not edited.** ARCH 5 and ADR-014 (#6103) give exit 0 for a full green run without reading `t1-gates.json`; the code also requires it. Needs a DECISIONS entry. Recommended: keep the code and amend the text.
+- **W-1, `t1-evidence` on a full run: B, decided by the human in D-049 (accept as built).** ARCH 5 and ADR-014 (#6103 -> #6113) now require an agreeing `t1-gates.json` on full runs. ADR-014 also records the fork-PR exception (D-047). Both ADR indexes updated.
 - **W-2: fixed.** `transport-uds` has 42 cases: 33 from before and 9 added by C9. The permitted macOS loss by case name stays 33.
 
 ## Knowledge Stewardship
 - Queried: mcp__unimatrix__context_briefing and context_search -- the relevant ADRs; nothing prior on escaping file names.
 - Unimatrix entries consulted: #6103, #6078, #6094, #6072, #6086, #6071, #6101, #6088
-- Stored: entry #6112 "ADR-006: just t1-main-status is the one answer to 'is main green?'" via context_correct of #6088
+- Stored: entry #6112 "ADR-006: just t1-main-status is the one answer to 'is main green?'" via context_correct of #6088; entry #6113 "ADR-014: Gate 3c runs just ci-pr and cites a SHA-matched T1 run" via context_correct of #6103
