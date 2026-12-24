@@ -160,6 +160,8 @@ high-value exception, and the bar is HIGH. `/uni-store-adr` holds the full conve
 
 5. **Constraints Shape Design** — Technical constraints from SCOPE.md aren't afterthoughts — they're primary inputs. Design around them, not despite them.
 
+6. **Modular Files** — You must check modularity requirements: `context_get({"id": 6020, "format": "markdown"})`. Account in ARCHITECTURE.md for any file the design pushes over its limit.
+
 ## Integration Surface Analysis
 
 When a feature touches integration boundaries, document in ARCHITECTURE.md:
@@ -221,6 +223,7 @@ This block is validated by the gate. Missing it causes a REWORKABLE FAIL.
 - [ ] No `ADR-NNN-*.md` files written; every ADR has an ADR-INDEX.md row whose ID resolves to an active entry
 - [ ] ADR-INDEX.md path + ADR IDs included in return
 - [ ] Integration Surface table included for features with cross-boundary concerns
+- [ ] Modularity checked against entry #6020; over-limit files accounted for in ARCHITECTURE.md
 - [ ] No placeholder or TBD sections — flag unknowns as open questions instead
 - [ ] All output files within `product/features/{feature-id}/architecture/`
 - [ ] Called context_briefing before designing and applied relevant prior decisions

@@ -278,7 +278,8 @@ Task(subagent_type: "uni-rust-dev",      ← Rust component (crates/**/*.rs)
     YOUR TASK: Implement {component-1} from validated pseudocode.
     Build test cases per the component test plan.
     Execute component-level tests during development.
-    Keep files modular — no file should exceed 500 lines.
+    You must check modularity requirements: `context_get({"id": 6020, "format": "markdown"})`.
+    Run `just size-ratchet-gate` before handoff.
 
     Files to create/modify: {paths from brief for this component}
 
@@ -319,7 +320,7 @@ Task(subagent_type: "uni-validator",
     - Do test cases match component test plans?
     - Do test cases cover risks from the Risk-Based Test Strategy?
     - Does code compile? Are there stubs or placeholders?
-    - Modularity (capability PL-10 / #693) — NON-BLOCKING: for each production file changed vs the base branch, is its code-line count (tests excluded) <= 1,000 OR no higher than base? A NEW module over cap, or an over-cap file that GREW, is a WARN, never a blocking FAIL on its own.
+    - Modularity (capability PL-10) — rules per entry #6020. Run `just size-ratchet-gate`: exit 1 = FAIL, exit 2 = blocker.
 
     Source documents:
     - product/features/{id}/architecture/ARCHITECTURE.md
