@@ -1,4 +1,4 @@
-"use strict";
+"use strict"; // suite-mode: remote
 
 // nan-024 D-052/D-053: headless env tier honoured only with UNIMATRIX_PROJECT_ROOT
 // containing cwd. Real entry point; a plain TCP listener counts connection attempts.

@@ -1,4 +1,4 @@
-"use strict";
+"use strict"; // suite-mode: local
 
 // ─────────────────────────────────────────────────────────────────────────
 // Layer 2 — LIVE UDS hook listener integration (vnc-027, parity-corpus-uds

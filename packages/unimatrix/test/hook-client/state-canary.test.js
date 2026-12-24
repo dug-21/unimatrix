@@ -1,4 +1,4 @@
-"use strict";
+"use strict"; // suite-mode: remote
 
 /**
  * state-canary.test.js — `stamp_miss` zero-tolerance inheritance-drift canary.

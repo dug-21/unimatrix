@@ -13,7 +13,7 @@ dirty=false
 [ -n "$(git status --porcelain)" ] && dirty=true
 
 GATES=(
-  tools-check toolchain toolchain-guard rust-fmt rust-clippy build-release rust-test
+  tools-check t1-scope toolchain toolchain-guard rust-fmt rust-clippy build-release rust-test
   infra-smoke init-temp-home node-wiring-local parity-layer2 contract
   node-hook-client node-package node-zero-deps node-size node-audit-suites node-test-count
   node-wiring-e2e inference-sites size-ratchet deny ci-selftest one-method-guard negative-proof
@@ -109,12 +109,13 @@ echo
 if [ "$dirty" = true ]; then
   echo "DIRTY TREE: binary-verify ran with dirty=true"
 fi
+echo "t1-scope is information only: ci-pr runs every gate regardless"
 echo "rustc pin: ${RUSTUP_TOOLCHAIN:-unset}; local node: $(node --version 2>/dev/null || echo missing)"
 echo "NOT RUN LOCALLY (cite from T1 run via just t1-evidence):"
-echo "  - node-hook-client macOS/Windows cells"
-echo "  - node-package macOS cells"
-echo "  - node-wiring-e2e macOS/Windows cells"
+echo "  - node-hook-client Windows cells"
+echo "  - node-wiring-e2e Windows cells"
 echo "  - Node versions other than local $(node --version 2>/dev/null || echo node)"
 echo "  - latency (report-only)"
 echo "  - t1-verdict (needs-equality runs only in T1)"
+echo "macOS cells are not part of T1: see just t1-macos-status"
 exit "$worst"

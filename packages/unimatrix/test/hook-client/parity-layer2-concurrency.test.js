@@ -1,4 +1,4 @@
-"use strict";
+"use strict"; // suite-mode: local
 
 // ─────────────────────────────────────────────────────────────────────────
 // AC-10 / FR-26 — Layer 2 concurrency: ≥8 interleaved sessions with injected

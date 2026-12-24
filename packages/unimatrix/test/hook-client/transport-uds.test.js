@@ -1,4 +1,4 @@
-"use strict";
+"use strict"; // suite-mode: local
 
 // transport-uds.js unit suite (vnc-027, test-plan/transport-uds.md).
 // ADRs: ADR-002 (SendResult mapping), ADR-003 (socket lifecycle), ADR-001 §2

@@ -1,4 +1,4 @@
-"use strict";
+"use strict"; // suite-mode: remote
 
 // mcp-bridge.test.js (C2, vnc-039) — unit + behavioral coverage for the
 // stdio<->Streamable-HTTP bridge: stdio framing (R-16), sse-parse (R-04),

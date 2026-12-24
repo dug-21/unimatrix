@@ -31,6 +31,9 @@ inputs:
   node-version:
     description: Node.js version for setup-node
     default: '20'
+  prune-noncode:
+    description: delete allowlisted non-code files before the gate (nan-031 ADR-003 #6099)
+    default: 'true'
 
 outputs:
   rust-cache-hit:
@@ -43,6 +46,9 @@ runs:
     - uses: taiki-e/install-action@b1bff72f9b577aab3eca17ec2d85fb5926c2c457 # v2.90.19
       with:
         tool: just@1.59.0
+    - if: inputs.prune-noncode == 'true'
+      shell: bash
+      run: just t1-prune-noncode
     - if: inputs.nextest-deny == 'true'
       uses: taiki-e/install-action@b1bff72f9b577aab3eca17ec2d85fb5926c2c457 # v2.90.19
       with:

@@ -1,4 +1,4 @@
-"use strict";
+"use strict"; // suite-mode: remote
 
 // C14 verifier — mutation / negative controls (nan-023, ADR-006, R-02, SR-09).
 //

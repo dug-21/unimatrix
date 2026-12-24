@@ -1,4 +1,4 @@
-"use strict";
+"use strict"; // suite-mode: remote
 
 // Unit tests for lib/hook-client/build-request.js (vnc-026, test-plan/build-request.md).
 // Oracle: crates/unimatrix-server/src/uds/hook.rs:440-951 (build_request,

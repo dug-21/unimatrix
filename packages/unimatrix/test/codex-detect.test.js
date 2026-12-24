@@ -1,4 +1,4 @@
-"use strict";
+"use strict"; // suite-mode: remote
 // D-081/D-084 detection matrix through the real init CLI: each row asserts whether Codex hooks.json and
 // config.toml [mcp_servers.unimatrix] were written, and WHERE. Fixture homes only (home-guard); PATH is
 // controlled per row (a stub `codex` only in row 3).

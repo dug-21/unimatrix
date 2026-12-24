@@ -1,4 +1,4 @@
-"use strict";
+"use strict"; // suite-mode: local
 // D-078 assembled (linux local): init from a fake "npx cache" package that carries a platform binary
 // package, delete the cache, then run the LITERAL written hook command through the shell. The launcher
 // preflight resolves the binary from ~/.unimatrix/pkg/<version>/node_modules (binarySource "install");

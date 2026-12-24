@@ -1,4 +1,4 @@
-"use strict";
+"use strict"; // suite-mode: remote
 
 // CLI routing — bin/unimatrix.js `wire` verb, `--harness`, `--dry-run`, and the
 // `--force` handoff into init (nan-023, ADR-005 / #960).

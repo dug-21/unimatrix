@@ -1,0 +1,26 @@
+# Non-code paths (nan-031 ADR-002 #6101): a change is non-code only if every changed path matches a
+# line here. Everything else is code. CI also deletes these files before every gate (ADR-003 #6099).
+# Valid lines: <dir>/**   <dir>/*.md   an exact path ending in .md
+# Any other line makes the whole file invalid, which means code. No trailing comments.
+product/features/**
+product/research/**
+product/workflow/**
+product/goals/**
+product/v2/**
+product/growth/**
+product/*.md
+.claude/agents/**
+.claude/protocols/**
+.claude/skills/**
+.claude/rules/**
+.agents/skills/**
+.opencode/agents/**
+.collective/**
+protocols/**
+skills/**
+docs/research/**
+docs/testing/**
+docs/workflows/**
+docs/planning/**
+CLAUDE.md
+AGENTS.md

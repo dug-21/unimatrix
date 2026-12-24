@@ -1,4 +1,4 @@
-"use strict";
+"use strict"; // suite-mode: remote
 const test = require("node:test");
 const assert = require("node:assert");
 const {

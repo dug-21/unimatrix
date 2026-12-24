@@ -1,4 +1,4 @@
-"use strict";
+"use strict"; // suite-mode: remote
 // D-077 assembled: init writes the MCP entry; spawn it for real (shell:false, like the harness) against a
 // stub platform binary. First stdout byte is the stub's, exit code and signal are mirrored, stderr is
 // banner-free. Fixture homes only (home-guard).

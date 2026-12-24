@@ -1,4 +1,4 @@
-"use strict";
+"use strict"; // suite-mode: remote
 // AC-11 docs grep (D-083): no Rust-form `unimatrix hook` in README / .gemini reference config.
 const test = require("node:test");
 const assert = require("node:assert");

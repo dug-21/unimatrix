@@ -1,4 +1,4 @@
-"use strict";
+"use strict"; // suite-mode: local
 
 // UDS sync-trio stdout parity (vnc-027, parity-corpus-uds layers b/c — AC-03,
 // R-09). Post-reduction event set only (FR-21).

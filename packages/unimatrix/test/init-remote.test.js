@@ -1,4 +1,4 @@
-"use strict";
+"use strict"; // suite-mode: remote
 
 // init-remote.test.js — vnc-026 F3 `init --remote` branch + merge-settings
 // generalization, RE-WIRED for vnc-039 Scope A+B. Covers: ownership-pattern

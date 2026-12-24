@@ -1,23 +1,24 @@
 "use strict";
 
-// Portable hook-client test runner (vnc-026 AC-12 CI).
+// Portable Node test runner (vnc-026 AC-12; per-file runs and suite modes: nan-031).
 //
-// Why this exists: `node --test <directory>` recursive discovery is only
-// available on Node >= 21; the CI matrix targets Node 18/20/22/24 across
-// Linux/macOS/Windows (R-14). Passing an explicit, discovered file list to
-// `node --test` works identically on every targeted version and OS — no shell
-// globbing (which differs between bash and PowerShell), no version-gated
-// directory walking.
+// Why this exists: `node --test <directory>` discovery needs Node >= 21, and CI covers
+// Node 18/20/22/24. An explicit file list works the same on every version and OS.
+//
+// Each file runs in its own `node --test <file>` process, so a hang can be killed and
+// named (nan-031 ADR-007): 180 s per file, plus an optional end time for the whole run in
+// T1_DEADLINE_EPOCH_MS. Files whose `// suite-mode:` the platform does not support
+// (lib/platform-modes.js) are dropped and printed (ADR-005).
 //
 // Selection sets (--set <name>, default "hook-client"):
 //   hook-client (default) -> all test/hook-client/*.test.js EXCEPT the excluded
-//                            set; parallel `node --test`. UNCHANGED behaviour.
+//                            set; files run in parallel.
 //     --include-layer2     -> also include the parity-layer2*.test.js suites
 //                             (requires a cargo-built server binary; real-server.js
 //                              hard-fails — never skips — if absent, per #4452)
 //     --only <substr>      -> run only files whose name contains <substr>
 //   package               -> top-level test/*.test.js (NON-recursive), run
-//                            SERIALLY (`--test-concurrency=1`). Serial is
+//                            SERIALLY (one file at a time). Serial is
 //                            mandatory: several suites inject/remove dirs in the
 //                            shared real skills/ tree and race under the default
 //                            parallelism (#5778). Non-recursive readdir excludes
@@ -26,8 +27,8 @@
 //                            also serial for consistency.
 //   wiring-e2e            -> nan-024 assembled-path suites: init -> read the written
 //                            command -> run it through the harness shell. EXPLICIT file
-//                            list (WIRING_E2E below), serial, runs on ubuntu + macos +
-//                            WINDOWS (no Unix-shape fakes; POSIX-only cases carry their
+//                            list (WIRING_E2E below), serial, runs on every OS,
+//                            WINDOWS included (no Unix-shape fakes; POSIX-only cases carry their
 //                            own win32 skip-guards). These files are claimed here ONLY
 //                            and are excluded from `package` (no double-run).
 //                            wiring-e2e-local.test.js needs the cargo-built server
@@ -38,39 +39,43 @@
 //                            documented exclusion. Exits 1 naming any orphan, so
 //                            a suite added outside a selected directory FAILS CI
 //                            instead of silently escaping it. OS/version-agnostic.
+//                            Also checks every suite-mode declaration
+//                            (helpers/suite-modes.js auditSuites).
 //
 // Windows (durable exclusion, #5781): the top-level `package` and
 // `opencode-plugin` suites hard-code Unix shapes — `#!/bin/sh` fake binaries +
 // chmod 0o755, /bin/true, /bin/echo, /bin/false, bash scripts — so they are
 // Windows-incompatible by construction. On win32 those two sets exit fast (0)
-// with a skip message rather than run and fail; CI never schedules them on a
-// Windows cell. This guard is durable — it does not rely on a workflow comment (t1-jobs.yml).
+// with a skip message rather than run and fail, whatever CI schedules.
 //
-// Excluded from the default hook-client matrix run (documented in
-// .github/workflows/t1-jobs.yml AND enumerated by the audit set below):
+// Excluded from the default hook-client matrix run (enumerated by the
+// audit set below):
 //   * parity-layer2*   -> Layer 2 needs the cargo server; run by the T1
 //                         `parity-layer2` job (`just parity-layer2`) against the build-once binary.
 //   * benchmark-spawn  -> AC-13 perf gate is machine-variant; it owns its own
 //                         job/artifact and must not gate the cross-OS matrix.
 //
-// Exit code mirrors `node --test` (non-zero on any failure) so CI fails honestly.
+// Exit code is non-zero, and the file is named, on any failed, killed or never-started file.
 
-const { spawnSync } = require("child_process");
-// R-09: clear ambient config-dir overrides once; every spawned set inherits the scrubbed env.
+const { spawn, spawnSync } = require("child_process");
+// R-09: clear ambient config-dir overrides once; every spawned file inherits the scrubbed env.
 require("./helpers/home-guard");
 const fs = require("fs");
+const os = require("os");
 const path = require("path");
+const { count } = require("./check-test-count.js");
+const { modeOf, auditSuites } = require("./helpers/suite-modes.js");
+const { supportsMode } = require("../lib/platform-modes.js");
 
+const PKG_DIR = path.join(__dirname, "..");
 const HOOK_CLIENT_DIR = path.join(__dirname, "hook-client");
 const PACKAGE_TEST_DIR = __dirname;
 const OPENCODE_TEST_DIR = path.join(__dirname, "..", "opencode-plugin", "test");
 
-const argv = process.argv.slice(2);
-const includeLayer2 = argv.includes("--include-layer2");
-const onlyIdx = argv.indexOf("--only");
-const onlySubstr = onlyIdx >= 0 ? argv[onlyIdx + 1] : null;
-const setIdx = argv.indexOf("--set");
-const setName = setIdx >= 0 ? argv[setIdx + 1] : "hook-client";
+const FILE_TIMEOUT_MS = 180000;
+const CLOSE_GRACE_MS = 2000; // after exit, for pipes a leaked grandchild still holds
+const KILL_GRACE_MS = 10000; // after a kill, for the exit event
+const MAX_TIMER_MS = 0x7fffffff;
 
 const DEFAULT_EXCLUDE = [/^parity-layer2/, /^benchmark-spawn\.test\.js$/];
 
@@ -92,15 +97,11 @@ function isTestFile(name) {
   return name.endsWith(".test.js");
 }
 
-function included(name) {
+function included(name, onlySubstr, includeLayer2) {
   if (onlySubstr) return name.includes(onlySubstr);
   if (includeLayer2 && name.startsWith("parity-layer2")) return true;
   return !DEFAULT_EXCLUDE.some((re) => re.test(name));
 }
-
-// ── Additive branches for the non-default selection sets ─────────────────────
-// These call process.exit() and never fall through to the hook-client path
-// below, whose selection/invocation lines are preserved byte-for-byte.
 
 function listTestFiles(dir) {
   // Non-recursive: top-level *.test.js only. Naturally excludes helper/fixture
@@ -122,60 +123,239 @@ function packageFiles() {
   return listTestFiles(PACKAGE_TEST_DIR).filter((f) => !w.has(f));
 }
 
-function runWiring() {
-  const present = wiringFiles().filter((f) => fs.existsSync(f));
-  for (const f of wiringFiles()) {
-    if (!fs.existsSync(f)) console.error("run-hook-client: wiring-e2e: not present yet, skipped: " + path.relative(__dirname, f));
+const relName = (f) => path.relative(__dirname, f);
+
+// ── Selection by suite mode ──────────────────────────────────────────────────
+
+/** Split `files` by whether `platform` supports their declared mode. */
+function selectByMode(files, platform) {
+  const out = { kept: [], dropped: [], errors: [] };
+  for (const file of files) {
+    let m;
+    try {
+      m = modeOf(fs.readFileSync(file, "utf8"));
+    } catch (err) {
+      m = { error: err.message };
+    }
+    if (m.error) out.errors.push(relName(file) + ": suite mode: " + m.error);
+    else if (supportsMode(platform, m.mode)) out.kept.push(file);
+    else out.dropped.push("dropped (mode " + m.mode + ", " + platform + "): " + relName(file));
   }
-  if (present.length === 0) {
-    console.error("run-hook-client: no test files selected for set 'wiring-e2e'");
-    process.exit(1);
-  }
-  console.error("run-hook-client: set 'wiring-e2e' selected " + present.length + " suite(s):");
-  for (const f of present) console.error("  " + path.relative(__dirname, f));
-  const result = spawnSync(process.execPath, ["--test", "--test-concurrency=1", ...present], { stdio: "inherit" });
-  if (result.error) {
-    console.error("run-hook-client: failed to spawn node --test: " + result.error.message);
-    process.exit(1);
-  }
-  process.exit(result.status === null ? 1 : result.status);
+  return out;
 }
 
-function runSerial(label, dir, filesOverride) {
+/** Epoch milliseconds, or null when unset. A bad value throws: never read as "no limit". */
+function parseDeadline(value) {
+  if (value === undefined) return null;
+  if (!/^\d{13}$/.test(value)) {
+    throw new Error("invalid T1_DEADLINE_EPOCH_MS '" + value + "' (want 13 digits, epoch milliseconds)");
+  }
+  return Number(value);
+}
+
+// ── One process per file ─────────────────────────────────────────────────────
+
+/** Kill a child and its descendants. POSIX children lead their own process group. */
+function killTree(child) {
+  if (!child.pid) return;
+  if (process.platform === "win32") {
+    spawnSync("taskkill", ["/PID", String(child.pid), "/T", "/F"], { stdio: "ignore", timeout: 10000 });
+    return;
+  }
+  try {
+    process.kill(-child.pid, "SIGKILL");
+  } catch (_e) {
+    // ESRCH: the group is already gone
+  }
+}
+
+/**
+ * Run each file as `node --test <file>`, at most `concurrency` at a time.
+ * Resolves to 0 only if every file started, had tests, and passed.
+ */
+function runFiles(files, { concurrency = 1, fileTimeoutMs = FILE_TIMEOUT_MS, deadline = null } = {}) {
+  return new Promise((resolve) => {
+    const queue = files.slice();
+    const running = new Map(); // child -> { rel, deadlineHit }
+    const failed = [];
+    let ran = 0;
+    let stopped = false;
+    let deadlineTimer = null;
+    const say = (line) => process.stdout.write(line + "\n");
+    const env = { ...process.env };
+    // A nested `node --test` that inherits this reports to the outer runner and exits 0.
+    delete env.NODE_TEST_CONTEXT;
+
+    const signals = ["SIGINT", "SIGTERM", "SIGHUP"];
+    const onSignal = (sig) => {
+      for (const [child, run] of running) {
+        killTree(child);
+        say(sig + ": killed " + run.rel);
+      }
+      process.exit(128 + os.constants.signals[sig]);
+    };
+    for (const s of signals) process.on(s, onSignal);
+
+    function fail(rel, line) {
+      failed.push(rel);
+      return line + "\n";
+    }
+
+    function start(file) {
+      const rel = relName(file);
+      let sites;
+      try {
+        sites = count(fs.readFileSync(file, "utf8"));
+      } catch (err) {
+        process.stdout.write(fail(rel, "FAILED " + rel + " (" + err.message + ")"));
+        return;
+      }
+      if (sites === 0) {
+        process.stdout.write(fail(rel, "FAILED " + rel + " (no tests: no it() or test() call)"));
+        return;
+      }
+      ran += 1;
+      const run = { rel, deadlineHit: false };
+      const chunks = [];
+      let timedOut = false;
+      let settled = false;
+      let graceTimer = null;
+      const child = spawn(process.execPath, ["--test", file], {
+        stdio: ["ignore", "pipe", "pipe"],
+        detached: process.platform !== "win32",
+        env,
+      });
+      running.set(child, run);
+
+      const settle = (problem) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(fileTimer);
+        clearTimeout(graceTimer);
+        child.stdout.destroy();
+        child.stderr.destroy();
+        child.unref();
+        running.delete(child);
+        let tail = "";
+        if (run.deadlineHit) failed.push(rel);
+        else if (timedOut) tail = fail(rel, "TIMEOUT " + rel + " after " + fileTimeoutMs / 1000 + " s");
+        else if (problem) tail = fail(rel, "FAILED " + rel + " (" + problem + ")");
+        const body = Buffer.concat(chunks).toString("utf8");
+        process.stdout.write("== " + rel + "\n" + body + (body && !body.endsWith("\n") ? "\n" : "") + tail);
+        next();
+      };
+      run.kill = () => {
+        killTree(child);
+        clearTimeout(graceTimer);
+        graceTimer = setTimeout(() => settle("did not exit after a kill"), KILL_GRACE_MS);
+      };
+      const fileTimer = setTimeout(() => {
+        timedOut = true;
+        run.kill();
+      }, fileTimeoutMs);
+
+      child.stdout.on("data", (c) => chunks.push(c));
+      child.stderr.on("data", (c) => chunks.push(c));
+      child.on("error", (err) => settle("spawn error: " + err.message));
+      child.on("exit", (code, signal) => {
+        if (settled) return;
+        const problem = code !== 0 || signal ? "exit " + code + " signal " + signal : null;
+        clearTimeout(fileTimer);
+        clearTimeout(graceTimer);
+        child.on("close", () => settle(problem));
+        graceTimer = setTimeout(() => {
+          killTree(child);
+          settle(problem);
+        }, CLOSE_GRACE_MS);
+      });
+    }
+
+    function next() {
+      while (!stopped && queue.length > 0 && running.size < concurrency) start(queue.shift());
+      if (running.size > 0 || (queue.length > 0 && !stopped)) return;
+      clearTimeout(deadlineTimer);
+      for (const s of signals) process.removeListener(s, onSignal);
+      for (const f of queue) say("never started: " + relName(f));
+      say("ran " + ran + " file(s), failed " + failed.length + (failed.length ? ": " + failed.join(", ") : ""));
+      resolve(failed.length > 0 || queue.length > 0 ? 1 : 0);
+    }
+
+    function onDeadline() {
+      stopped = true;
+      say("DEADLINE reached (T1_DEADLINE_EPOCH_MS)");
+      for (const run of running.values()) {
+        run.deadlineHit = true;
+        say("DEADLINE " + run.rel + " still running");
+        run.kill();
+      }
+    }
+
+    if (deadline !== null) {
+      const left = deadline - Date.now();
+      if (left <= 0) onDeadline();
+      else deadlineTimer = setTimeout(onDeadline, Math.min(left, MAX_TIMER_MS));
+    }
+    next();
+  });
+}
+
+/** node's own default for `node --test`. */
+function defaultConcurrency() {
+  const cpus = typeof os.availableParallelism === "function" ? os.availableParallelism() : os.cpus().length;
+  return Math.max(1, cpus - 1);
+}
+
+/** Select by mode, then run. Returns the exit code. */
+async function runSelected(label, files, concurrency) {
+  const sel = selectByMode(files, process.platform);
+  for (const e of sel.errors) console.error("run-hook-client: " + e);
+  if (sel.errors.length > 0) return 1;
+  for (const d of sel.dropped) console.error("run-hook-client: " + d);
+  if (sel.kept.length === 0) {
+    console.error("run-hook-client: no test files selected for set '" + label + "' on " + process.platform);
+    return 1;
+  }
+  let deadline;
+  try {
+    deadline = parseDeadline(process.env.T1_DEADLINE_EPOCH_MS);
+  } catch (err) {
+    console.error("run-hook-client: " + err.message);
+    return 1;
+  }
+  console.error("run-hook-client: set '" + label + "' selected " + sel.kept.length + " suite(s):");
+  for (const f of sel.kept) console.error("  " + relName(f));
+  return runFiles(sel.kept, { concurrency, deadline });
+}
+
+function runWiring() {
+  const present = [];
+  for (const f of wiringFiles()) {
+    if (fs.existsSync(f)) present.push(f);
+    else console.error("run-hook-client: wiring-e2e: not present yet, skipped: " + relName(f));
+  }
+  return runSelected("wiring-e2e", present, 1);
+}
+
+function runSerial(label, listFiles) {
   if (process.platform === "win32") {
     // Durable Windows exclusion (#5781): these suites hard-code Unix shapes
     // (#!/bin/sh, chmod, /bin/true, bash). Skip cleanly instead of failing.
     console.error(
       "run-hook-client: skipping '" + label + "' set on win32 — top-level " +
-        "suites are Unix-only (#5781); this set runs on ubuntu/macos cells only."
+        "suites are Unix-only (#5781)."
     );
-    process.exit(0);
+    return 0;
   }
-  let files;
-  try {
-    files = filesOverride ? filesOverride() : listTestFiles(dir);
-  } catch (err) {
-    console.error("run-hook-client: cannot read " + dir + ": " + err.message);
-    process.exit(1);
-  }
-  if (files.length === 0) {
-    console.error("run-hook-client: no test files selected for set '" + label + "'");
-    process.exit(1);
-  }
-  console.error(
-    "run-hook-client: set '" + label + "' selected " + files.length + " suite(s):"
-  );
-  for (const f of files) console.error("  " + path.relative(__dirname, f));
-  const result = spawnSync(
-    process.execPath,
-    ["--test", "--test-concurrency=1", ...files],
-    { stdio: "inherit" }
-  );
-  if (result.error) {
-    console.error("run-hook-client: failed to spawn node --test: " + result.error.message);
-    process.exit(1);
-  }
-  process.exit(result.status === null ? 1 : result.status);
+  return runSelected(label, listFiles(), 1);
+}
+
+function runHookClient(onlySubstr, includeLayer2) {
+  const files = fs
+    .readdirSync(HOOK_CLIENT_DIR)
+    .filter((name) => isTestFile(name) && included(name, onlySubstr, includeLayer2))
+    .sort()
+    .map((name) => path.join(HOOK_CLIENT_DIR, name));
+  return runSelected("hook-client", files, defaultConcurrency());
 }
 
 // Orphan-suite guard (bug #995, lesson #5781). Every *.test.js under test/ and
@@ -236,7 +416,7 @@ function runAudit() {
   if (doubled.length > 0) {
     console.error("run-hook-client: FAIL — suite(s) claimed by both package and wiring-e2e:");
     for (const f of doubled) console.error("  " + path.relative(__dirname, f));
-    process.exit(1);
+    return 1;
   }
 
   console.error(
@@ -249,44 +429,40 @@ function runAudit() {
         "selection set (add them to a --set or the documented exclusion list):"
     );
     for (const f of orphans) console.error("  " + path.relative(__dirname, f));
-    process.exit(1);
+    return 1;
   }
-  console.error("run-hook-client: audit PASS — every suite is selected or excluded.");
-  process.exit(0);
+  const packageRel = (f) => path.relative(PKG_DIR, f).split(path.sep).join("/");
+  const findings = auditSuites(all.map((f) => ({ rel: packageRel(f), text: fs.readFileSync(f, "utf8") })));
+  if (findings.length > 0) {
+    console.error("run-hook-client: FAIL — suite-mode audit, " + findings.length + " finding(s):");
+    for (const f of findings) console.error("  " + f);
+    return 1;
+  }
+  console.error("run-hook-client: audit PASS — every suite is selected or excluded, and every suite mode is right.");
+  return 0;
 }
 
-if (setName === "package") runSerial("package", PACKAGE_TEST_DIR, packageFiles);
-if (setName === "wiring-e2e") runWiring();
-if (setName === "opencode-plugin") runSerial("opencode-plugin", OPENCODE_TEST_DIR);
-if (setName === "audit") runAudit();
-if (setName !== "hook-client") {
-  console.error("run-hook-client: unknown --set '" + String(setName) + "'");
-  process.exit(1);
+async function main(argv) {
+  const valueOf = (flag) => argv[argv.indexOf(flag) + 1];
+  const set = argv.includes("--set") ? valueOf("--set") : "hook-client";
+  if (set === "package") return runSerial(set, packageFiles);
+  if (set === "wiring-e2e") return runWiring();
+  if (set === "opencode-plugin") return runSerial(set, () => listTestFiles(OPENCODE_TEST_DIR));
+  if (set === "audit") return runAudit();
+  if (set === "hook-client") {
+    return runHookClient(argv.includes("--only") ? valueOf("--only") : null, argv.includes("--include-layer2"));
+  }
+  console.error("run-hook-client: unknown --set '" + String(set) + "'");
+  return 1;
 }
 
-// ── Default set: hook-client. Selection/invocation preserved byte-for-byte. ──
-
-const files = fs
-  .readdirSync(HOOK_CLIENT_DIR)
-  .filter(isTestFile)
-  .filter(included)
-  .sort()
-  .map((name) => path.join(HOOK_CLIENT_DIR, name));
-
-if (files.length === 0) {
-  console.error("run-hook-client: no test files selected");
-  process.exit(1);
+if (require.main === module) {
+  // Exit only after both streams are flushed: pipes are asynchronous on some platforms.
+  const quit = (code) => process.stdout.write("", () => process.stderr.write("", () => process.exit(code)));
+  main(process.argv.slice(2)).then(quit, (err) => {
+    console.error("run-hook-client: " + (err && err.stack ? err.stack : err));
+    quit(1);
+  });
 }
 
-console.error("run-hook-client: selected " + files.length + " suite(s):");
-for (const f of files) console.error("  " + path.relative(__dirname, f));
-
-const result = spawnSync(process.execPath, ["--test", ...files], {
-  stdio: "inherit",
-});
-
-if (result.error) {
-  console.error("run-hook-client: failed to spawn node --test: " + result.error.message);
-  process.exit(1);
-}
-process.exit(result.status === null ? 1 : result.status);
+module.exports = { runFiles, parseDeadline, selectByMode, runSelected, walkTestFiles, FILE_TIMEOUT_MS };

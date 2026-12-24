@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # negative-proof-scope (ADR-011 #6021): decide whether the negative proof must run.
-# base = merge-base origin/main HEAD (or event.before on a main push); diff --no-renames
+# base = change_base (merge-base with origin/main, or event.before on a main push); diff --no-renames
 # over the :(glob) pathspecs in negative-proof-paths.txt. Any evaluation error -> run=true
 # (fail-safe). Never exits non-zero for evaluation errors.
 # Env: NP_EVENT, NP_REF, NP_BEFORE (workflow env), GITHUB_OUTPUT (optional).
@@ -8,6 +8,8 @@
 set -uo pipefail
 # shellcheck source=scripts/ci/gate-lib.sh
 source "$(dirname "${BASH_SOURCE[0]}")/gate-lib.sh"
+# shellcheck source=scripts/ci/change-base.sh
+source "$(dirname "${BASH_SOURCE[0]}")/change-base.sh"
 
 emit() {
   echo "run=$1"
@@ -33,16 +35,13 @@ while IFS= read -r line || [ -n "$line" ]; do
 done < "$P"
 [ "${#specs[@]}" -gt 0 ] || fail_safe "empty path file"
 
-ZERO=0000000000000000000000000000000000000000
-if [ "${NP_REF:-}" = refs/heads/main ] && [ "${NP_EVENT:-}" = push ]; then
-  base="${NP_BEFORE:-}"
-  { [ -n "$base" ] && [ "$base" != "$ZERO" ]; } || fail_safe "no before sha on main push"
-  git cat-file -e "$base^{commit}" 2>/dev/null || fail_safe "before sha not present"
-else
-  git rev-parse --verify -q origin/main >/dev/null || fail_safe "origin/main unavailable (shallow clone?)"
-  base="$(git merge-base origin/main HEAD 2>/dev/null)" || fail_safe "no merge-base"
-  [ -n "$base" ] || fail_safe "empty merge-base"
-fi
+# Own policy, on purpose not the same as t1-scope.sh: a dispatch diffs against the merge-base
+# (a no-op on main) and an empty diff is run=false. t1-scope.sh treats both as code.
+ev="${NP_EVENT:-}"
+[ "$ev" = workflow_dispatch ] && ev=""
+change_base "$ev" "${NP_REF:-}" "${NP_BEFORE:-}"
+[ "$CB_KIND" = base ] || fail_safe "$CB_REASON"
+base="$CB_BASE"
 
 changed="$(git diff --name-only --no-renames "$base" HEAD -- "${specs[@]}")" || fail_safe "git diff failed"
 
@@ -59,7 +58,7 @@ fi
 echo "changed machinery paths:"
 n=0
 while IFS= read -r l; do
-  echo "  path: $(gh_escape "$l")"
+  echo "  path: $(esc_path "$l")"
   n=$((n + 1))
 done <<<"$changed"
 emit true "$n machinery paths"

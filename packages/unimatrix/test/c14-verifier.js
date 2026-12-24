@@ -24,6 +24,7 @@ const { spawn } = require("child_process");
 
 const config = require("../lib/hook-client/config.js");
 const { udsClockEnv } = require("./helpers/uds-clock.js");
+const { requireLocalMode } = require("./helpers/linux-local.js");
 const { startStubServer } = require("./helpers/stub-server.js");
 const { makeCaFixture } = require("./helpers/ca-fixture.js");
 
@@ -411,6 +412,7 @@ function shortUdsTmpBase() {
  * isolation is preserved by mkdtemp's unique suffix. See shortUdsTmpBase.
  */
 async function makeUdsIngress(machine) {
+  requireLocalMode("makeUdsIngress");
   const m = machine || makeMachine();
   const home = m.home;
   const projectRoot = m.root;

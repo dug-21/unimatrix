@@ -1,4 +1,4 @@
-"use strict";
+"use strict"; // suite-mode: remote
 // wiring-e2e (nan-024 AC-01/04/07, R-17/18/26/34/37/38/39): init -> read the WRITTEN command ->
 // run it through the real harness shell(s) -> assert the stub endpoint saw the observation.
 // Cloud attach (works on ubuntu/macos/windows); HOME has a space; HTTPS stub + NODE_EXTRA_CA_CERTS.

@@ -1,4 +1,4 @@
-"use strict";
+"use strict"; // suite-mode: remote
 
 // Test plan: test-plan/observe-403-client.md (vnc-050 C6c, AC-18, R-17, HD 10).
 // Spawns the REAL hook entry per event against the shared stub server

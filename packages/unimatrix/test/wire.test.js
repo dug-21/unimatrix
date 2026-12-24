@@ -1,4 +1,4 @@
-"use strict";
+"use strict"; // suite-mode: remote
 const { winSymlink, winModes, anySkip } = require("./helpers/linux-local.js");
 const H = require("./helpers/e2e-harness.js");
 const { certSkip } = H;

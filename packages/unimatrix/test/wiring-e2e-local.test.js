@@ -1,4 +1,4 @@
-"use strict";
+"use strict"; // suite-mode: local
 // wiring-e2e (linux local, AC-07): init with the BUILT server (cargo build --release), then run the
 // literal written hook command through the harness shells and read the stored observation from the
 // server's own SQLite store. A stub binary cannot store an observation, so this needs the real build.

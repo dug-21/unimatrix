@@ -1,4 +1,4 @@
-"use strict";
+"use strict"; // suite-mode: remote
 // nan-024 R-32: last-hook.json write (ADR-004).
 const { describe, it, beforeEach, afterEach } = require("node:test");
 const assert = require("assert");

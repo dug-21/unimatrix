@@ -1,4 +1,4 @@
-"use strict";
+"use strict"; // suite-mode: remote
 
 // vnc-050 R-07 scenarios 2 + 3 (SR-15, AC-16 observe half) through the REAL
 // hook entry (lib/hook-client/index.js -> config.js -> remote-resolve.js):

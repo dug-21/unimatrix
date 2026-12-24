@@ -1,4 +1,4 @@
-"use strict";
+"use strict"; // suite-mode: remote
 
 // remote-client.test.js — vnc-034 Wave-1 RemoteClient (#725). Covers the C1
 // bundle decoder (bundle.js), the C2 cert pin (cert-pin.js), and the

@@ -1,4 +1,4 @@
-"use strict";
+"use strict"; // suite-mode: local
 
 // UDS framing parity (vnc-027, parity-corpus-uds layer a — AC-01, R-18).
 //

@@ -1,4 +1,4 @@
-"use strict";
+"use strict"; // suite-mode: remote
 
 // mcp-bridge-sse.test.js (C2, vnc-039, R-04) — SSE wire path through the live
 // stub. The unit-level sse-parse fuzz lives in mcp-bridge.test.js; this asserts

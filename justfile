@@ -64,6 +64,15 @@ model-ensure:
 e2e-cert dir:
     bash scripts/ci/e2e-cert.sh "{{dir}}"
 
+# Classify the change set: code runs every gate, non-code runs none
+[linux]
+t1-scope:
+    bash scripts/ci/t1-scope.sh
+
+# Delete allowlisted non-code files from the work tree (CI only; runs on every OS)
+t1-prune-noncode:
+    bash scripts/ci/noncode-prune.sh
+
 [linux]
 t1-evidence:
     node scripts/ci/t1-evidence.js

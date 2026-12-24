@@ -1,4 +1,4 @@
-"use strict";
+"use strict"; // suite-mode: remote
 
 // R-28 parity: the hash and verdict from project-state must agree with
 // hook-client/config.js over the shared fixture table. The shim-entry.js inline
