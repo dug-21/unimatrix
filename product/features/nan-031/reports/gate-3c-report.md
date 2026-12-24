@@ -2,8 +2,38 @@
 
 > Gate: 3c (Final Risk-Based Validation)
 > Date: 2026-12-24
-> HEAD: 4b598bce1785c1934a6dc59479bdedd0e9a175b4 (re-check, rework 2 of 2)
-> Result: REWORKABLE FAIL on one item (public text about S-1). Code, evidence and coverage pass.
+> HEAD: 6221204d8f4be92f8e56b3369341fe45b8e60070 (re-check 3, the extra pass allowed by D-064)
+> Result: PASS. One action stays with the human (review 6497534084 edit history).
+
+## Re-check 3 (D-064)
+
+| Check | Status | Notes |
+|---|---|---|
+| S-1 public text | PASS (WARN) | PR #1101 body, review 6497534084, issue comment 8039457410 and all #1080 comments name S-1 only as "log output escaping of untrusted strings". No inline review comments. Earlier body revisions have no S-1 mention. D-065 accepts ARCHITECTURE.md:139 and #1102 |
+| Register | PASS | D-064, D-065, D-066 are in DECISIONS.md and recorded here. D-066 note is on #1104 (comment 8039461572) |
+| Changes since 4b598bce | PASS | Documents only: DECISIONS.md, this report, the re-check 2 agent report |
+| T1 on HEAD | PASS | run 51624760978 attempt 1, 30 jobs success, 12.8 min (limit 15), cache warm |
+| `just ci-pr` | PASS (cited) | From 4b598bce, not re-run: no code changed since |
+
+**Human action (web UI):** delete the edit history of review 6497534084 on PR #1101. GitHub refused deletion (422 for a submitted review), so it was edited in place and the earlier text is still readable through "edited". Until then the D-064 removal is incomplete. The reposted comment 8039457410 has no edit history.
+
+```
+CI machinery changed (47 files): .github/actions/t1-provision/action.yml, .github/workflows/t1-jobs.yml, .github/workflows/t1-macos.yml, .github/workflows/t1-pr.yml, .github/workflows/t1.yml, justfile, scripts/ci/change-base.sh, scripts/ci/ci-machinery.sh, scripts/ci/ci-pr.sh, scripts/ci/gate-lib.js, scripts/ci/gate-lib.sh, scripts/ci/negative-proof-scope.sh, scripts/ci/nextest.toml, scripts/ci/noncode-paths.txt, scripts/ci/noncode-prune.sh, scripts/ci/one-method-guard.js, scripts/ci/rust-size-baseline.json, scripts/ci/t1-evidence.js, scripts/ci/t1-gh.js, scripts/ci/t1-macos-leg.sh, ...
+T1-GATE t1-evidence PASS run=51624760978 attempt=1 sha=6221204d8f4be92f8e56b3369341fe45b8e60070 ci_machinery=changed
+T1-GATE t1-macos-status FAIL pending run=51624761020 sha=6221204d8f4be92f8e56b3369341fe45b8e60070
+```
+
+macOS is not part of T1; `pending` is not a pass and was not waited for.
+
+Citing this run holds for 6221204d. Committing this report moves HEAD; cite a run on the final HEAD before merge.
+
+## Knowledge Stewardship (re-check 3)
+- Queried: `context_briefing`; `context_get` 6113.
+- Stored: nothing novel to store -- the edit-history point is specific to this one disclosure.
+
+---
+
+# Re-check 2 on 4b598bce (superseded: its one FAIL is closed above)
 
 ## Re-check (rework 2)
 
