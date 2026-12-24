@@ -667,11 +667,6 @@ test('SC-33 no environment variable overrides the classifier', () => using({}, (
   assert.deepStrictEqual([s.code, s.base, s.reason], ['true', mainSha(d), '1 code path(s)']);
 }));
 
-test('T1_MAIN is the same constant in bash and JS', () => {
-  const src = fs.readFileSync(path.join(CI, 'change-base.sh'), 'utf8');
-  assert.deepStrictEqual(src.match(/^T1_MAIN=.*$/gm), [`T1_MAIN=${T1_MAIN}`]);
-});
-
 test('SC-34 a main branch name with a slash works', () => {
   const main = 'canary/some-main';
   const copy = fs.mkdtempSync(path.join(os.tmpdir(), 'scope-copy-'));

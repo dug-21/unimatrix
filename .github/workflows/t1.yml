@@ -1,8 +1,10 @@
 name: T1
 
-# ADR-003 (#6022): one T1 run per SHA. Same-repo branches run here on push (no tags key,
+# ADR-003 (#6080): one T1 run per SHA. Same-repo branches run here on push (no tags key,
 # so tag pushes never trigger); fork PRs run through t1-pr.yml. Both call t1-jobs.yml
-# under the same caller job id, so check names are `t1 / <id>`.
+# under the same caller job id, so check names are `t1 / <id>`. Runs on main are grouped by SHA,
+# so a later push never displaces one. No path filter here: the required check
+# must always report.
 on:
   push:
     branches: ['**']
@@ -12,7 +14,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: t1-${{ github.ref }}
+  group: t1-${{ github.ref == 'refs/heads/main' && github.sha || github.ref }}
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 jobs:

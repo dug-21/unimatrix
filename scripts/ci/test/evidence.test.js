@@ -81,8 +81,8 @@ test('E-4 newest in_progress -> blocker', () => {
 
 test('E-5 missing cell -> blocker naming cell', () => {
   const v = view();
-  v.jobs = v.jobs.filter((j) => j.name !== 't1 / node-hook-client (os=macos-latest, node=24)');
-  assert.deepStrictEqual(blockers(v), ['missing cell node-hook-client (os=macos-latest, node=24)']);
+  v.jobs = v.jobs.filter((j) => j.name !== 't1 / node-hook-client (os=windows-latest, node=24)');
+  assert.deepStrictEqual(blockers(v), ['missing cell node-hook-client (os=windows-latest, node=24)']);
 });
 
 test('E-6 unmapped t1 / job -> blocker; non-t1 job ignored', () => {

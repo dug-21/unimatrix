@@ -1,13 +1,14 @@
 {
+ "synthetic": "Run 46733828603 adjusted by hand for nan-031: macOS jobs removed, t1 / scope added. Replace with a capture of the first real full run and remove this note.",
  "jobs": [
   {
-   "completed_at": "2026-12-01T21:05:14Z",
+   "completed_at": "2026-12-01T20:05:55Z",
    "conclusion": "success",
-   "html_url": "https://github.com/dug-21/unimatrix/actions/runs/46733828603/job/142988074798",
-   "id": 142988074798,
-   "name": "t1 / node-wiring-e2e (os=macos-latest, node=20)",
+   "html_url": "https://github.com/dug-21/unimatrix/actions/runs/46733828603/job/1",
+   "id": 1,
+   "name": "t1 / scope",
    "run_attempt": 4,
-   "started_at": "2026-12-01T21:04:34Z",
+   "started_at": "2026-12-01T20:05:30Z",
    "status": "completed"
   },
   {
@@ -51,16 +52,6 @@
    "status": "completed"
   },
   {
-   "completed_at": "2026-12-01T20:12:43Z",
-   "conclusion": "success",
-   "html_url": "https://github.com/dug-21/unimatrix/actions/runs/46733828603/job/142988077068",
-   "id": 142988077068,
-   "name": "t1 / node-package (os=macos-latest, node=22)",
-   "run_attempt": 4,
-   "started_at": "2026-12-01T20:11:37Z",
-   "status": "completed"
-  },
-  {
    "completed_at": "2026-12-01T20:07:34Z",
    "conclusion": "success",
    "html_url": "https://github.com/dug-21/unimatrix/actions/runs/46733828603/job/142988077217",
@@ -81,16 +72,6 @@
    "status": "completed"
   },
   {
-   "completed_at": "2026-12-01T20:22:07Z",
-   "conclusion": "success",
-   "html_url": "https://github.com/dug-21/unimatrix/actions/runs/46733828603/job/142988077433",
-   "id": 142988077433,
-   "name": "t1 / node-hook-client (os=macos-latest, node=24)",
-   "run_attempt": 4,
-   "started_at": "2026-12-01T20:21:26Z",
-   "status": "completed"
-  },
-  {
    "completed_at": "2026-12-01T20:07:01Z",
    "conclusion": "success",
    "html_url": "https://github.com/dug-21/unimatrix/actions/runs/46733828603/job/142988077452",
@@ -98,16 +79,6 @@
    "name": "t1 / node-package (os=ubuntu-latest, node=24)",
    "run_attempt": 4,
    "started_at": "2026-12-01T20:06:03Z",
-   "status": "completed"
-  },
-  {
-   "completed_at": "2026-12-01T20:49:33Z",
-   "conclusion": "success",
-   "html_url": "https://github.com/dug-21/unimatrix/actions/runs/46733828603/job/142988077486",
-   "id": 142988077486,
-   "name": "t1 / node-hook-client (os=macos-latest, node=20)",
-   "run_attempt": 4,
-   "started_at": "2026-12-01T20:48:50Z",
    "status": "completed"
   },
   {
@@ -131,26 +102,6 @@
    "status": "completed"
   },
   {
-   "completed_at": "2026-12-01T20:17:15Z",
-   "conclusion": "success",
-   "html_url": "https://github.com/dug-21/unimatrix/actions/runs/46733828603/job/142988078389",
-   "id": 142988078389,
-   "name": "t1 / node-hook-client (os=macos-latest, node=22)",
-   "run_attempt": 4,
-   "started_at": "2026-12-01T20:16:38Z",
-   "status": "completed"
-  },
-  {
-   "completed_at": "2026-12-01T20:14:06Z",
-   "conclusion": "success",
-   "html_url": "https://github.com/dug-21/unimatrix/actions/runs/46733828603/job/142988078400",
-   "id": 142988078400,
-   "name": "t1 / node-package (os=macos-latest, node=20)",
-   "run_attempt": 4,
-   "started_at": "2026-12-01T20:12:45Z",
-   "status": "completed"
-  },
-  {
    "completed_at": "2026-12-01T20:22:29Z",
    "conclusion": "success",
    "html_url": "https://github.com/dug-21/unimatrix/actions/runs/46733828603/job/142988078456",
@@ -158,16 +109,6 @@
    "name": "t1 / negative-proof",
    "run_attempt": 4,
    "started_at": "2026-12-01T20:13:14Z",
-   "status": "completed"
-  },
-  {
-   "completed_at": "2026-12-01T20:19:04Z",
-   "conclusion": "success",
-   "html_url": "https://github.com/dug-21/unimatrix/actions/runs/46733828603/job/142988078496",
-   "id": 142988078496,
-   "name": "t1 / node-package (os=macos-latest, node=18)",
-   "run_attempt": 4,
-   "started_at": "2026-12-01T20:17:47Z",
    "status": "completed"
   },
   {
@@ -198,16 +139,6 @@
    "name": "t1 / node-wiring-local",
    "run_attempt": 4,
    "started_at": "2026-12-01T20:13:14Z",
-   "status": "completed"
-  },
-  {
-   "completed_at": "2026-12-01T20:25:18Z",
-   "conclusion": "success",
-   "html_url": "https://github.com/dug-21/unimatrix/actions/runs/46733828603/job/142988078940",
-   "id": 142988078940,
-   "name": "t1 / node-package (os=macos-latest, node=24)",
-   "run_attempt": 4,
-   "started_at": "2026-12-01T20:24:10Z",
    "status": "completed"
   },
   {
@@ -281,16 +212,6 @@
    "status": "completed"
   },
   {
-   "completed_at": "2026-12-01T20:22:17Z",
-   "conclusion": "success",
-   "html_url": "https://github.com/dug-21/unimatrix/actions/runs/46733828603/job/142988139967",
-   "id": 142988139967,
-   "name": "t1 / node-hook-client (os=macos-latest, node=18)",
-   "run_attempt": 4,
-   "started_at": "2026-12-01T20:21:27Z",
-   "status": "completed"
-  },
-  {
    "completed_at": "2026-12-01T20:06:24Z",
    "conclusion": "success",
    "html_url": "https://github.com/dug-21/unimatrix/actions/runs/46733828603/job/142988140159",
@@ -361,16 +282,6 @@
    "status": "completed"
   },
   {
-   "completed_at": "2026-12-01T20:17:44Z",
-   "conclusion": "success",
-   "html_url": "https://github.com/dug-21/unimatrix/actions/runs/46733828603/job/142988151348",
-   "id": 142988151348,
-   "name": "t1 / node-wiring-e2e (os=macos-latest, node=24)",
-   "run_attempt": 4,
-   "started_at": "2026-12-01T20:17:18Z",
-   "status": "completed"
-  },
-  {
    "completed_at": "2026-12-01T20:06:57Z",
    "conclusion": "success",
    "html_url": "https://github.com/dug-21/unimatrix/actions/runs/46733828603/job/142988155236",
@@ -418,16 +329,6 @@
    "name": "t1 / node-wiring-e2e (os=windows-latest, node=24)",
    "run_attempt": 4,
    "started_at": "2026-12-01T20:06:04Z",
-   "status": "completed"
-  },
-  {
-   "completed_at": "2026-12-01T20:20:02Z",
-   "conclusion": "success",
-   "html_url": "https://github.com/dug-21/unimatrix/actions/runs/46733828603/job/142988177217",
-   "id": 142988177217,
-   "name": "t1 / latency (os=macos-latest, node=22)",
-   "run_attempt": 4,
-   "started_at": "2026-12-01T20:19:07Z",
    "status": "completed"
   },
   {

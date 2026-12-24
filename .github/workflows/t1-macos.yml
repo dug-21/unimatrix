@@ -1,0 +1,157 @@
+name: T1 macOS
+
+# nan-031 ADR-001 (#6094): all macOS coverage, outside T1. GitHub often supplies no arm64 runner, so
+# nothing waits for this workflow and it is not a required check. macos-status always reports:
+# a job that never ran is missing, never passed. Read it with `just t1-macos-status`.
+on:
+  push:
+    branches: ['**']
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: t1-macos-${{ github.ref == 'refs/heads/main' && github.sha || github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+jobs:
+  # Pull requests: fork heads only, as in t1-pr.yml.
+  scope:
+    name: scope
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      code: ${{ steps.classify.outputs.code }}
+      base: ${{ steps.classify.outputs.base }}
+      reason: ${{ steps.classify.outputs.reason }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: ./.github/actions/t1-provision
+        with:
+          node: 'true'
+          node-version: '20'
+          prune-noncode: 'false'
+      - id: classify
+        env:
+          T1_EVENT: ${{ github.event_name }}
+          T1_REF: ${{ github.ref }}
+          T1_BEFORE: ${{ github.event.before }}
+        run: just t1-scope
+
+  # One job, every Node version. The step limits add up to 28 of the 30 minutes, so a hang in one
+  # version never costs another. Cells and suites mirror `macos` in scripts/ci/t1-registry.json.
+  macos-remote:
+    name: macos-remote
+    needs: [scope]
+    if: needs.scope.outputs.code == 'true'
+    runs-on: macos-latest
+    timeout-minutes: 30
+    outputs:
+      started: ${{ steps.prov18.outcome }}
+      n18_node-hook-client: ${{ steps.leg18.outputs.node-hook-client }}
+      n18_node-package: ${{ steps.leg18.outputs.node-package }}
+      n20_node-hook-client: ${{ steps.leg20.outputs.node-hook-client }}
+      n20_node-package: ${{ steps.leg20.outputs.node-package }}
+      n20_node-wiring-e2e: ${{ steps.leg20.outputs.node-wiring-e2e }}
+      n22_node-hook-client: ${{ steps.leg22.outputs.node-hook-client }}
+      n22_node-package: ${{ steps.leg22.outputs.node-package }}
+      n22_latency: ${{ steps.lat22.outcome }}
+      n24_node-hook-client: ${{ steps.leg24.outputs.node-hook-client }}
+      n24_node-package: ${{ steps.leg24.outputs.node-package }}
+      n24_node-wiring-e2e: ${{ steps.leg24.outputs.node-wiring-e2e }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        timeout-minutes: 1
+        with:
+          persist-credentials: false
+
+      - id: prov18
+        if: ${{ !cancelled() }}
+        timeout-minutes: 1
+        uses: ./.github/actions/t1-provision
+        with:
+          node: 'true'
+          node-version: '18'
+      - id: leg18
+        if: ${{ !cancelled() && steps.prov18.outcome == 'success' }}
+        timeout-minutes: 5
+        run: just t1-macos-leg 18
+
+      - id: prov20
+        if: ${{ !cancelled() }}
+        timeout-minutes: 1
+        uses: ./.github/actions/t1-provision
+        with:
+          node: 'true'
+          node-version: '20'
+      - id: leg20
+        if: ${{ !cancelled() && steps.prov20.outcome == 'success' }}
+        timeout-minutes: 5
+        run: just t1-macos-leg 20
+
+      - id: prov22
+        if: ${{ !cancelled() }}
+        timeout-minutes: 1
+        uses: ./.github/actions/t1-provision
+        with:
+          node: 'true'
+          node-version: '22'
+      - id: leg22
+        if: ${{ !cancelled() && steps.prov22.outcome == 'success' }}
+        timeout-minutes: 5
+        run: just t1-macos-leg 22
+      - id: cert22
+        if: ${{ !cancelled() && steps.prov22.outcome == 'success' }}
+        timeout-minutes: 1
+        run: just e2e-cert "$RUNNER_TEMP/e2e-cert"
+      - id: lat22
+        if: ${{ !cancelled() && steps.prov22.outcome == 'success' && steps.cert22.outcome == 'success' }}
+        timeout-minutes: 2
+        run: just latency-report "$RUNNER_TEMP/latency.json"
+
+      - id: prov24
+        if: ${{ !cancelled() }}
+        timeout-minutes: 1
+        uses: ./.github/actions/t1-provision
+        with:
+          node: 'true'
+          node-version: '24'
+      - id: leg24
+        if: ${{ !cancelled() && steps.prov24.outcome == 'success' }}
+        timeout-minutes: 5
+        run: just t1-macos-leg 24
+
+  macos-status:
+    name: macos-status
+    needs: [scope, macos-remote]
+    if: always() && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository)
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/t1-provision
+        with:
+          node: 'true'
+          node-version: '20'
+      # On a pull request GITHUB_SHA is the merge commit; the record needs the head commit.
+      - env:
+          T1_NEEDS: ${{ toJSON(needs) }}
+          T1_HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: just t1-macos-report
+      - if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: t1-macos-status
+          path: target/t1-out/t1-macos-status.json
+          retention-days: 90
+          overwrite: true
+          if-no-files-found: warn

@@ -1,7 +1,8 @@
 name: T1 (fork PR)
 
-# ADR-003 (#6022), D-031: fork heads only. Same-repo PR heads are covered by t1.yml on push,
+# ADR-003 (#6080), D-031: fork heads only. Same-repo PR heads are covered by t1.yml on push,
 # so this caller job is skipped for them. Read-only token, no secrets, no privileged PR trigger.
+# The scope job diffs from the merge-base with main. macOS: t1-macos.yml.
 on:
   pull_request:
     branches: [main]
