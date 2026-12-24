@@ -4,7 +4,7 @@ Run IDs are GitHub Actions runs in dug-21/unimatrix. Canary and stand-in details
 
 ## Final HEAD
 
-This section describes `1f9ed1e013b1d28208d22494fe142723d8f9276f`. The commit that adds it changes only this file and has its own T1 run, whose `t1-evidence` output is given in the tester's return, not here.
+This section describes `1f9ed1e013b1d28208d22494fe142723d8f9276f`. The commit that adds it changes only this file and has its own T1 run, whose `t1-evidence` output is given in the tester's return, not here. The Gate 3c rework commit after it changes only files under `product/features/nan-031/` and also has its own run.
 
 T1 run [51596362440](https://github.com/dug-21/unimatrix/actions/runs/51596362440), attempt 1: 36 of 36 jobs green, warm cache, 13.7 min. `just t1-evidence` exit 0:
 
@@ -105,6 +105,29 @@ T1-GATE t1-macos-status FAIL pending run=51596362346 sha=1f9ed1e013b1d28208d2249
 | `node-wiring-e2e`, Linux / Windows | 42 / 10 | 42 / 10 | the two local files, already skipped on Windows, are no longer started there |
 
 Failed: 0 in every row. Compared by case name on Node 20 (SM-20). The losses are exactly the permitted ones.
+
+### Test-name comparison for the file split (R-16, PE-12)
+
+`cargo nextest list -p unimatrix-server`, names sorted, binary name ignored. Before: merge-base `6ac5c77f`, 5,006 names. After: `8453fc05`, 5,016 names. None lost, 10 added. Full `diff`:
+
+```
+136a137
+> count_losses_detects_five_percent
+2239a2241,2243
+> loss_rate_four_point_fixture
+> loss_rate_retains_terminal_active_head
+> loss_rate_superseded_but_active
+3377a3382
+> missing_model_fails_when_ci_set
+3454a3460,3464
+> rate_exceeded_boundary
+> reachability_lost_seed_fails_after_five_builds
+> reachability_requires_every_seed
+> reachability_seed_in_fifth_build_passes
+> reachability_two_point_fixture_never_rebuilds
+```
+
+The 16 original `pipeline_e2e` tests keep every `assert*!` and `panic!` they had (compared by script, not with `git diff --color-moved`). Eight of them gained one `panic!("unexpected fixture size: ...")` guard.
 
 ### Integration tests (infra-001)
 
