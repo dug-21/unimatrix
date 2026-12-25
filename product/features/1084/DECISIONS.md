@@ -12,3 +12,4 @@
 | D-008 | review | Track context_cycle_review missing require_cap (pre-existing, H1)? | File issue #1115 | human | — | Out of #1084 scope |
 | D-009 | review | Track low security residuals (public upsert_topic_delivery, unretried counter write)? | File issue #1116 | human | — | Non-blocking |
 | D-010 | merge | Merge PR #1114? | Merge per /uni-git (rebase) | human | — | H6 |
+| D-011 | merge | T1 rust-test failure on docs-only HEAD 1503075e (test_load_graph_undercounts_retained_points_searchable, unimatrix-vector untouched; same code green at 739966ba) — classify pre-existing (H8)? | Rerun failed job once; merge on pass. Evidence added to #1099 | human | #1099 | Known hnsw_rs unreachable-entry defect |
