@@ -185,14 +185,14 @@ Your spawn prompt tells you which gate you're running. Read it carefully.
 6. **No unsafe additions** — No `unsafe` code, `todo!()`, `unimplemented!()`, `TODO`, or `FIXME` introduced.
 
 7. **Knowledge stewardship compliance** — All three agents fulfilled stewardship obligations.
-   Run: `gh issue view {issue-number} --comments`
+   Run: `gh issue view {issue-number} --json body,comments`
    For each of investigator, architect, and rust-dev:
    - Phase comment contains `## Knowledge Stewardship` block
    - Block has `Queried:` entry
    - Block has `Stored:` or `"nothing novel to store -- {reason}"` entry
    - Missing block = REWORKABLE FAIL. Present with no reason after "nothing novel" = WARN.
 
-**Source documents**: GH Issue comments (read via `gh issue view {issue-number} --comments`),
+**Source documents**: GH Issue comments (read via `gh issue view {issue-number} --json body,comments`),
 changed file diffs. There are no ARCHITECTURE.md / SPECIFICATION.md for bugfix — skip Step 1
 of the standard Validation Process and go directly to the check set.
 
@@ -354,5 +354,5 @@ Include in your agent report:
 - [ ] Every FAIL includes specific evidence and fix recommendation
 - [ ] Cargo output was truncated (Gate 3b only)
 - [ ] Gate result accurately reflects findings (not artificially PASS when issues exist)
-- [ ] For bugfix gate: ran `gh issue view --comments` and verified ## Knowledge Stewardship blocks for investigator, architect, and rust-dev
+- [ ] For bugfix gate: ran `gh issue view {issue-number} --json body,comments` and verified ## Knowledge Stewardship blocks for investigator, architect, and rust-dev
 - [ ] Knowledge Stewardship report block included

@@ -60,8 +60,8 @@ If the spawn prompt contains summaries, conclusions, or framing from the spawnin
 
 - **Glob-verify every artifact path before reading.** Not all protocol-template paths exist in every feature. Read only confirmed paths; note missing artifacts in your review instead of attempting the read.
 - **At `design-review` you ARE authorized to read source code** (signatures, call sites, config) to verify the design's closed-set / "all N" / completeness claims against ground truth. Trust the code over the design's restatement of it. Read-only verification — never modification.
-- For pr-review gates, read the PR via `gh pr view {n}` and `gh pr diff {n}` (truncate large diffs), plus gate reports and the security review output.
-- For bugfix gates, the diagnosis and design review live in GH issue comments: `gh issue view {n} --comments`.
+- For pr-review gates, read the PR via `gh pr view {n} --json title,body,files,comments,reviews` and `gh pr diff {n}` (truncate large diffs), plus gate reports and the security review output.
+- For bugfix gates, the diagnosis and design review live in GH issue comments: `gh issue view {n} --json body,comments`.
 
 ## Per-Gate Focus
 

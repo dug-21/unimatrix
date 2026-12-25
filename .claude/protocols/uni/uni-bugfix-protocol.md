@@ -183,7 +183,7 @@ Task(subagent_type: "uni-zero-reviewer",
 ```
 
 **Product Review Rules** (apply at every `uni-zero-reviewer` spawn):
-- **Reviewers are always freshly spawned (PR review).** Every PR review — including a re-review after rework — spawns a NEW `uni-security-reviewer` / `uni-zero-reviewer`. Never resume a prior reviewer via `SendMessage`, even one from this same session. The new reviewer MAY read prior review comments on the PR (`gh pr view --comments`) to check whether earlier findings were addressed; the spawn prompt states only that prior reviews exist, never what they concluded. (Applies to the pr-review spawn and to the `/uni-review-pr` security reviewer.)
+- **Reviewers are always freshly spawned (PR review).** Every PR review — including a re-review after rework — spawns a NEW `uni-security-reviewer` / `uni-zero-reviewer`. Never resume a prior reviewer via `SendMessage`, even one from this same session. The new reviewer MAY read prior review comments on the PR (`gh pr view {n} --json comments,reviews`) to check whether earlier findings were addressed; the spawn prompt states only that prior reviews exist, never what they concluded. (Applies to the pr-review spawn and to the `/uni-review-pr` security reviewer.)
 - The spawn prompt carries ONLY agent ID, gate, and issue/PR identifiers — never summaries, conclusions, or framing from this session. The fresh, disconnected context is the point.
 - The reviewer posts an advisory comment on the GH Issue. The Bugfix Leader returns stance + comment link unaltered at the checkpoint and NEVER acts on or gates on it. The primary may use it to decide or recommend. Advisory — does not block.
 
@@ -367,7 +367,7 @@ Task(subagent_type: "uni-validator",
       a ## Knowledge Stewardship block with Queried/Stored/Declined entries
 
     To verify Knowledge Stewardship:
-      Run: gh issue view {issue-number} --comments
+      Run: gh issue view {issue-number} --json body,comments
       Read all phase comments. Verify each of the three agents has a ## Knowledge Stewardship
       block. Missing block = REWORKABLE FAIL. Present with no reason after "nothing novel" = WARN.
 
@@ -633,7 +633,7 @@ Then use Unimatrix skills as applicable:
 
 ### Stewardship Compliance
 
-The bugfix gate validator checks stewardship compliance for all three agents via `gh issue view --comments`:
+The bugfix gate validator checks stewardship compliance for all three agents via `gh issue view {issue-number} --json body,comments`:
 - Investigator phase comment must include `## Knowledge Stewardship` with `Queried:` and `Stored:`/`Declined:` entries
 - Architect phase comment must include `## Knowledge Stewardship` with `Queried:` and `Stored:`/`Declined:` entries
 - Rust-dev phase comment must include `## Knowledge Stewardship` with `Queried:` and `Stored:`/`Declined:` entries
