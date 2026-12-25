@@ -7,6 +7,13 @@ const { SseParser } = require("./sse-parse.js");
 const { BODY_LIMIT_BYTES } = require("./http-session.js");
 
 const INTERNAL_ERROR = -32603;
+// Fixed local text, chosen by status alone: the refusal body is never read.
+const AUTH_TEXT = {
+  401: "auth 401: token invalid or revoked",
+  403: "auth 403: token not permitted for slug or request refused",
+};
+// Unusable < 400 response: fixed text too.
+const BAD_BODY = ["malformed JSON response", "unexpected content-type"];
 // Bridge-internal sentinel (out of the JSON-RPC reserved range) marking a server
 // 404 "session not found" so lifecycle.js can self-heal (#830, design-review C1).
 // Never reaches the client: lifecycle re-inits + retries before surfacing.
@@ -36,11 +43,6 @@ function readTimedOut() {
 // re-init storms (design-review C1).
 function isSessionNotFound(status, body) {
   return status === 404 && /session not found/i.test(body ? body.toString("utf8") : "");
-}
-
-function httpStatusToJsonRpc(status, body) {
-  if (status === 401 || status === 403) return -32001;
-  return isSessionNotFound(status, body) ? SESSION_NOT_FOUND : INTERNAL_ERROR;
 }
 
 // Read a non-SSE body bounded at `limit` bytes AND `readMs` idle-stall (#839 F6).
@@ -73,46 +75,36 @@ function readBounded(res, limit, readMs) {
   });
 }
 
-function idFromBody(buf) {
-  try {
-    const o = JSON.parse(buf.toString("utf8"));
-    return o && o.id !== undefined ? o.id : null;
-  } catch (_e) {
-    return null;
-  }
-}
-
 // dispatchResponse({ status, contentType, res }, readMs?) -> Promise<jsonRpcMessage[]>
 // An idle-read stall in either branch rejects ETIMEDOUT (caught by _send -> heal).
 async function dispatchResponse({ status, contentType, res }, readMs) {
   const ct = contentType || "";
+  if (AUTH_TEXT[status]) {
+    try { res.destroy(); } catch (_e) {}
+    return [jsonRpcError(null, -32001, AUTH_TEXT[status])];
+  }
+  if (status >= 400) {
+    const body = await readBounded(res, BODY_LIMIT_BYTES, readMs);
+    return [jsonRpcError(null, isSessionNotFound(status, body) ? SESSION_NOT_FOUND : INTERNAL_ERROR, "MCP endpoint returned HTTP " + status)];
+  }
   if (ct.startsWith("application/json")) {
     const body = await readBounded(res, BODY_LIMIT_BYTES, readMs);
-    if (status >= 400) {
-      return [jsonRpcError(idFromBody(body), httpStatusToJsonRpc(status, body), "MCP endpoint returned HTTP " + status)];
-    }
     try {
       return [JSON.parse(body.toString("utf8"))];
     } catch (_e) {
-      return [jsonRpcError(null, INTERNAL_ERROR, "malformed JSON response")];
+      return [jsonRpcError(null, INTERNAL_ERROR, BAD_BODY[0])];
     }
   }
   if (ct.startsWith("text/event-stream")) {
-    const messages = await SseParser.collect(res, BODY_LIMIT_BYTES, readMs);
-    if (status >= 400 && messages.length === 0) {
-      return [jsonRpcError(null, httpStatusToJsonRpc(status), "MCP endpoint returned HTTP " + status)];
-    }
-    return messages;
+    return SseParser.collect(res, BODY_LIMIT_BYTES, readMs);
   }
   try { res.resume(); } catch (_e) {}
-  return [jsonRpcError(null, INTERNAL_ERROR, "unexpected content-type: " + ct)];
+  if (status === 202) return []; // accepted notification
+  return [jsonRpcError(null, INTERNAL_ERROR, BAD_BODY[1])];
 }
 
 function correlateById(messages, id) {
-  for (const m of messages) {
-    if (m && m.id === id) return m;
-  }
-  return null;
+  return messages.find((m) => m && m.id === id) || null;
 }
 
 module.exports = {
@@ -122,6 +114,7 @@ module.exports = {
   readBounded,
   isSessionNotFound,
   INTERNAL_ERROR,
+  BAD_BODY,
   SESSION_NOT_FOUND,
   TRANSPORT_TIMEOUT,
   DEFAULT_READ_MS,
