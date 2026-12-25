@@ -1,13 +1,13 @@
 "use strict";
 
-// dispatch.js (C2 unit, R-04) — route by Content-Type (application/json vs
-// text/event-stream); 1 MiB bound; 4xx/5xx -> JSON-RPC error (no crash).
+// dispatch.js (C2 unit, R-04) — status first (4xx/5xx -> JSON-RPC error), then
+// Content-Type (application/json vs text/event-stream); 1 MiB bound.
 
 const { SseParser } = require("./sse-parse.js");
 const { BODY_LIMIT_BYTES } = require("./http-session.js");
 
 const INTERNAL_ERROR = -32603;
-// Fixed local text, chosen by status alone: the refusal body is never read.
+// Fixed local text, chosen by status alone.
 const AUTH_TEXT = {
   401: "auth 401: token invalid or revoked",
   403: "auth 403: token not permitted for slug or request refused",
@@ -22,10 +22,9 @@ const SESSION_NOT_FOUND = -32099;
 // timed out (#839). Heals through the same single-flight re-init as 404, then
 // normalizes to a generic error if exhausted — never reaches the client.
 const TRANSPORT_TIMEOUT = -32098;
-// Idle-read deadline (#839 F6): a connection that establishes, streams, then
-// stalls mid-frame bounds BYTES but not stall TIME. On expiry destroy + throw an
-// ETIMEDOUT-coded error so _send maps it to the SAME TRANSPORT_TIMEOUT sentinel
-// as the connect/request path (N1: routes the SSE branch into self-heal).
+// Idle-read deadline (#839 F6): bounds the TIME of a mid-frame stall. On expiry
+// destroy + throw ETIMEDOUT, which _send maps to the SAME TRANSPORT_TIMEOUT
+// sentinel as the connect/request path (N1: SSE self-heals too).
 const DEFAULT_READ_MS = 120000;
 
 function jsonRpcError(id, code, message) {
@@ -79,13 +78,13 @@ function readBounded(res, limit, readMs) {
 // An idle-read stall in either branch rejects ETIMEDOUT (caught by _send -> heal).
 async function dispatchResponse({ status, contentType, res }, readMs) {
   const ct = contentType || "";
-  if (AUTH_TEXT[status]) {
-    try { res.destroy(); } catch (_e) {}
-    return [jsonRpcError(null, -32001, AUTH_TEXT[status])];
-  }
   if (status >= 400) {
-    const body = await readBounded(res, BODY_LIMIT_BYTES, readMs);
-    return [jsonRpcError(null, isSessionNotFound(status, body) ? SESSION_NOT_FOUND : INTERNAL_ERROR, "MCP endpoint returned HTTP " + status)];
+    const auth = AUTH_TEXT[status];
+    let code = auth ? -32001 : INTERNAL_ERROR;
+    // Only a 404 body is read; a stalled one must not delay or resend others.
+    if (status !== 404) try { res.destroy(); } catch (_e) {}
+    else if (isSessionNotFound(status, await readBounded(res, BODY_LIMIT_BYTES, readMs))) code = SESSION_NOT_FOUND;
+    return [jsonRpcError(null, code, auth || "MCP endpoint returned HTTP " + status)];
   }
   if (ct.startsWith("application/json")) {
     const body = await readBounded(res, BODY_LIMIT_BYTES, readMs);

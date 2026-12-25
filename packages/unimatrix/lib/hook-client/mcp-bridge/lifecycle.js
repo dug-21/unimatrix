@@ -107,9 +107,8 @@ class Lifecycle {
     try {
       const resp = await this.session.request(msg, { isInitialize: isInit });
       // N1 (#839): dispatchResponse reads the body; an idle-read stall mid-stream
-      // (SSE or JSON) rejects ETIMEDOUT. Keep it INSIDE the try so the mid-stream
-      // timeout routes into the SAME TRANSPORT_TIMEOUT self-heal as the connect
-      // path — the SSE branch reaches parity with the connect/request branch.
+      // (SSE or JSON) rejects ETIMEDOUT. Keep it INSIDE the try so it routes into
+      // the SAME TRANSPORT_TIMEOUT self-heal as the connect path.
       out = await dispatchResponse(resp, this.session.idleMs);
       // Log local texts only, never a 200's own JSON-RPC error.
       let e = out[0] && out[0].error;

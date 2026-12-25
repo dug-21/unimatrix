@@ -306,6 +306,17 @@ describe("bridge failure contract through `unimatrix mcp-bridge` (#1081)", opt, 
       assert.strictEqual(r.err, "mcp-bridge: " + T401 + "\n", "one line, no re-init");
     });
 
+    for (const status of [422, 502]) {
+      it(`mid_session_${status}_stalled_html_body_${trust}_prompt_reply_one_request`, async () => {
+        const c = await cap(mcpScript(okInit, () => ({ stall: `HTTP/1.1 ${status} X\r\nContent-Type: text/html\r\nContent-Length: 99\r\n\r\n<` })));
+        const r = await run(c.port, env, [1, 2], 0, { then: [list(2)] });
+        failsWith(r.replies[1], "MCP endpoint returned HTTP " + status);
+        assert.strictEqual(r.err, "mcp-bridge: MCP endpoint returned HTTP " + status + "\n", "no re-init");
+        assert.strictEqual(c.bytes.toString("latin1").split("POST ").length - 1, 2, "initialize + exactly one call, never resent");
+        assert.ok(r.ms < 10000, "replied without waiting for the body");
+      });
+    }
+
     it(`mid_session_server_down_${trust}_error_reply_one_line_exit_0`, async () => {
       const c = await cap(mcpScript(okInit));
       const r = await run(c.port, env, [1, 2, 3], 0, { then: [() => { c.server.close(); return list(2); }, list(3)] });
