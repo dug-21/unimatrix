@@ -7,9 +7,11 @@ use std::sync::{Arc, Mutex};
 use sha2::{Digest, Sha256};
 
 use super::super::{TOKENS_FILE, TokenTable};
-use super::*;
 use crate::http::principal::TokenMode;
 use crate::http::router::ProjectSlug;
+use crate::http::state_owner::TOKENS_LOCK;
+
+const TOKENS_TMP: &str = "tokens.json.tmp";
 
 fn slug(s: &str) -> ProjectSlug {
     ProjectSlug::try_from(s).unwrap()

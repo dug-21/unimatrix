@@ -462,9 +462,17 @@ enum Command {
     /// Used by Docker HEALTHCHECK directive (nan-014, ADR-003).
     Health,
 
-    /// Emit the per-project client connection bundle, or manage its scoped
-    /// headless tokens (vnc-038 C1, vnc-050 ADR-005).
+    /// Issue a per-project client connection bundle, or manage a project's
+    /// tokens (vnc-038 C1, vnc-050 ADR-005).
     ClientBundle(unimatrix_server::client_bundle::ClientBundleArgs),
+
+    /// Replace the host token with a new random one.
+    ///
+    /// The host token ({data_dir}/token) is an operator credential for every
+    /// project; the server refuses it unless legacy_token_enabled = true. The
+    /// previous value stops working on the next request, without a restart.
+    /// Scoped tokens are not affected. Never prints the token.
+    RotateHostToken,
 
     /// Stop the running background daemon.
     ///
@@ -626,11 +634,16 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
         Some(Command::ClientBundle(args)) => {
             // Sync path: NO tokio (C-10, vnc-038 ADR-002). Like Health/Version,
-            // dispatched before any runtime init. Validates <slug>, reads token +
-            // leaf cert from the data volume, composes the per-slug URLs, and emits
+            // dispatched before any runtime init. Validates <slug>, issues a token
+            // bound to it, composes the per-slug URLs, and emits
             // the v:2 bundle (stdout = blob, stderr = url echo, token redacted —
             // ADR-008 / NFR-06).
             unimatrix_server::client_bundle::run_client_bundle(cli.project_dir, args)
+                .map_err(Into::into)
+        }
+        Some(Command::RotateHostToken) => {
+            // Sync path: NO tokio (C-10), like ClientBundle.
+            unimatrix_server::http::run_rotate_host_token(cli.project_dir.as_deref())
                 .map_err(Into::into)
         }
         Some(Command::Stop) => {
@@ -1234,11 +1247,9 @@ async fn tokio_main_daemon(cli: Cli) -> Result<(), Box<dyn std::error::Error>> {
             StaticTokenAuthLayer, StoreResolver, load_or_generate_token, start_http_listener,
         };
 
-        // 1. Load or generate bearer token
-        let token_bytes = load_or_generate_token(&paths.data_dir)?;
-        let token_array: [u8; 32] = token_bytes.try_into().map_err(|_| {
-            ServerError::Config("bearer token must be exactly 32 bytes".to_string())
-        })?;
+        // 1. Provision the host token file. The auth layer reads it from disk
+        //    (so rotation needs no restart) and refuses it unless enabled (#1088).
+        load_or_generate_token(&paths.data_dir)?;
 
         // 2. vnc-034 (C3 + SR-01): derive the public URL once, first-boot
         //    provision the self-signed cert/key with its SANs, and build the
@@ -1507,9 +1518,13 @@ async fn tokio_main_daemon(cli: Cli) -> Result<(), Box<dyn std::error::Error>> {
         // the sole swap point (R-01 sc.2).
         let path_router = PathRouter::new(resolver, observe_ctx);
         let auth_layer = StaticTokenAuthLayer::with_token_table(
-            token_array,
             &paths.data_dir,
-            config.http.legacy_token_enabled,
+            config.http.accepts_legacy_token(),
+        );
+        unimatrix_server::infra::legacy_token_config::log_boot_warnings(
+            &paths.data_dir,
+            &config.http,
+            &project_slugs,
         );
         let service = tower::Layer::layer(&auth_layer, path_router);
 
@@ -2204,7 +2219,7 @@ fn load_config_and_build_allowlist(
 
 /// Log provenance of each config source at appropriate levels.
 /// Compiled-default config with the legacy-token env override still applied
-/// (vnc-050 ADR-001): a config-load fallback must not re-enable the legacy token.
+/// (vnc-050 ADR-001). The compiled default leaves the host token off (#1088).
 fn fallback_config() -> Result<UnimatrixConfig, ServerError> {
     let mut config = UnimatrixConfig::default();
     unimatrix_server::infra::legacy_token_config::apply_legacy_token_env(&mut config)

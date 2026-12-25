@@ -89,7 +89,7 @@ pub(super) async fn boot_with(
         max_request_body_bytes: 1_048_576,
         connection_timeout_secs: 30,
         allowed_origins: Vec::new(),
-        legacy_token_enabled: true,
+        legacy_token_enabled: Some(true),
     };
     let shutdown = CancellationToken::new();
     let path_router = PathRouter::new(resolver, observe_ctx);
@@ -326,7 +326,7 @@ async fn principal_visible_in_tool_request_context_over_http() {
         probe_snapshot()
     );
 
-    // Legacy token: Principal(Legacy) => ceiling None.
+    // Legacy token: Principal(Legacy) => read-write ceiling (#1088).
     let before = probe_snapshot()
         .iter()
         .filter(|r| **r == ProbeRecord::Principal(BearerPrincipal::Legacy))

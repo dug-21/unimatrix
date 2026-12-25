@@ -1,4 +1,4 @@
-//! vnc-050 C5 (AC-01, R-15): the legacy token keeps full read + write on every
+//! vnc-050 C5 (AC-01, R-15): when an operator enables it, the legacy token has full read + write on every
 //! slug over real HTTP, and a corrupt `tokens.json` never affects it. Uses the
 //! production `StaticTokenAuthLayer::with_token_table` constructor.
 
@@ -21,7 +21,8 @@ const WRITER: &str = "legacy-writer";
 /// Boot auth (reading `{dir}/tokens.json`) + router for `alpha` and `beta`.
 /// Returns the seeded entry id per slug (same order as `SLUGS`).
 async fn boot_two(dir: &std::path::Path) -> (std::net::SocketAddr, CancellationToken, Vec<u64>) {
-    let auth = StaticTokenAuthLayer::with_token_table(LEGACY, dir, true);
+    std::fs::write(dir.join("token"), hex::encode(LEGACY)).expect("host token");
+    let auth = StaticTokenAuthLayer::with_token_table(dir, true);
     let mut inputs = Vec::new();
     let mut seeded = Vec::new();
     for slug in ["alpha", "beta"] {
@@ -57,7 +58,7 @@ async fn boot_two(dir: &std::path::Path) -> (std::net::SocketAddr, CancellationT
         max_request_body_bytes: 1_048_576,
         connection_timeout_secs: 30,
         allowed_origins: Vec::new(),
-        legacy_token_enabled: true,
+        legacy_token_enabled: Some(true),
     };
     let shutdown = CancellationToken::new();
     let service = tower::Layer::layer(&auth, PathRouter::new(resolver, observe_ctx));

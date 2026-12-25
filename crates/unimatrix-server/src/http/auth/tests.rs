@@ -445,8 +445,8 @@ async fn call_with_table(legacy_enabled: bool, presented: &str) -> (StatusCode, 
         dir.path(),
         &[("ci", [7; 32], "read-write", &["alpha"], false)],
     );
-    let layer =
-        StaticTokenAuthLayer::with_token_table(test_token_bytes(), dir.path(), legacy_enabled);
+    std::fs::write(dir.path().join("token"), test_token_hex()).unwrap();
+    let layer = StaticTokenAuthLayer::with_token_table(dir.path(), legacy_enabled);
     let mut svc = layer.layer(MockInnerService);
     let req = Request::builder()
         .uri("/mcp")

@@ -105,15 +105,25 @@ pub(crate) fn resolve_slug_store(
     })
 }
 
-/// Whether `slug` is registered (routed) per the `[[projects]]` config in
-/// `data_dir` — the same source `project list` reads (vnc-050 C7 / FR-08).
-pub(crate) fn is_registered_slug(data_dir: &Path, slug: &crate::http::ProjectSlug) -> bool {
-    ProjectRegistry {
-        base_dir: data_dir.parent().unwrap_or(data_dir).to_path_buf(),
-        config_data_dir: data_dir.to_path_buf(),
+/// Check that the server routes `slug`, using the server's own config result
+/// (global, per-project and `UNIMATRIX_CONFIG` layers; #1088). A config that
+/// does not load is reported as that, not as a missing project.
+pub(crate) fn ensure_routed_slug(
+    home: &Path,
+    data_dir: &Path,
+    slug: &crate::http::ProjectSlug,
+) -> Result<(), ServerError> {
+    let routed = crate::infra::config::load_config(home, data_dir)
+        .map_err(|e| ServerError::Config(format!("cannot load the server config: {e}")))?
+        .projects;
+    if routed.contains(slug) {
+        return Ok(());
     }
-    .configured_slugs()
-    .contains(slug)
+    Err(ServerError::Config(format!(
+        "project '{slug}' is not registered in {}; run `unimatrix project register {slug}` \
+         first, or check --project-dir (in the container: --project-dir /data)",
+        data_dir.display()
+    )))
 }
 
 #[cfg(test)]

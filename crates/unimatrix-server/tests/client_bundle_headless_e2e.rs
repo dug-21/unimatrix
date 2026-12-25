@@ -62,6 +62,8 @@ impl Env {
             .env("HOME", &self.home)
             .env("UNIMATRIX_PUBLIC_URL", PUBLIC_URL)
             .env_remove("RUST_LOG")
+            .env_remove("UNIMATRIX_CONFIG")
+            .env_remove("UNIMATRIX_LEGACY_TOKEN_ENABLED")
             .output()
             .expect("spawn unimatrix")
     }
@@ -105,7 +107,7 @@ fn invalid_combos_exit_2_no_io() {
     let env = Env::new();
     let combos: &[&[&str]] = &[
         &["alpha", "--mode", "read"],
-        &["alpha", "--label", "ci"],
+        &["alpha", "--label", "BAD"],
         &["alpha", "--headless", "--label", "ci"],
         &["alpha", "--headless", "--mode", "read"],
         &["alpha", "--list", "--trust", "ca"],
@@ -173,11 +175,10 @@ fn trust_ca_emits_fp_null() {
     assert_ok(&o);
     assert_eq!(decode_bundle(&blob(&o)).unwrap().fp, None);
     assert!(out(&o).1.contains("trust       : ca"));
-    // Legacy form with --trust ca: legacy token + fp null.
+    // The default action honours --trust ca too.
     let o = env.run(&["alpha", "--trust", "ca"]);
     assert_ok(&o);
-    let b = decode_bundle(&blob(&o)).unwrap();
-    assert_eq!((b.fp, b.token.as_str()), (None, LEGACY_TOKEN));
+    assert_eq!(decode_bundle(&blob(&o)).unwrap().fp, None);
 }
 
 #[test]
@@ -318,29 +319,4 @@ fn twenty_parallel_cli_mints() {
     let mode = fs::metadata(env.tokens()).unwrap().permissions().mode() & 0o777;
     assert_eq!(mode, 0o600);
     assert!(!env.data_dir.join("tokens.json.tmp").exists());
-}
-
-#[test]
-fn existing_interactive_mode_unchanged() {
-    let env = Env::new();
-    let o = env.run(&["alpha"]);
-    assert_ok(&o);
-    let b = decode_bundle(&blob(&o)).unwrap();
-    assert_eq!(b.token, LEGACY_TOKEN);
-    assert!(b.fp.is_some());
-    let (_, stderr) = out(&o);
-    let expected = format!(
-        "unimatrix connection bundle (paste into: unimatrix init --bundle <bundle>)\n  \
-         mcp-url     : {PUBLIC_URL}/v1/alpha\n  observe-url : {PUBLIC_URL}/v1/alpha/observe\n  \
-         cert-fp     : {}\n",
-        b.fp.unwrap()
-    );
-    assert_eq!(
-        stderr, expected,
-        "legacy stderr must be byte-identical to pre-vnc-050"
-    );
-    assert!(
-        !env.tokens().exists(),
-        "legacy form never touches tokens.json"
-    );
 }

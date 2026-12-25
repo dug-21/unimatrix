@@ -2,9 +2,7 @@
 # multi-tenant-isolation-smoke.sh — infra-003 (#853) standalone bidirectional
 # multi-tenant HTTP cross-tenant isolation gate. Cumulative extension of the
 # infra-001 posture-smoke harness (ADR-001): a SEPARATE top-level smoke with
-# self-contained assertions (SR-12) — it does NOT graft onto posture-smoke's
-# Gates 1–8 flow, so an upstream posture-smoke change surfaces here as an
-# explicit failure, not a silent skip (R-13). No crates/ change.
+# self-contained assertions (SR-12), separate from posture-smoke's gates (R-13).
 #
 # PROPERTY: an HTTP write addressed to a slug lands ONLY in that slug's per-slug
 # store, across two served write surfaces (observe POST /v1/{slug}/observe and
@@ -86,12 +84,11 @@ cleanup() {
 }
 
 # Run a command in a busybox sidecar with the data volume mounted READ-ONLY at
-# /data (C-02 distroless: never `docker exec`; a read cannot mutate the property
-# it measures — Security). Mirrors posture-smoke :47.
+# /data (C-02 distroless; a read cannot mutate the property it measures).
 vol() { docker run --rm -v "$VOL:/data:ro" busybox "$@"; }
 
-# store_size(dir): WAL-robust liveness signal (posture-smoke :55). C2 boot/liveness
-# waits ONLY — NEVER the durability barrier (that is C5's read-as-barrier; ADR-002).
+# store_size(dir): WAL-robust liveness signal for C2 waits, NEVER the durability
+# barrier (that is C5's read-as-barrier; ADR-002).
 store_size() { vol du -s "$1" | awk '{print $1}'; }
 
 # =====================================================================
@@ -182,10 +179,8 @@ register_both_and_restart() {
 
 assert_routes_live() {
   TMP="$(mktemp -d)"
-  vol cat "$HASH_DIR/token"        > "$TMP/token"
   vol cat "$HASH_DIR/tls/cert.pem" > "$TMP/cert.pem"
-  TOKEN="$(tr -d '\r\n' < "$TMP/token")"
-  [ -n "$TOKEN" ]        || infra_fail "empty bearer token"
+  issue_slug_tokens   # one token per slug, from client-bundle (#1088)
   [ -s "$TMP/cert.pem" ] || infra_fail "empty TLS cert"
 
   SLUG_DIR_A="/data/.unimatrix/${SLUG_A}"
@@ -200,9 +195,10 @@ assert_routes_live() {
   # Probe all FOUR routes non-404 WITHOUT writing a marker (C-06): a benign GET.
   # Any non-404 proves the route exists; only 404 means "route absent". Liveness
   # is a PRECONDITION only — non-404 != isolated.
-  local route code
+  local route code slug
   for route in "/v1/${SLUG_A}/observe" "/v1/${SLUG_B}/observe" "/v1/${SLUG_A}/mcp" "/v1/${SLUG_B}/mcp"; do
-    code="$(curl -sS --cacert "$TMP/cert.pem" -H "Authorization: Bearer $TOKEN" \
+    slug="${route#/v1/}"; slug="${slug%%/*}"
+    code="$(curl -sS --cacert "$TMP/cert.pem" -H "Authorization: Bearer $(token_for "$slug")" \
               -o /dev/null -w '%{http_code}' "https://localhost:${PORT}${route}" 2>/dev/null || true)"
     [ "$code" = "404" ] \
       && infra_fail "route $route is 404 after restart — slug never built a route (unregistered-B trap); INFRA, not an isolation pass"
@@ -217,6 +213,8 @@ assert_routes_live() {
 # cloud-cycle-lib.sh). They run in this gate's scope (log/infra_fail + the C2 vars).
 # shellcheck source=product/test/infra-001/scripts/isolation-probe-lib.sh
 . "$(dirname "${BASH_SOURCE[0]}")/isolation-probe-lib.sh"
+# shellcheck source=product/test/infra-001/scripts/gate-credentials-lib.sh
+. "$(dirname "${BASH_SOURCE[0]}")/gate-credentials-lib.sh"
 
 # =====================================================================
 # C6 — two-store read primitive (shared by C5 positive + C6 negative)
@@ -495,5 +493,6 @@ preflight                    # C1
 setup_container              # C2 boot
 register_both_and_restart    # C2 registration + single restart
 assert_routes_live           # C2 route-liveness PRECONDITION
+assert_cross_slug_refused    # #1088: each slug's token is refused (403) on the other slug
 warmup_barrier               # C-WB model-load + durable-write readiness gate (PRESENT|INFRA)
 run_isolation_matrix         # C3/C4 writes -> C5 barrier -> C6 negatives -> C7 verdict (exits)

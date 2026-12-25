@@ -47,8 +47,8 @@ function mismatchError(pinnedFp, presented) {
       "  presented (server): " +
       presented +
       "\n" +
-      "  Fix: re-run `unimatrix client-bundle` on the server and re-run " +
-      "`init --remote <new-bundle>`."
+      "  Fix: run `unimatrix client-bundle <slug>` on the server, then " +
+      "`init --bundle <new-bundle>` on this client."
   );
 }
 

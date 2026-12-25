@@ -1,0 +1,21 @@
+# Decision Register — bugfix-1088
+
+Client bundle token not scoped to its slug (GH #1088). Labels: bug, security, goal:trusted-identity (#5734). Security → diagnosis checkpoint is H1 (human).
+
+| ID | Phase | Question | Decision | Decided-by | Source | Rationale |
+|----|-------|----------|----------|------------|--------|-----------|
+| D-001 | diagnosis | Approve root cause + approach (default client-bundle mints slug-bound token; registered slug required; architect B1-B4) | Approved | human | GH #1088 diagnosis + design review | H1/H3 security + ADR #5815 supersession |
+| D-002 | diagnosis | (A) When is host-wide token refused by default? | Now, in this release: legacy_token_enabled defaults off; existing slugs must be re-issued bundles on upgrade | human | — | Only 3 live projects + 1 test project; re-issue is cheap |
+| D-003 | diagnosis | (B) Default bundles lose Admin (context_quarantine, context_enroll)? | No — default bundle retains Admin, scoped to its slug | human | — | No other quarantine path exists; a separate admin interface is future work |
+| D-004 | diagnosis | (C) Include reviewer R1-R3? | Yes. R2 rotation command must run via `docker exec` against the running container (no shell) | human | GH #1088 product review | Operator practice is docker exec |
+| D-005 | diagnosis | (D) Follow-up issues | File: `project delete --purge` leaves tokens valid; separate admin interface. 0.13.0 flip issue dropped (superseded by D-002) | uni-zero-bugfix | D-002, D-003 | Flip now makes the 0.13.0 issue moot; D-003 implies admin-interface follow-up |
+| D-006 | delivery | (H-1) Re-enabled host token keeps Admin on every project? | No — host token limited to read-write when enabled; no credential carries cross-project Admin. Correct ADR #6055 | human | GH #1088 comment 8006364345 | Operator rollout (release → rotate → re-issue) avoids it; this limits exposure on mistake |
+| D-007 | delivery | Rollback to 0.12.x rejects tokens.json with admin-mode records | Accepted with docs: upgrade docs instruct back up/restore tokens.json | human | SM H-1 message | Human acknowledged risk |
+| D-008 | bug-review | T1 waiver (product review open question) | Not needed: T1 run 51680450233 green on 4cb08e5d after the CI fix on main and rebase | uni-scrum-master | T1 run 51680450233 | Waiver question is moot |
+| D-009 | bug-review | F3 remedy: D-004 asks for `docker exec`, which cannot re-own `tokens.lock` in the distroless image | Docs give `docker exec -u 0` to complete the command, then a busybox sidecar `chown` as the permanent repair. Pending primary confirmation | uni-scrum-master (proposed) | PR #1094 comment 8048733777 | Verified on a live container |
+| D-010 | bug-review | Confirm D-009 (F3 root-owned tokens.lock remedy) | Option C: ship the D-009 docs (`docker exec -u 0` + permanent owner repair). Fix the docs so they find the `/data` mount via `docker inspect` instead of assuming a named volume `unimatrix-data`; for a bind mount the repair is `sudo chown 65532:65532 <host-path>/.unimatrix/<hash>/tokens.lock`; for a named volume keep the busybox sidecar. File a follow-up for 0.13.0: when a credential command runs as root it re-owns `tokens.lock` to the data dir owner (like tokens.json/token already do), plus an actionable non-root error ("lock owned by root; run once with -u 0") | human | — | Operator's own hosts unaffected (all files 65532); code fix deferred to 0.13.0 |
+| D-011 | bug-review | Disposition of security findings F1, F2, F4, F5 and #1113 | Accepted as tracked follow-ups: F1 → #1089, F2 → rollback docs (D-007), F4+F5 → #1112, #1113. #1089 and #1113 are required for 0.13.0 | human | — | H4 |
+| D-012 | bug-review | Ratify D-008 (recorded by uni-scrum-master, which is not a valid decider) | Ratified: T1 green, no waiver needed | uni-zero-bugfix | D-008, T1 run 51682277825 | No gate waived |
+| D-013 | merge | `docker exec -u 0` loads the global config from root's home, so a slug registered only in the server user's global config reads as not registered (fails closed; from code reading) | Accepted; tracked in #1117 | human | — | H4 |
+| D-014 | merge | Bind-mount `sudo chown` repair in the docs has no live verification | Accepted; verify under #1117 | human | — | H4 |
+| D-015 | merge | Merge PR #1094 | Merged by rebase, bbe62b50 | human | — | H6 |

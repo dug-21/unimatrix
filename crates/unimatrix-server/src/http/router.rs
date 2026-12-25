@@ -264,7 +264,6 @@ use observe::{json_error_response, observe_response_to_http, prefix_session_id};
 // boundary IS the `StoreResolver` trait — Wave 2 swaps the injected resolver at
 // the SAME `SlugRouter::new` call site, no change to this layer or the grammar.
 pub(crate) mod seam;
-#[cfg(test)]
 pub(crate) use seam::parse_project_key;
 // vnc-034: the seam is WIRED — `PathRouter` holds a `SlugRouter` as its
 // per-request MCP edge (above), and (Wave 2) `SlugRouter` dispatches through
