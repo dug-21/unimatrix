@@ -498,3 +498,9 @@ def multi_slug_http_server():
 def host_token_http_server():
     """The same daemon with the host token enabled by the operator (#1088)."""
     yield from _boot_multi_slug(host_token_enabled=True)
+
+
+@pytest.fixture
+def lifecycle_http_server():
+    """A daemon of its own per test, for tests that purge projects or restart (#1089)."""
+    yield from _boot_multi_slug(port=int(os.environ.get("UNI_ISO_HTTP_PORT", "8443")) + 2)

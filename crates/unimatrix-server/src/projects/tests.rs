@@ -20,15 +20,15 @@ use super::*;
 
 /// A test harness owning the temp base dir (per-slug trees) and config data dir
 /// (where the routing `config.toml` lives).
-struct Fixture {
+pub(super) struct Fixture {
     _base: TempDir,
     _cfg: TempDir,
-    base_dir: PathBuf,
-    config_data_dir: PathBuf,
+    pub(super) base_dir: PathBuf,
+    pub(super) config_data_dir: PathBuf,
 }
 
 impl Fixture {
-    fn new() -> Self {
+    pub(super) fn new() -> Self {
         let base = TempDir::new().expect("base temp dir");
         let cfg = TempDir::new().expect("cfg temp dir");
         let base_dir = base.path().to_path_buf();
@@ -41,21 +41,21 @@ impl Fixture {
         }
     }
 
-    fn registry(&self) -> ProjectRegistry {
+    pub(super) fn registry(&self) -> ProjectRegistry {
         ProjectRegistry::with_dirs(self.base_dir.clone(), self.config_data_dir.clone())
     }
 
     /// Per-slug data dir under the base (mirrors `per_slug_data_dir`).
-    fn slug_dir(&self, slug: &str) -> PathBuf {
+    pub(super) fn slug_dir(&self, slug: &str) -> PathBuf {
         self.base_dir.join(slug)
     }
 
-    fn slug_db(&self, slug: &str) -> PathBuf {
+    pub(super) fn slug_db(&self, slug: &str) -> PathBuf {
         self.slug_dir(slug).join(PROJECT_DB_NAME)
     }
 
     /// Write a `config.toml` declaring `slugs` as `[[projects]]` routing intent.
-    fn set_routing(&self, slugs: &[&str]) {
+    pub(super) fn set_routing(&self, slugs: &[&str]) {
         let mut text = String::new();
         for s in slugs {
             text.push_str(&format!("[[projects]]\nslug = \"{s}\"\n\n"));
@@ -78,7 +78,7 @@ fn open_store(db: &Path) -> Store {
 }
 
 /// Insert one entry into a slug's store and return (entry_id, content_hash).
-fn write_entry(db: &Path, title: &str) -> (u64, String) {
+pub(super) fn write_entry(db: &Path, title: &str) -> (u64, String) {
     let rt = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()

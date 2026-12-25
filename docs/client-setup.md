@@ -90,6 +90,23 @@ Labels are unique across the whole server and can never be reused.
 
 Run the commands as shown, as the server's user or as root. Any other user is refused, because the server could not read the files it would create.
 
+### Tokens and `project delete`
+
+| Command | Client tokens of the project |
+|---|---|
+| `project delete <slug>` | Kept. The data is preserved, and registering the slug again brings back the same project for the same clients. To cut a client off, use `--revoke`. |
+| `project delete <slug> --purge --confirm <slug>` | All revoked, before the data is destroyed. |
+
+```bash
+docker exec <container> unimatrix --project-dir /data project delete <slug> --purge --confirm <slug>
+```
+
+- Purge prints the label of each token it revokes. A token that also covers other projects is revoked entirely, and purge names those projects.
+- Purge covers every `tokens.json` under `/data/.unimatrix/`, not only the one of the given `--project-dir`. If one of them cannot be read, purge names it and changes nothing.
+- If purge fails partway, fix the reported error and run it again. It also works when only tokens are left and the data is already gone.
+- `project register <slug>` refuses a slug that has no store while tokens of an earlier project with that name are active. It lists their labels. Run the purge command above, then register again.
+- To rebuild a lost store with `project register` and `import` on the same host, purge first, then issue new bundles. Restoring the project's directory from a backup keeps the old bundles working.
+
 ### Host token
 
 `{data_dir}/token` is a host-wide operator token, not a client credential. No bundle contains it, and the server refuses it by default (`401`, `legacy token disabled`).
@@ -159,20 +176,21 @@ docker run --rm -v <mount>:/data busybox \
 
 Restoring the backup has two side effects:
 
-- **Tokens revoked after the backup come back to life.** The backup predates those revocations, so each one is valid again. Keep a record of every `--revoke` label you run after step 1, and after the restore run `docker exec <container> unimatrix --project-dir /data client-bundle <slug> --revoke <label>` again for each one.
+- **Tokens revoked after the backup come back to life.** The backup predates those revocations, so each one is valid again. This includes tokens revoked by `project delete --purge`. Keep a record of every `--revoke` label you run and every label a purge prints after step 1, and after the restore run `docker exec <container> unimatrix --project-dir /data client-bundle <slug> --revoke <label>` again for each one.
 - **If step 3 was skipped, old bundles work on every project again.** The host token file is not part of the backup, so its value is unchanged and the old bundles' embedded host token is accepted on every project. Run step 3 before any rollback.
 
 Tokens issued after the backup are lost, so re-issue those bundles.
 
 ### Root-owned `tokens.lock`
 
-Running `--headless` or `--revoke` as root on 0.12.x can leave `{data_dir}/tokens.lock` owned by root with mode `0600`. The server user (UID 65532) then cannot open it: `rotate-host-token` (step 3) fails, and every `client-bundle` run (step 4 included) fails, with `tokens.lock open failed`. Re-running the command as the default container user does not clear it, because the lock is opened as it is and not re-owned.
+Running `--headless` or `--revoke` as root on 0.12.x can leave `{data_dir}/tokens.lock` owned by root with mode `0600`. The server user (UID 65532) then cannot open it: `rotate-host-token` (step 3) fails, and every `client-bundle` run (step 4 included) and `project delete --purge` of a project with active tokens fail, with `tokens.lock open failed`. Re-running the command as the default container user does not clear it, because the lock is opened as it is and not re-owned.
 
-**Step A: complete the command as root.** Running the command with `-u 0` succeeds against the running container, and `tokens.json` and `token` stay owned by UID 65532 with mode `0600`. This applies to step 3 (`rotate-host-token`) and step 4 (`client-bundle`):
+**Step A: complete the command as root.** Running the command with `-u 0` succeeds against the running container, and `tokens.json` and `token` stay owned by UID 65532 with mode `0600`. This applies to step 3 (`rotate-host-token`), step 4 (`client-bundle`) and `project delete --purge`:
 
 ```bash
 docker exec -u 0 <container> unimatrix --project-dir /data rotate-host-token
 docker exec -u 0 <container> unimatrix --project-dir /data client-bundle <slug> --label <client>-<slug>
+docker exec -u 0 <container> unimatrix --project-dir /data project delete <slug> --purge --confirm <slug>
 ```
 
 This does not repair the lock. Later non-root commands keep failing until the lock is chowned.
@@ -192,7 +210,7 @@ This does not repair the lock. Later non-root commands keep failing until the lo
   sudo chown 65532:65532 <mount>/.unimatrix/<hash>/tokens.lock
   ```
 
-After this, the default container user can run `client-bundle` and `rotate-host-token` again.
+After this, the default container user can run `client-bundle`, `rotate-host-token` and `project delete --purge` again.
 
 ---
 
