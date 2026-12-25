@@ -116,10 +116,16 @@ To avoid a gap for a client, give it an interim `--headless --mode read-write` b
 docker exec <container> unimatrix --project-dir /data client-bundle <slug> --revoke <client>-<slug>-interim
 ```
 
-1. **Back up `tokens.json`**, if it exists (it holds hashes, not tokens):
+1. **Back up `tokens.json`**, if it exists (it holds hashes, not tokens). First find what backs `/data`:
 
    ```bash
-   docker run --rm -v unimatrix-data:/data busybox \
+   docker inspect -f '{{range .Mounts}}{{if eq .Destination "/data"}}{{.Type}} {{.Name}} {{.Source}}{{end}}{{end}}' <container>
+   ```
+
+   The output is `volume <name> <path>` or `bind <path>`. Use `<mount>` below: the volume name for `volume` (Compose prefixes it with the project name, e.g. `unimatrix_unimatrix-data`), or the host path for `bind`. `<hash>` is the directory under `/data/.unimatrix/`.
+
+   ```bash
+   docker run --rm -v <mount>:/data busybox \
      cp -p /data/.unimatrix/<hash>/tokens.json /data/.unimatrix/<hash>/tokens.json.bak
    ```
 
@@ -147,7 +153,7 @@ Old bundles cannot be restored after step 3, and enabling the host token does no
 **Rolling back to 0.12.x.** Those versions reject a `tokens.json` that contains `admin` tokens, and then refuse every scoped token, including `--headless` ones. Stop the server, restore the backup from step 1, and start the old version:
 
 ```bash
-docker run --rm -v unimatrix-data:/data busybox \
+docker run --rm -v <mount>:/data busybox \
   cp -p /data/.unimatrix/<hash>/tokens.json.bak /data/.unimatrix/<hash>/tokens.json
 ```
 
@@ -171,12 +177,20 @@ docker exec -u 0 <container> unimatrix --project-dir /data client-bundle <slug> 
 
 This does not repair the lock. Later non-root commands keep failing until the lock is chowned.
 
-**Step B: fix the lock ownership.** The image is distroless: it has no shell, `chown` or `rm`, so the fix runs from a helper container on the data volume (the same pattern as the `tokens.json` backup):
+**Step B: fix the lock ownership.** The image is distroless: it has no shell, `chown` or `rm`, so the fix runs outside the container. Use the `<mount>` from step 1's `docker inspect`:
 
-```bash
-docker run --rm -v unimatrix-data:/data busybox \
-  chown 65532:65532 /data/.unimatrix/<hash>/tokens.lock
-```
+- Named volume (`volume`):
+
+  ```bash
+  docker run --rm -v <mount>:/data busybox \
+    chown 65532:65532 /data/.unimatrix/<hash>/tokens.lock
+  ```
+
+- Bind mount (`bind`), on the host:
+
+  ```bash
+  sudo chown 65532:65532 <mount>/.unimatrix/<hash>/tokens.lock
+  ```
 
 After this, the default container user can run `client-bundle` and `rotate-host-token` again.
 
