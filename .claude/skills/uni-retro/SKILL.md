@@ -352,7 +352,8 @@ Agent(uni-architect, "
   3. ADR status: [validated ADRs, flagged-for-supersession ADRs with reason]
   4. Lessons: [new entries with IDs]
   5. Retrospective findings: [hotspot-derived lessons, recommendation actions taken, outlier notes]
-  6. Relationship edges: [edges asserted: source -> type -> target + one-clause why, or 'none — bar not met']")
+  6. Relationship edges: [edges asserted: source -> type -> target + one-clause why, or 'none — bar not met']
+  7. Process findings: [defects in our own protocols, agent definitions, skills, or tooling — file:line, symptom, proposed fix; or 'none'. These are NOT stored in Unimatrix.]")
 ```
 
 ---
@@ -381,9 +382,17 @@ If a worktree has uncommitted changes, warn the human — do NOT force-remove.
 
 Collect all knowledge base changes from Phases 2-3.
 
+**Write process findings** — if Phase 2 returned any (item 7), write `product/process-findings/{feature-id}.md`. They go here, not to Unimatrix; uni-zero reads this directory at orientation and owns triage. Format:
+```markdown
+# Process findings — {feature-id}
+
+- [ ] `{file}:{line}` — {symptom} → {proposed fix}
+```
+One line per finding. uni-zero ticks `[x]` when addressed.
+
 **Commit retro artifacts** before recording outcome:
 ```bash
-git add product/features/{id}/agents/
+git add product/features/{id}/agents/ product/process-findings/
 git commit -m "chore: add retro artifacts ({feature-id})"
 git push origin main
 ```

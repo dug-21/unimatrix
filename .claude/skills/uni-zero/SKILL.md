@@ -81,6 +81,7 @@ On invocation, orient yourself before engaging. Do all of this in parallel:
    delivered). A capability is `proven` only on attached behavioral evidence; **⚪ `asserted`** = claimed in the
    goal but never behaviorally tested — surface it as the honest gap, never as done. ("claimable" ≠ "asserted":
    opposite valence — claimable is floor-met and good; asserted is evidence-free and a warning.)
+7. **Check open process findings** — Grep `- \[ \]` in `product/process-findings/`. Retros file defects in our own protocols, agent definitions, skills, and tooling there (not in Unimatrix). You own them: fix under *Maintain Process Definitions*, then tick `[x]`.
 
 After orientation, present a concise **situation summary** (not a dump — synthesize):
 
@@ -99,6 +100,7 @@ Next to build: {next unblocked + unproven FLOOR capability for the goal in focus
 
 Security: {N} open alerts ({critical}, {high}, {moderate}, {low})
 Codebase health: {N} unlabeled issues (tech debt / hardening)
+Process findings: {N} open across {cycles}
 
 What would you like to explore?
 ```
@@ -202,7 +204,7 @@ This is the dynamic equivalent of a wave planning document — always current, z
 - When evaluating whether a new feature or spike belongs under an existing goal
 - When assessing goal maturity — are the success criteria met?
 
-**Reading issue detail:** When discussing a specific feature or spike in depth, read the full issue body with `gh issue view {number}`. For research spikes, also check for findings docs in `product/research/ass-NNN/` — `ass-NNN-findings.md` (or legacy `FINDINGS.md` for older spikes).
+**Reading issue detail:** When discussing a specific feature or spike in depth, read the full issue with `gh issue view {number} --json title,body,labels,comments`. For research spikes, also check for findings docs in `product/research/ass-NNN/` — `ass-NNN-findings.md` (or legacy `FINDINGS.md` for older spikes).
 
 ### Write Research Spike Scopes
 When a topic needs investigation before a decision can be made, you can write a research spike scope document to `product/research/{ass-NNN}/` using the next available ASS number.
