@@ -90,6 +90,41 @@ pub fn random_normalized_embedding(dim: usize) -> Vec<f32> {
     raw.iter().map(|x| x / norm).collect()
 }
 
+/// `count` random unit vectors, the same for the same `seed`.
+pub fn seeded_unit_vectors(seed: u64, count: usize, dim: usize) -> Vec<Vec<f32>> {
+    use rand::{Rng, SeedableRng};
+    let mut rng = rand::rngs::StdRng::seed_from_u64(seed);
+    let mut unit_vector = || {
+        let raw: Vec<f32> = (0..dim).map(|_| rng.random_range(-1.0..1.0)).collect();
+        let norm = raw.iter().map(|x| x * x).sum::<f32>().sqrt();
+        raw.iter().map(|x| x / norm).collect()
+    };
+    (0..count).map(|_| unit_vector()).collect()
+}
+
+/// Make a dumped index look as if an older version wrote it: loading it flags the graph.
+pub fn remove_graph_revision(dump_dir: &Path) {
+    let meta = dump_dir.join("unimatrix-vector.meta");
+    let content = std::fs::read_to_string(&meta).expect("read metadata");
+    let kept: Vec<&str> = content
+        .lines()
+        .filter(|line| !line.starts_with("graph_revision="))
+        .collect();
+    assert_ne!(kept.len(), content.lines().count(), "no graph_revision");
+    std::fs::write(&meta, kept.join("\n")).expect("write metadata");
+}
+
+/// Holds back every graph rebuild in this process until it is dropped.
+pub struct RebuildGate {
+    _guard: std::sync::MutexGuard<'static, ()>,
+}
+
+pub fn hold_rebuild_gate() -> RebuildGate {
+    RebuildGate {
+        _guard: crate::graph_rebuild::lock_gate(),
+    }
+}
+
 /// Assert that a specific entry_id appears in search results.
 pub fn assert_search_contains(results: &[SearchResult], entry_id: u64) {
     assert!(

@@ -17,7 +17,7 @@ use rmcp::ServiceExt;
 use sha2::{Digest, Sha256};
 use unimatrix_adapt::{AdaptConfig, AdaptationService};
 use unimatrix_core::async_wrappers::AsyncVectorStore;
-use unimatrix_core::{CoreError, EmbedConfig, Store, VectorAdapter, VectorConfig, VectorIndex};
+use unimatrix_core::{CoreError, EmbedConfig, Store, VectorAdapter, VectorIndex};
 use unimatrix_embed::NliModel;
 use unimatrix_engine::confidence::ConfidenceParams;
 use unimatrix_observe::domain::{DomainPack, DomainPackRegistry};
@@ -35,6 +35,7 @@ use unimatrix_server::infra::rayon_pool::RayonPool;
 use unimatrix_server::infra::registry::{AgentRegistry, Capability};
 use unimatrix_server::infra::shutdown::{self, LifecycleHandles};
 use unimatrix_server::infra::usage_dedup::UsageDedup;
+use unimatrix_server::infra::vector_boot::open_vector_index;
 use unimatrix_server::project;
 use unimatrix_server::server::{PendingEntriesAnalysis, UnimatrixServer};
 use unimatrix_server::uds_listener;
@@ -914,39 +915,7 @@ async fn tokio_main_daemon(cli: Cli) -> Result<(), Box<dyn std::error::Error>> {
     uds_listener::handle_stale_socket(&paths.socket_path)?;
 
     // Initialize vector index.
-    let vector_config = VectorConfig::default();
-    let meta_path = paths.vector_dir.join("unimatrix-vector.meta");
-
-    let vector_index = if meta_path.exists() {
-        tracing::info!("loading existing vector index");
-        // Graceful degradation (Architectural Principle 5): a torn/missing dump
-        // (e.g. SIGKILL mid-dump leaving a meta over a missing graph) must NOT
-        // hard-abort boot. Fall back to an empty index; the capped
-        // run_maintenance heal pass re-populates it from the store on the next
-        // tick. See GH-824 / lesson #5272.
-        match VectorIndex::load(Arc::clone(&store), vector_config.clone(), &paths.vector_dir).await
-        {
-            Ok(idx) => Arc::new(idx),
-            Err(e) => {
-                tracing::warn!(
-                    vector_dir = %paths.vector_dir.display(),
-                    error = %e,
-                    "failed to load vector index; booting empty and deferring to \
-                     maintenance heal pass"
-                );
-                Arc::new(
-                    VectorIndex::new(Arc::clone(&store), vector_config)
-                        .map_err(|e| ServerError::Core(CoreError::Vector(e)))?,
-                )
-            }
-        }
-    } else {
-        tracing::info!("creating new vector index");
-        Arc::new(
-            VectorIndex::new(Arc::clone(&store), vector_config)
-                .map_err(|e| ServerError::Core(CoreError::Vector(e)))?,
-        )
-    };
+    let vector_index = open_vector_index(&store, &paths.vector_dir).await?;
 
     // Initialize embedding service (lazy — background task).
     let embed_handle = EmbedServiceHandle::new();
@@ -1702,39 +1671,7 @@ async fn tokio_main_stdio(cli: Cli) -> Result<(), Box<dyn std::error::Error>> {
     uds_listener::handle_stale_socket(&paths.socket_path)?;
 
     // Initialize vector index.
-    let vector_config = VectorConfig::default();
-    let meta_path = paths.vector_dir.join("unimatrix-vector.meta");
-
-    let vector_index = if meta_path.exists() {
-        tracing::info!("loading existing vector index");
-        // Graceful degradation (Architectural Principle 5): a torn/missing dump
-        // (e.g. SIGKILL mid-dump leaving a meta over a missing graph) must NOT
-        // hard-abort boot. Fall back to an empty index; the capped
-        // run_maintenance heal pass re-populates it from the store on the next
-        // tick. See GH-824 / lesson #5272.
-        match VectorIndex::load(Arc::clone(&store), vector_config.clone(), &paths.vector_dir).await
-        {
-            Ok(idx) => Arc::new(idx),
-            Err(e) => {
-                tracing::warn!(
-                    vector_dir = %paths.vector_dir.display(),
-                    error = %e,
-                    "failed to load vector index; booting empty and deferring to \
-                     maintenance heal pass"
-                );
-                Arc::new(
-                    VectorIndex::new(Arc::clone(&store), vector_config)
-                        .map_err(|e| ServerError::Core(CoreError::Vector(e)))?,
-                )
-            }
-        }
-    } else {
-        tracing::info!("creating new vector index");
-        Arc::new(
-            VectorIndex::new(Arc::clone(&store), vector_config)
-                .map_err(|e| ServerError::Core(CoreError::Vector(e)))?,
-        )
-    };
+    let vector_index = open_vector_index(&store, &paths.vector_dir).await?;
 
     // Initialize embedding service (lazy — background task).
     let embed_handle = EmbedServiceHandle::new();

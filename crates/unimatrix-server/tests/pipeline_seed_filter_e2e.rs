@@ -4,7 +4,7 @@
 //! when the model is absent (ADR-005).
 //!
 //! Tests that need a specific vector hit check in setup that every seed is reachable
-//! (nan-031, ADR-009 #6098). `proposed_seed_excluded` and `off_path_identical_to_baseline`
+//! (nan-031, ADR-009 #6170). `proposed_seed_excluded` and `off_path_identical_to_baseline`
 //! assert only absence, so a lost seed cannot turn them red and they have no check.
 
 mod pipeline_common;
@@ -37,8 +37,8 @@ use unimatrix_store::Status;
 //   the active-only `seed_ids` filter. All PPR knobs stay at production defaults.
 // ===========================================================================
 
-/// D (the only seed) and its neighbor X in embed order. The first of two points
-/// inserted cannot be lost (ADR-009), so this fixture is never rebuilt and has no loss-rate check.
+/// D (the only seed) and its neighbor X in embed order. Loss-rate checks cover fixtures of
+/// 3 or more points (ADR-009), so this one has none.
 const DEPRECATED_POINTS: [Point; 2] = [
     Point {
         title: "deprecated only seed",
@@ -72,7 +72,6 @@ async fn test_seed_filter_excludes_deprecated_only_neighbor() {
     };
     let Some(fixture) = build_reachable(
         "seed_filter_excludes_deprecated_only_neighbor",
-        REBUILD_LIMIT,
         FOUR_K,
         &topology,
     )
@@ -122,7 +121,6 @@ async fn test_seed_filter_excludes_deprecated_only_neighbor_control() {
     };
     let Some(fixture) = build_reachable(
         "seed_filter_excludes_deprecated_only_neighbor_control",
-        REBUILD_LIMIT,
         FOUR_K,
         &topology,
     )
@@ -168,13 +166,8 @@ async fn test_supersession_false_positive_guard() {
         superseded: Some((0, 1)),
         edges: &[(1, 3), (0, 2)],
     };
-    let Some(fixture) = build_reachable(
-        "supersession_false_positive_guard",
-        REBUILD_LIMIT,
-        FOUR_K,
-        &topology,
-    )
-    .await
+    let Some(fixture) =
+        build_reachable("supersession_false_positive_guard", FOUR_K, &topology).await
     else {
         return;
     };
@@ -216,7 +209,6 @@ async fn test_supersession_false_positive_guard_control() {
     };
     let Some(fixture) = build_reachable(
         "supersession_false_positive_guard_control",
-        REBUILD_LIMIT,
         FOUR_K,
         &topology,
     )
@@ -265,7 +257,6 @@ async fn test_seed_filter_retains_terminal_active_head() {
     };
     let Some(fixture) = build_reachable(
         "seed_filter_retains_terminal_active_head",
-        REBUILD_LIMIT,
         HEAD_K,
         &topology,
     )
@@ -404,13 +395,8 @@ async fn test_all_seeds_deprecated_no_panic() {
         superseded: None,
         edges: &[(0, 1)],
     };
-    let Some(fixture) = build_reachable(
-        "all_seeds_deprecated_no_panic",
-        SINGLE_BUILD,
-        DEPRECATED_K,
-        &topology,
-    )
-    .await
+    let Some(fixture) =
+        build_reachable("all_seeds_deprecated_no_panic", DEPRECATED_K, &topology).await
     else {
         return;
     };
@@ -453,13 +439,8 @@ async fn test_superseded_but_active_is_retained() {
         superseded: Some((0, 1)),
         edges: &[(0, 2)],
     };
-    let Some(fixture) = build_reachable(
-        "superseded_but_active_is_retained",
-        REBUILD_LIMIT,
-        ACTIVE_K,
-        &topology,
-    )
-    .await
+    let Some(fixture) =
+        build_reachable("superseded_but_active_is_retained", ACTIVE_K, &topology).await
     else {
         return;
     };

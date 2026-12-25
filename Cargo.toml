@@ -21,6 +21,12 @@ resolver = "3"
 debug = "line-tables-only"
 split-debuginfo = "unpacked"
 
+# Vector distances dominate the graph tests. Unoptimized, each loss-rate check of
+# `pipeline_seed_rate` takes about 180 s, too close to the 300 s limit of nextest; with
+# this it takes about 70 s (#1099, ADR #6169). Assertions and the release profile do not change.
+[profile.dev.package.anndists]
+opt-level = 3
+
 [workspace.package]
 version = "0.12.1"
 edition = "2024"

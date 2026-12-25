@@ -80,7 +80,7 @@ rcgen = "0.13"
 [features]
 default = ["mcp-briefing"]
 mcp-briefing = []
-test-support = ["unimatrix-store/test-support", "unimatrix-engine/test-support"]
+test-support = ["unimatrix-store/test-support", "unimatrix-engine/test-support", "unimatrix-vector/test-support"]
 
 [dev-dependencies]
 tempfile = "3"

@@ -27,5 +27,6 @@ pub mod transcript_activity;
 pub mod transcript_hold;
 pub mod usage_dedup;
 pub mod validation;
+pub mod vector_boot;
 
 pub use rayon_pool::{RayonError, RayonPool};

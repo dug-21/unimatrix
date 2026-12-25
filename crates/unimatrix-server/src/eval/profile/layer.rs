@@ -80,6 +80,26 @@ impl fmt::Debug for EvalServiceLayer {
     }
 }
 
+/// Load a persisted index. A graph built by an older version is rebuilt before this
+/// returns, so that scores do not depend on timing (bugfix-1099 ADR-001, #6159).
+pub(super) async fn load_vector_index(
+    store: &Arc<Store>,
+    config: VectorConfig,
+    vector_dir: &Path,
+) -> Result<Arc<VectorIndex>, EvalError> {
+    let index = VectorIndex::load(Arc::clone(store), config, vector_dir)
+        .await
+        .map_err(|e| EvalError::Store(Box::new(e)))?;
+    let index = Arc::new(index);
+    if index.needs_rebuild() {
+        let old = Arc::clone(&index);
+        tokio::task::spawn_blocking(move || old.rebuild_blocking())
+            .await
+            .map_err(|e| EvalError::Store(Box::new(e)))?;
+    }
+    Ok(index)
+}
+
 impl EvalServiceLayer {
     /// Construct an `EvalServiceLayer` from a snapshot database and a profile.
     ///
@@ -228,11 +248,7 @@ impl EvalServiceLayer {
 
         let vector_index = if vector_meta.exists() {
             // Load the persisted HNSW index from the snapshot's vector dir (GH-323).
-            Arc::new(
-                VectorIndex::load(Arc::clone(&store_arc), vector_config, &vector_dir)
-                    .await
-                    .map_err(|e| EvalError::Store(Box::new(e)))?,
-            )
+            load_vector_index(&store_arc, vector_config, &vector_dir).await?
         } else {
             // No vector files present (pre-fix snapshot or empty index) — fall back
             // to a fresh empty index for backward compatibility (GH-323).

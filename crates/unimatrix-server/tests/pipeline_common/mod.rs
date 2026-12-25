@@ -1,15 +1,12 @@
-//! Shared helpers for the `pipeline_*` integration tests (nan-031 C10, ADR-009 #6098).
+//! Shared helpers for the `pipeline_*` integration tests (nan-031 C10, ADR-009 #6170).
 //!
-//! `hnsw_rs` can leave a point unreachable, even in a graph of 2 points (#6061, #1099).
-//! Of 2 points only the one inserted first is always found.
+//! `hnsw_rs` before 0.3.5 left about 1% of points unreachable at any graph size (#1099).
 //! Tests that need a specific vector hit build their fixture through [`build_reachable`],
-//! which checks every expected seed in setup. `pipeline_seed_rate.rs` measures the loss
-//! rate directly, so that rebuilding a fixture cannot hide a regression.
+//! which checks every expected seed in setup. A fixture is built once, and always gets the
+//! same graph levels. `pipeline_seed_rate.rs` therefore samples many different graphs.
 
 // Compiled into three test crates; each uses only a part of it.
 #![allow(dead_code)]
-
-use std::future::Future;
 
 use unimatrix_core::{EmbedService, VectorIndex};
 use unimatrix_server::infra::embed_handle::EmbedServiceHandle;
@@ -18,16 +15,11 @@ use unimatrix_store::{EntryRecord, NewEntry, QueryFilter, Status};
 
 /// Mirrors the private `EF_SEARCH` in `src/services/search.rs`; keep equal.
 pub const EF_SEARCH: usize = 32;
-/// Total builds for fixtures of 3 or 4 points: the first plus 4 rebuilds (D-038).
-pub const REBUILD_LIMIT: usize = 5;
-/// Total builds for 2-point fixtures whose only seed is inserted first: that point cannot
-/// be lost, so a loss is a regression.
-pub const SINGLE_BUILD: usize = 1;
-/// Fresh index builds per loss-rate check.
-pub const RATE_BUILDS: usize = 10_000;
-/// Losses in [`RATE_BUILDS`] at which the check fails (2.0%).
+/// Index builds per loss-rate check, each with different input.
+pub const RATE_BUILDS: usize = 2_000;
+/// Losses in [`RATE_BUILDS`] at which the check fails (0.5%).
 /// Never raise it to turn a red run green.
-pub const RATE_LIMIT: usize = 200;
+pub const RATE_LIMIT: usize = 10;
 
 // ---------------------------------------------------------------------------
 // Entries and fixture texts
@@ -265,63 +257,26 @@ pub fn lost_seed_names(
         .collect()
 }
 
-/// Build until `probe` reports no lost seed, at most `max_builds` times in total.
-///
-/// Returns `None` when `build` does (model absent). Panics when the last allowed build
-/// also loses a seed. `log` receives one line per rebuild.
-pub async fn reach_loop<F, B, Fut, P, L>(
-    name: &str,
-    max_builds: usize,
-    mut build: B,
-    mut probe: P,
-    mut log: L,
-) -> Option<F>
-where
-    B: FnMut() -> Fut,
-    Fut: Future<Output = Option<F>>,
-    P: FnMut(&F) -> Vec<String>,
-    L: FnMut(String),
-{
-    let mut n = 1;
-    loop {
-        let fixture = build().await?;
-        let lost = probe(&fixture);
-        if lost.is_empty() {
-            return Some(fixture);
-        }
-        let lost = lost.join(", ");
-        assert!(
-            n < max_builds,
-            "{name}: seed {lost} unreachable after {n} build(s); see #1099"
-        );
-        log(format!(
-            "rebuild {n} of {} for {name}: lost {lost}",
-            max_builds - 1
-        ));
-        n += 1;
-    }
+/// Fail setup when a seed is `lost`, naming it.
+pub fn require_reachable(name: &str, lost: &[String]) {
+    assert!(
+        lost.is_empty(),
+        "{name}: seed {} unreachable in the vector index; see #1099",
+        lost.join(", ")
+    );
 }
 
-/// Build `topology` (expander ON) with every seed reachable by the test's vector search.
-/// `k` must be the value the test passes to `search_with_filter`.
+/// Build `topology` (expander ON) once and check that the test's vector search reaches
+/// every seed. `k` must be the value the test passes to `search_with_filter`.
 ///
-/// A new fixture that allows a rebuild needs its own check in `pipeline_seed_rate.rs`.
-pub async fn build_reachable(
-    name: &str,
-    max_builds: usize,
-    k: usize,
-    topology: &Topology,
-) -> Option<SeedFixture> {
+/// A new fixture of 3 or more points needs its own check in `pipeline_seed_rate.rs`.
+pub async fn build_reachable(name: &str, k: usize, topology: &Topology) -> Option<SeedFixture> {
     let handle = TestHarness::load_embed_handle().await?;
     let query = query_embedding(&handle).await;
-    reach_loop(
-        name,
-        max_builds,
-        || build_fixture(topology, true),
-        |f: &SeedFixture| lost_seed_names(f.harness.vector_index(), &query, k, &f.seeds),
-        |line| println!("{line}"),
-    )
-    .await
+    let fixture = build_fixture(topology, true).await?;
+    let lost = lost_seed_names(fixture.harness.vector_index(), &query, k, &fixture.seeds);
+    require_reachable(name, &lost);
+    Some(fixture)
 }
 
 // ---------------------------------------------------------------------------

@@ -24,8 +24,8 @@ use std::sync::{Arc, Mutex};
 use tokio_rustls::TlsAcceptor;
 
 use unimatrix_adapt::{AdaptConfig, AdaptationService};
+use unimatrix_core::VectorAdapter;
 use unimatrix_core::async_wrappers::AsyncVectorStore;
-use unimatrix_core::{CoreError, VectorAdapter, VectorConfig};
 use unimatrix_engine::confidence::ConfidenceParams;
 use unimatrix_observe::domain::DomainPackRegistry;
 use unimatrix_server::error::ServerError;
@@ -43,10 +43,10 @@ use unimatrix_server::infra::registry::AgentRegistry;
 use unimatrix_server::infra::session::{HeldBufferScan, SessionRegistry};
 use unimatrix_server::infra::transcript_activity::SignatureScanner;
 use unimatrix_server::infra::transcript_hold::{AuditLogPurgeSink, TranscriptHold};
+use unimatrix_server::infra::vector_boot::open_vector_index;
 use unimatrix_server::server::{PendingEntriesAnalysis, UnimatrixServer};
 use unimatrix_server::services::ServiceLayer;
 use unimatrix_store::{PoolConfig, SqlxStore};
-use unimatrix_vector::VectorIndex;
 
 /// Subdirectory under the data dir holding the provisioned TLS material.
 const TLS_DIR_NAME: &str = "tls";
@@ -192,36 +192,7 @@ pub async fn build_project_server(
     );
 
     // Per-slug vector index (load existing, else build over the slug's store).
-    let vector_config = VectorConfig::default();
-    let meta_path = vector_dir.join("unimatrix-vector.meta");
-    let vector_index = if meta_path.exists() {
-        // Graceful degradation (Architectural Principle 5): a torn/missing dump
-        // (e.g. SIGKILL mid-dump leaving a meta over a missing graph) must NOT
-        // hard-abort this slug's boot. Fall back to an empty index; the capped
-        // run_maintenance heal pass (services/status.rs) re-populates it from
-        // the store on the next tick. See GH-824 / lesson #5272.
-        match VectorIndex::load(Arc::clone(&store), vector_config.clone(), &vector_dir).await {
-            Ok(idx) => Arc::new(idx),
-            Err(e) => {
-                tracing::warn!(
-                    slug = %slug,
-                    vector_dir = %vector_dir.display(),
-                    error = %e,
-                    "failed to load per-slug vector index; booting empty and \
-                     deferring to maintenance heal pass"
-                );
-                Arc::new(
-                    VectorIndex::new(Arc::clone(&store), vector_config)
-                        .map_err(|e| ServerError::Core(CoreError::Vector(e)))?,
-                )
-            }
-        }
-    } else {
-        Arc::new(
-            VectorIndex::new(Arc::clone(&store), vector_config)
-                .map_err(|e| ServerError::Core(CoreError::Vector(e)))?,
-        )
-    };
+    let vector_index = open_vector_index(&store, &vector_dir).await?;
 
     // Per-slug subsystems (knowledge isolation, FR-C3).
     let registry = Arc::new(AgentRegistry::new(
