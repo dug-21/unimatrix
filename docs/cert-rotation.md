@@ -34,7 +34,7 @@ Replace the cert/key, or delete them to trigger first-boot regeneration, then re
 ```bash
 # Option A — regenerate (self-signed): delete the cert/key and restart.
 #   The Rust binary re-provisions a fresh cert/key on next boot.
-docker run --rm -v unimatrix-data:/data busybox \
+docker run --rm -v <mount>:/data busybox \
   rm -f /data/.unimatrix/<hash>/tls/cert.pem /data/.unimatrix/<hash>/tls/key.pem
 docker compose restart
 
@@ -44,7 +44,7 @@ docker compose restart
 docker compose restart
 ```
 
-`{data_dir}` is `/data/.unimatrix/<hash>` (the hash is derived from `--project-dir /data`). The cert/key live under `{data_dir}/tls/`. After restart the server is serving the **new** certificate; the new fingerprint differs from the old one.
+`<mount>` is the `/data` mount: find it with the `docker inspect` command in [docs/client-setup.md](client-setup.md#upgrading-from-012x) step 1. `{data_dir}` is `/data/.unimatrix/<hash>` (the hash is derived from `--project-dir /data`). The cert/key live under `{data_dir}/tls/`. After restart the server is serving the **new** certificate; the new fingerprint differs from the old one.
 
 ### Step 2 — Re-run `client-bundle`
 
