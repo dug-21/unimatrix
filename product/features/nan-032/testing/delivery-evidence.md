@@ -224,3 +224,21 @@ T1-GATE ci-cache-purge PASS deleted=35 bytes=9527834223 kept=7
 ## Rebase after Gate 3c
 
 At PR time `main` required an up-to-date branch and had moved (#1141 and its retro, `9e07c1a5`), so `feature/nan-032` was rebased onto it, without conflicts. Commit ids cited in this feature's records before that point (for example `31012bbe`, `42ac974d`, `d85ab137`, `de4210a7`) are pre-rebase ids. Under `.github/`, `scripts/ci/` and `justfile`, the rebase brought in only `scripts/ci/rust-size-baseline.json`, so no canary was repeated (K1, K2, K4, K5 not re-run for that reason). T1 run 51985973471 on the rebased `08f9c593` succeeded. The warm runs and `just t1-evidence` for the final HEAD are posted on PR #1152.
+
+## After merge (AC-20, AC-26 merged case, AC-28)
+
+`just ci-cache-usage`, 2026-12-26T22:52:56Z, `main` at `47427756`, open PRs #1153 and #1052. Taken after merge-push T1 run 52019048027 (success) and `pr-cache-clean` run 52019046529 (success) finished.
+
+| Record | Time (UTC, 2026-12-26) | SHA | Entries | Bytes |
+|---|---|---|---|---|
+| before purge | 13:50:40 | e0aff85e | 42 | 11551251207 |
+| after purge | 13:54:57 | e0aff85e | 7 | 2023416984 |
+| after merge | 22:52:56 | 47427756 | 12 | 3820697532 |
+
+After merge, per ref: `main` 8 entries / 2445857640 bytes; `bugfix/1121-purge-safety` 4 / 1374839892.
+
+Merged-PR clean-up: `T1-GATE ci-cache-pr-close PASS pr=1152 deleted=1 bytes=422436915`; no `feature/nan-032` entry remains.
+
+AC-20: `feat!: require Node.js >= 22, drop Node 18 and 20 (#1133)` is on `main` once (`eee14368`), with no other `!:` subject among this PR's commits.
+
+Posted: https://github.com/dug-21/unimatrix/issues/1133#issuecomment-8105483075. macOS on `47427756`: PASS (run 52019047988). `just t1-evidence` on main: PASS run=52019048027, 16.6 min, cache cold on build-arm64 (first arm64 build on `main`; not an AC-12 run). Final-HEAD warm runs (AC-12): https://github.com/dug-21/unimatrix/pull/1152#issuecomment-8100445042
