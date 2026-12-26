@@ -193,6 +193,13 @@ test('CP-2 all pages of caches and open PRs are read', () => {
   is(run(['purge', 'apply'], { caches, openPrs }), 0, '-purge PASS deleted=120 bytes=120 kept=130', many(120, (i) => 3000 + i));
 });
 
+test('CP-2 a list larger than the pipe reaches a late reader whole, marker included', () => {
+  const caches = many(3000, (i) => entry(1000 + i, 'refs/heads/old'));
+  const r = runReader('ci-cache.js', { caches }, { args: ['purge'], lateReader: true });
+  is(r, 0, '-purge PASS listed keep=0 delete=3000; nothing deleted');
+  assert.strictEqual(r.out.match(/^delete id=/gm).length, 3000);
+});
+
 test('CP-3 unknown commands and arguments: exit 2 without any request', () => {
   for (const [args, marker] of [[['purge', 'aply'], '-purge'], [['purge', 'apply', 'x'], '-purge'], [['usage', 'x'], '-usage'],
     [['pr-close', '12'], '-pr-close'], [['toString'], ''], [[], '']]) {

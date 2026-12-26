@@ -115,10 +115,12 @@ if(step==='macos'){
 
 // Runs a reader with the stub first on PATH. `ciDir` is the scripts/ci copy to run; viaJust names the
 // recipe to run in its repository instead; `args` follow either.
-function runReader(name, stub, { ciDir = CI_DIR, env = {}, viaJust, args: extra = [] } = {}) {
+// lateReader: stdout is a pipe that nobody reads for the first two seconds.
+function runReader(name, stub, { ciDir = CI_DIR, env = {}, viaJust, args: extra = [], lateReader = false } = {}) {
   const dir = stubGh(stub);
   try {
-    const [cmd, args] = viaJust ? ['just', [viaJust, ...extra]] : [process.execPath, [path.join(ciDir, name), ...extra]];
+    const command = viaJust ? ['just', viaJust, ...extra] : [process.execPath, path.join(ciDir, name), ...extra];
+    const [cmd, ...args] = lateReader ? ['bash', '-c', 'set -o pipefail; "$@" | (sleep 2; cat)', '_', ...command] : command;
     const r = spawnSync(cmd, args, {
       cwd: path.resolve(ciDir, '..', '..'), encoding: 'utf8', env: cleanEnv({ PATH: `${dir}${path.delimiter}${process.env.PATH}`, ...env }),
     });
