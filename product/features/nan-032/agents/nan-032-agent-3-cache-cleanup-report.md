@@ -29,8 +29,18 @@ Not committed, not pushed. `just ci-cache-purge apply` was not run.
 - Remaining race: with more than 100 open PRs, a PR closing between two page requests could hide another open PR and the completeness check would not see it. The design has the same limit; there are 2 open PRs now.
 - ARCH 9.5 states 43 entries and one open PR; the numbers have moved, as it expects. Use the list made at purge time.
 
+## Rework: CP-2 failed once on T1 (run 51961967308)
+- Cause: `ci-cache.js`, not the test helper or the stub. Node writes to a pipe without blocking; when the reader falls behind, the rest is queued and `process.exit` in `gate-lib.js` drops it. The test's pipe holds 171 (Node 24) to 278 (Node 18) such lines; CP-2 prints more.
+- Real output was affected too: a piped list could lose its end and the marker, with an unchanged exit code. Deletions were not affected.
+- Fix: `ci-cache.js` sets stdout to blocking before its first output. `_handle.setBlocking` is not a documented Node API; the new test fails if it stops working.
+- New test: 3000 entries, pipe unread for two seconds (`lateReader` in `gh-stub.js`). Fails without the fix, passes with it.
+- `ci-cache.test.js`: 32 pass on Node 18 and Node 24.24.0; 20 of 20 runs green on Node 18, four at a time with 32 busy loops on 16 cores.
+- `just ci-selftest`: 433 pass, 0 fail, with the uncommitted commit C work in the tree.
+- Not changed: other gates that use `gate-lib.js` have the same weakness if they print long lists; a fix in `gate-lib.js` would cover them all.
+
 ## Knowledge Stewardship
 - Queried: mcp__unimatrix__context_briefing -- surfaced #6233 and the scripts/ci testing pattern #6111; #6233, #6234, #6020 read in full
 - Stored: entry #6242 "scripts/ci gh calls that delete: prove the list complete, and do not rely on the gh stub for --jq" via context_store
+- Stored: entry #6247 "Node gate scripts lose piped stdout, marker included, when process.exit runs before a slow reader catches up" via context_store
 
 Unimatrix entries consulted: #6233, #6234, #6020
