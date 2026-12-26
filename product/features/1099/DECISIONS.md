@@ -13,3 +13,4 @@
 | D-009 | delivery | ADR #6162 sampling check removes nan-031 rebuild loop | Replaces nan-031 D-038 (uni-zero-design, not human-decided; no H11) | uni-zero-bugfix | ADR #6162, D-006 | Sampling check supersedes the loop's purpose |
 | D-010 | delivery | Gate 3 warning: arm64 Linux not run | arm64 Linux must be run before merge; the warning is not acceptable as-is. No ci.yml edit (CI changes via issue) | human | — | Supported platform |
 | D-011 | delivery | arm64 Linux run before merge (D-010) | Accepted gap for PR #1130; merge on x64 evidence; T1 linux-arm64 job filed as #1133 | human | — | supersedes D-010 |
+| D-012 | delivery | Independence check on D-009 — citation completeness | D-009 Source corrected: ADR #6162 → current #6170; add nan-031 D-036 (human) as the purpose now served by the stricter sampling check. D-009 decision unchanged | uni-zero-bugfix | uni-zero-reviewer independence check, ADR #6170, nan-031 D-036 | Reviewer CONCUR; citation fix only |
