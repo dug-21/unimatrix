@@ -104,8 +104,17 @@ docker exec <container> unimatrix --project-dir /data project delete <slug> --pu
 - Purge prints the label of each token it revokes. A token that also covers other projects is revoked entirely, and purge names those projects.
 - Purge covers every `tokens.json` under `/data/.unimatrix/`, not only the one of the given `--project-dir`. If one of them cannot be read, purge names it and changes nothing.
 - If purge fails partway, fix the reported error and run it again. It also works when only tokens are left and the data is already gone.
+- A failure such as `failed to revoke the client tokens in <path>/tokens.json` means that table's owner does not match the user that ran purge. Tokens in earlier tables are already revoked, and the error lists their labels. Re-run the purge as root, as in the [root-owned `tokens.lock`](#root-owned-tokenslock) steps (`docker exec -u 0 ...`). The re-run revokes only tokens that are still active, so it is safe.
+- The re-run does not print labels that were already revoked. A multi-slug token revoked by an earlier table also cut off its other slugs, and those slugs are not named. To find them, run `client-bundle <other-slug> --list` for each other registered slug and look for revoked labels whose slugs include the purged slug along with others. Re-issue bundles for those clients.
 - `project register <slug>` refuses a slug that has no store while tokens of an earlier project with that name are active. It lists their labels. Run the purge command above, then register again.
 - To rebuild a lost store with `project register` and `import` on the same host, purge first, then issue new bundles. Restoring the project's directory from a backup keeps the old bundles working.
+
+**After a purge, restart and clean up the config.** These two open issues apply to purge:
+
+- **The running server keeps serving the purged store until it restarts** (#1121). Do not let clients write to the slug in that window, and restart the server promptly.
+- **Remove the slug's `[[projects]]` stanza from `config.toml` before the restart, or register the slug again.** A leftover stanza for a purged slug stops the whole server from booting (#1122). `project delete` prints this reminder on stderr for the de-register case.
+
+`docker exec` needs a running container, so purge cannot be run with the server stopped. After a stop that follows a purge, the purged `{slug}/vector/` directory may be recreated empty (#1121).
 
 ### Host token
 
@@ -132,6 +141,15 @@ To avoid a gap for a client, give it an interim `--headless --mode read-write` b
 ```bash
 docker exec <container> unimatrix --project-dir /data client-bundle <slug> --revoke <client>-<slug>-interim
 ```
+
+**Slugs purged and registered again before the upgrade.** `project register` only checks for stale tokens when a slug has no store. A slug that was purged and then registered again on 0.12.x already has a store, so its old `--headless` tokens stay active and the upgrade does not revoke them. For each such slug, list its tokens and revoke every active label created before the re-registration:
+
+```bash
+docker exec <container> unimatrix --project-dir /data client-bundle <slug> --list
+docker exec <container> unimatrix --project-dir /data client-bundle <slug> --revoke <label>
+```
+
+Do this before step 4 so that no client keeps a token from before the purge.
 
 1. **Back up `tokens.json`**, if it exists (it holds hashes, not tokens). First find what backs `/data`:
 
