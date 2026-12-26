@@ -100,6 +100,19 @@ docker run --rm -u 0 -v <volume>:/data <image> --project-dir /data project regis
 docker start <container>
 ```
 
+### Editing a project's `config.toml`
+
+`/data/.unimatrix/<slug>/config.toml` holds the project's own settings, for example its categories. No command changes them, so edit the file by hand and restart the server:
+
+```bash
+docker cp <container>:/data/.unimatrix/<slug>/config.toml .
+# edit config.toml
+docker cp config.toml <container>:/data/.unimatrix/<slug>/config.toml
+docker restart <container>
+```
+
+The server writes this file with mode `0644`: only its owner, the server's user (UID 65532), can change it. On a bind mount, a host user with another UID needs `sudo` or a root container to edit it. Keep it readable for the server and not writable by group or others, or the server does not start.
+
 ### Tokens and `project delete`
 
 | Command | Client tokens of the project |

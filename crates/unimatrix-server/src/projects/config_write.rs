@@ -8,10 +8,10 @@
 //!   absent (remove).
 //! - **Preserving**: a read-modify-write round-trip of the whole TOML document keeps
 //!   every other section and stanza intact. Comments are lost.
-//! - **Readable by the server only** (#1113): `docker exec` can run with umask 0000
+//! - **Writable by its owner only** (#1113): `docker exec` can run with umask 0000
 //!   or as root, and the server refuses a world-writable config. Files are created
-//!   0600 and belong to the server's user. `tokens.lock` is not taken, so a
-//!   root-owned lock file cannot break `register`.
+//!   [`CONFIG_MODE`] and belong to the server's user. `tokens.lock` is not taken, so
+//!   a root-owned lock file cannot break `register`.
 //! - **Distroless-safe** (C-05): `std::fs` + the in-tree `toml` lib only — no shell.
 //!
 //! The `slug` is the `ProjectSlug` newtype (charset-constrained
@@ -27,6 +27,9 @@ use crate::http::ProjectSlug;
 use crate::http::state_owner::{StateOwner, create_exclusive, give};
 use crate::infra::config::load_config;
 
+/// Readable by all: operators edit these files by hand, and `docker cp` copies them
+/// back with the same mode but another owner. They hold no secrets (D-H15).
+const CONFIG_MODE: u32 = 0o644;
 const CONFIG_FILE: &str = "config.toml";
 
 /// Temp-file prefix for the atomic config write. Same-dir sibling of `config.toml`
@@ -131,7 +134,7 @@ pub(super) fn seed_if_absent(config_data_dir: &Path, path: &Path, body: &str) {
         Ok(owner) => owner,
         Err(e) => return warn(&e),
     };
-    let mut file = match create_exclusive(path) {
+    let mut file = match create_exclusive(path, CONFIG_MODE) {
         Ok(file) => file,
         Err(e) if e.kind() == ErrorKind::AlreadyExists => return,
         Err(e) => return warn(&e),
@@ -180,7 +183,7 @@ fn read_document(path: &Path) -> Result<toml::value::Table, ServerError> {
     })
 }
 
-/// Atomically replace `target`: a uniquely-named 0600 temp file in `dir` (the SAME
+/// Atomically replace `target`: a uniquely-named temp file in `dir` (the SAME
 /// directory as `target`), owner, `fsync` (durability before the rename), then
 /// `rename` over `target`. The temp file is removed on any failure.
 fn write_document(dir: &Path, target: &Path, doc: &toml::value::Table) -> Result<(), ServerError> {
@@ -192,7 +195,7 @@ fn write_document(dir: &Path, target: &Path, doc: &toml::value::Table) -> Result
         .map(|d| d.as_nanos())
         .unwrap_or_default();
     let tmp = dir.join(format!("{TMP_PREFIX}{}.{nanos}.tmp", std::process::id()));
-    let mut file = create_exclusive(&tmp).map_err(|e| {
+    let mut file = create_exclusive(&tmp, CONFIG_MODE).map_err(|e| {
         ServerError::Config(format!(
             "failed to create temp config at {}: {e}",
             tmp.display()

@@ -25,6 +25,7 @@ pub mod shutdown;
 pub mod timeout;
 pub mod transcript_activity;
 pub mod transcript_hold;
+pub mod umask;
 pub mod usage_dedup;
 pub mod validation;
 pub mod vector_boot;

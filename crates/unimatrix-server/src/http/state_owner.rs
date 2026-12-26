@@ -20,6 +20,9 @@ use crate::http::token::TOKEN_FILE_NAME;
 /// Exclusive lock shared by every credential-file writer.
 pub(crate) const TOKENS_LOCK: &str = "tokens.lock";
 
+/// Mode of the credential files.
+const SECRET_MODE: u32 = 0o600;
+
 fn io_err(what: &str, e: io::Error) -> ServerError {
     ServerError::Config(format!("{what} failed: {e}"))
 }
@@ -117,7 +120,8 @@ impl StateWriter {
             }
             _ => {}
         }
-        let mut f = create_exclusive(&tmp).map_err(|e| io_err(&format!("{name} tmp create"), e))?;
+        let mut f = create_exclusive(&tmp, SECRET_MODE)
+            .map_err(|e| io_err(&format!("{name} tmp create"), e))?;
         #[cfg(test)]
         if let Some(hook) = crate::http::token_table::AFTER_TMP_CREATE
             .lock()
@@ -141,11 +145,12 @@ impl StateWriter {
     }
 }
 
-pub(crate) fn create_exclusive(path: &Path) -> io::Result<File> {
+/// Create a file that must not exist yet, with `mode` at most (the umask applies).
+pub(crate) fn create_exclusive(path: &Path, mode: u32) -> io::Result<File> {
     OpenOptions::new()
         .write(true)
         .create_new(true)
-        .mode(0o600)
+        .mode(mode)
         .open(path)
 }
 
@@ -159,7 +164,7 @@ pub(crate) fn give(file: &File, to: Option<StateOwner>) -> io::Result<()> {
 /// Open the lock file, creating it for the server's user if it is missing.
 /// Only a file created here is chowned, so a planted link is never followed.
 fn open_lock(path: &Path, give_to: Option<StateOwner>) -> Result<File, ServerError> {
-    match create_exclusive(path) {
+    match create_exclusive(path, SECRET_MODE) {
         Ok(f) => {
             if let Err(e) = give(&f, give_to) {
                 let _ = std::fs::remove_file(path);

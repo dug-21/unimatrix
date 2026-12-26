@@ -7,6 +7,7 @@ throwaway HOME, slugs {arch-a, iso-b}.
 from __future__ import annotations
 
 import os
+import re
 import shutil
 import subprocess
 import time
@@ -25,12 +26,12 @@ def _purge(srv, slug):
     return srv.cli("project", "delete", slug, "--purge", "--confirm", slug)
 
 
-def _store_entry(srv, token) -> str:
+def _store_entry(srv, token, category="convention") -> str:
     marker = uuid.uuid4().hex.translate(str.maketrans("0123456789", "ghijklmnop"))
     st, sid = srv.mcp_open(A, token)
     assert st == 200 and sid
     st, msg, raw = srv.mcp_call(A, token, sid, "context_store", {
-        "content": f"purge safety {marker}", "topic": "purge", "category": "convention",
+        "content": f"purge safety {marker}", "topic": "purge", "category": category,
         "agent_id": "human",
     })
     assert st == 200 and msg and "error" not in msg and not msg["result"].get("isError"), raw[:300]
@@ -86,13 +87,13 @@ def test_delete_restart_purge_on_a_running_server_under_umask_0000(lifecycle_htt
     r = srv.cli("project", "register", "third", umask=0)
     assert r.returncode == 0, r.stderr
     for config in (srv.config_path, srv.slug_dir("third") / "config.toml"):
-        assert config.stat().st_mode & 0o777 == 0o600, config
+        assert config.stat().st_mode & 0o777 == 0o644, config
     token = srv.issue_client_token(A)
 
     r = srv.cli("project", "delete", A, umask=0)
     assert r.returncode == 0, r.stderr
     assert f"keeps serving '{A}' until it restarts" in r.stderr
-    assert srv.config_path.stat().st_mode & 0o777 == 0o600
+    assert srv.config_path.stat().st_mode & 0o777 == 0o644
     assert srv.mcp_open(A, token)[0] == 200, "still served until the restart"
     assert _purge(srv, A).returncode != 0, "still locked until the restart"
 
@@ -102,16 +103,24 @@ def test_delete_restart_purge_on_a_running_server_under_umask_0000(lifecycle_htt
     assert srv.mcp_open("third", srv.issue_client_token("third"))[0] == 200
     r = srv.cli("project", "delete", A, "--purge", "--confirm", A, umask=0)
     assert r.returncode == 0, r.stderr
-    for private in (srv.config_path, srv.token_path.parent / "tokens.json"):
-        assert private.stat().st_mode & 0o777 == 0o600, private
+    assert srv.config_path.stat().st_mode & 0o777 == 0o644
+    assert (srv.token_path.parent / "tokens.json").stat().st_mode & 0o777 == 0o600
     assert not srv.slug_dir(A).exists()
     assert srv.mcp_open(B, srv.issue_client_token(B))[0] == 200
 
 
-def _writable_dirs(srv) -> list[Path]:
+def _writable_by_others(srv) -> list[Path]:
     base = srv.slug_dir(A).parent
-    dirs = [base, *(p for p in base.rglob("*") if p.is_dir())]
-    return [d for d in dirs if d.stat().st_mode & 0o022]
+    return [p for p in (base, *base.rglob("*")) if p.lstat().st_mode & 0o022]
+
+
+def _need_sudo() -> None:
+    if os.geteuid() == 0:
+        pytest.skip("the server would run as root as well")
+    if shutil.which("sudo") is None or subprocess.run(
+        ["sudo", "-n", "true"], capture_output=True, check=False
+    ).returncode:
+        pytest.skip("needs passwordless sudo")
 
 
 @pytest.mark.smoke
@@ -124,19 +133,14 @@ def test_server_corrects_writable_directories_at_boot(lifecycle_http_server):
     for path in loose:
         path.chmod(0o777)
     srv.boot()
-    assert _writable_dirs(srv) == []
+    assert _writable_by_others(srv) == []
     assert "could have replaced files in it" in srv.log_text()
 
 
 def test_server_can_use_a_store_registered_as_root(lifecycle_http_server):
     """D-H13 (#1113): `docker exec -u 0 ... project register`, then a server that
     does not run as root. Covers a new store and one an older version left to root."""
-    if os.geteuid() == 0:
-        pytest.skip("the server would run as root as well")
-    if shutil.which("sudo") is None or subprocess.run(
-        ["sudo", "-n", "true"], capture_output=True, check=False
-    ).returncode:
-        pytest.skip("needs passwordless sudo")
+    _need_sudo()
     srv = lifecycle_http_server
     srv.halt()
     store = srv.slug_dir(A)
@@ -146,7 +150,7 @@ def test_server_can_use_a_store_registered_as_root(lifecycle_http_server):
         assert r.returncode == 0, r.stderr
         foreign = [p for p in (store, *store.rglob("*")) if p.stat().st_uid != os.geteuid()]
         assert foreign == []
-        assert _writable_dirs(srv) == []
+        assert _writable_by_others(srv) == []
         srv.boot()
         marker = _store_entry(srv, srv.issue_client_token(A))
         assert _entries(srv, marker) == 1
@@ -163,6 +167,75 @@ def test_server_can_use_a_store_registered_as_root(lifecycle_http_server):
     subprocess.run(["sudo", "-n", "chown", "0:0", *map(str, owned)], check=True)
     register_boot_and_store()
     assert _entries(srv, marker) == 1, "the preserved entries are still there"
+
+
+def _with_category(config: Path, category: str) -> str:
+    """The seeded config with one more category, as an operator would edit it."""
+    text, n = re.subn(r"(?m)^(?:# )?(categories = \[)", rf'\1"{category}", ', config.read_text(), count=1)
+    assert n == 1, "the seed has an editable category list"
+    return text
+
+
+@pytest.mark.parametrize("as_root", [False, True], ids=["server-user", "root"])
+def test_server_user_can_edit_the_config_of_a_registered_project(lifecycle_http_server, as_root):
+    """D-H14, D-H15: hand-editing is the only way to add a category to a project."""
+    if as_root:
+        _need_sudo()
+    srv = lifecycle_http_server
+    srv.halt()
+    assert _purge(srv, A).returncode == 0
+    r = (srv.cli_as_root("project", "register", A) if as_root
+         else srv.cli("project", "register", A, umask=0))
+    assert r.returncode == 0, r.stderr
+    config = srv.slug_dir(A) / "config.toml"
+
+    config.write_text(_with_category(config, "recipe"))  # in place
+    srv.boot()
+    token = srv.issue_client_token(A)
+    _store_entry(srv, token, category="recipe")
+    srv.halt()
+
+    edited = config.with_name("config.toml.new")
+    edited.write_text(_with_category(config, "menu"))
+    edited.rename(config)
+    srv.boot()
+    _store_entry(srv, token, category="menu")
+
+
+def test_server_reads_a_config_copied_back_by_another_user(lifecycle_http_server):
+    """D-H15: after `docker cp` out, edit, copy back, the file has the mode it was
+    written with and belongs to the host user."""
+    _need_sudo()
+    srv = lifecycle_http_server
+    srv.halt()
+    assert _purge(srv, A).returncode == 0
+    assert srv.cli("project", "register", A, umask=0).returncode == 0
+    config = srv.slug_dir(A) / "config.toml"
+    config.write_text(_with_category(config, "recipe"))
+    both = [str(config), str(srv.config_path)]
+    subprocess.run(["sudo", "-n", "chown", "54321:54321", *both], check=True)
+    srv.boot()
+    _store_entry(srv, srv.issue_client_token(A), category="recipe")
+
+
+def test_import_under_umask_0000_leaves_nothing_writable(lifecycle_http_server, tmp_path):
+    """D-H14: the restore writes the store and the index files."""
+    srv = lifecycle_http_server
+    marker = _store_entry(srv, srv.issue_client_token(A))
+    srv.halt()
+    dump = tmp_path / "dump.jsonl"
+    r = srv.cli("export", "--slug", A, "--output", str(dump), umask=0)
+    assert r.returncode == 0, r.stderr
+    assert dump.stat().st_mode & 0o022 == 0
+    assert _purge(srv, A).returncode == 0
+    assert srv.cli("project", "register", A, umask=0).returncode == 0
+
+    r = srv.cli("import", "--slug", A, "--input", str(dump), umask=0)
+
+    assert r.returncode == 0, r.stderr
+    assert _entries(srv, marker) == 1
+    assert list((srv.slug_dir(A) / "vector").glob("*.hnsw.data")), "index files written"
+    assert _writable_by_others(srv) == []
 
 
 @pytest.mark.smoke

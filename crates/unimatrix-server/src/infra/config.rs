@@ -2840,7 +2840,7 @@ impl fmt::Display for ConfigError {
             ConfigError::WorldWritable { path } => write!(
                 f,
                 "config error in {}: file is world-writable (mode allows others to write); \
-                 restrict permissions to 0600 or 0640",
+                 restrict permissions to 0644",
                 path.display()
             ),
             ConfigError::MalformedToml { path, detail } => write!(
@@ -4689,7 +4689,7 @@ fn check_permissions(path: &Path) -> Result<(), ConfigError> {
         tracing::warn!(
             path = %path.display(),
             mode = format!("{:o}", mode),
-            "config file is group-writable; consider restricting permissions to 0600"
+            "config file is group-writable; consider restricting permissions to 0644"
         );
     }
     Ok(())

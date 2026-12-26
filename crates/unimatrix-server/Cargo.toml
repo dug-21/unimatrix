@@ -25,7 +25,7 @@ unimatrix-observe = { path = "../unimatrix-observe" }
 unimatrix-learn = { path = "../unimatrix-learn" }
 
 http = "1"
-nix = { version = "0.31", features = ["user", "process"] }
+nix = { version = "0.31", features = ["fs", "user", "process"] }
 # petgraph: needed for NodeIndex in BFS traversal (neighbors depth>1, ADR-005, vnc-018)
 petgraph = { version = "0.8", default-features = false, features = ["stable_graph"] }
 fs2 = "0.4"
