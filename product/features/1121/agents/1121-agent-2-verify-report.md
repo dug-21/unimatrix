@@ -1,6 +1,43 @@
 # Agent Report: 1121-agent-2-verify (bugfix-1121, Test Execution)
 
-## Re-verification on final HEAD `e10beabe` (D-H13, D-H14, D-H15; rebased on b4bcd9f2)
+## Re-verification on final HEAD `5a663f03` (PR #1153, rebased on 9e07c1a5)
+
+**Result: all local runs pass. T1 failed on attempt 1 (one Windows job) and passes on attempt 2.** `just ci-pr` was not run here; the validator runs it.
+
+| Run | Result |
+|---|---|
+| `just size-ratchet-gate` | PASS |
+| `cargo test -p unimatrix-embed -p unimatrix-engine` | 638 passed, 0 failed, 28 ignored |
+| `just infra-suite "purge_safety headless_access protocol tools security lifecycle edge_cases"` | 446 collected: 437 passed, 8 xfailed, 1 xpassed, 0 failed, 0 skipped |
+| `test_purge_safety.py` | 11 passed, none skipped |
+
+The release binary was built from `5a663f03` but is stamped `dirty=true`: other agents were writing documents in this worktree. The only uncommitted files seen afterwards are under `product/features/1121/`.
+
+### T1
+- `T1-GATE t1-evidence PASS run=52004967031 attempt=2 sha=5a663f0347afa2d731b3f8f3a62acd48e0b86c6f ci_machinery=unchanged`
+- `CI machinery unchanged`
+- `T1-GATE t1-macos-status PASS run=52004967043 attempt=1 sha=5a663f0347afa2d731b3f8f3a62acd48e0b86c6f`
+- T1 Linux duration: 13.2 min on attempt 1, the full run, against the 15 min budget. Attempt 2 shows 1.4 min because only failed jobs ran again.
+
+### T1 attempt 1: `T1-GATE t1-evidence FAIL blockers 3 blocker(s) run=52004967031`
+- Job: `t1 / node-wiring-e2e (os=windows-latest, node=24)`. `t1-verdict` failed as a result.
+- Test: `wiring-e2e.test.js`, "init succeeds into a home containing a space and pings the stub".
+- Error: `unimatrix init failed: Remote validation failed: cannot reach 127.0.0.1:49831 — check --remote URL`.
+- The same job on Windows with Node 20 passed. The branch changes nothing under `packages/`, `scripts/` or `.github/` compared with main.
+- Not classified. The rerun was not started by this agent. The cause is unknown; a passing rerun does not explain it.
+- Log: `/var/tmp/claude-1000/s/296617137491/scratchpad/t1-5a663f03-win24.log`
+
+No commits, pushes, xfails, quarantines or GH issues in this round.
+
+Unimatrix entries consulted: none new in this round.
+
+### Knowledge Stewardship
+- Queried: none in this round (briefing and ADRs were read in the earlier rounds)
+- Stored: nothing novel to store -- the T1 failure is not yet explained
+
+---
+
+## Re-verification on `e10beabe` (superseded) (D-H13, D-H14, D-H15; rebased on b4bcd9f2)
 
 **Result: every gate passes on `e10beabe`. Two items stay open: three tests failed in a local run on the pre-rebase commit and passed here without a fix, and T1 Linux exceeded its time budget.**
 
