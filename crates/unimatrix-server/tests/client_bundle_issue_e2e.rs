@@ -65,9 +65,13 @@ impl Env {
 
     /// Run under umask 0000, as `docker exec` can; the command must succeed.
     fn run_umask_0000(&self, args: &[&str]) -> String {
+        self.run_with_umask("0000", args)
+    }
+
+    fn run_with_umask(&self, umask: &str, args: &[&str]) -> String {
         let cmd = self.cmd(args);
         let mut sh = Command::new("sh");
-        sh.args(["-c", "umask 0000; exec \"$@\"", "sh"])
+        sh.args(["-c", "umask \"$0\"; exec \"$@\"", umask])
             .arg(cmd.get_program())
             .args(cmd.get_args());
         for (key, value) in cmd.get_envs() {
@@ -265,20 +269,30 @@ fn first_command_under_umask_0000_creates_no_writable_directory() {
 }
 
 #[test]
-fn register_and_delete_under_umask_0000_write_private_configs() {
+fn register_and_delete_under_umask_0000_write_configs_only_the_owner_can_edit() {
     let env = Env::new();
-    let assert_private = |path: PathBuf| {
+    let assert_owner_edits = |path: PathBuf| {
         let mode = fs::metadata(&path).unwrap().permissions().mode() & 0o777;
-        assert_eq!(mode, 0o600, "{}", path.display());
+        assert_eq!(mode, 0o644, "{}", path.display());
     };
     env.run_umask_0000(&["project", "register", "gamma"]);
-    assert_private(env.data_dir.join("config.toml"));
-    assert_private(env.home.join(".unimatrix/gamma/config.toml"));
-    // A writable directory would let others replace the private files in it.
+    assert_owner_edits(env.data_dir.join("config.toml"));
+    assert_owner_edits(env.home.join(".unimatrix/gamma/config.toml"));
+    // A writable directory would let others replace the files in it.
     assert_not_writable_by_others(&env.home.join(".unimatrix"));
     env.run_umask_0000(&["project", "delete", "gamma"]);
-    assert_private(env.data_dir.join("config.toml"));
+    assert_owner_edits(env.data_dir.join("config.toml"));
     decoded(&env.bundle(&["alpha"]));
+}
+
+/// A stricter umask of the caller is kept.
+#[test]
+fn register_keeps_a_stricter_umask() {
+    let env = Env::new();
+    env.run_with_umask("0077", &["project", "register", "gamma"]);
+    let db = env.home.join(".unimatrix/gamma/unimatrix.db");
+    let mode = fs::metadata(db).unwrap().permissions().mode() & 0o777;
+    assert_eq!(mode, 0o600);
 }
 
 fn assert_not_writable_by_others(path: &Path) {

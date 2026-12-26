@@ -1,6 +1,6 @@
 # Agent Report: 1121-agent-1-fix (bugfix-1121)
 
-Covers #1121, #1122, #1123, #1131, #1113 (with D-H11, D-H12 and D-H13). The D-H13 changes are not committed.
+Covers #1121, #1122, #1123, #1131, #1113 (with D-H11 to D-H15). The D-H14 and D-H15 changes are not committed.
 
 ## Implemented
 - **#1121**: `projects/slug_lock.rs`. `claim_for_process` locks every declared slug (shared flock, inode check, one retry), returns the slugs that have a store, and forgets the handles before the first `build_project_server`. Purge takes the lock exclusively before it reads or changes anything.
@@ -8,7 +8,7 @@ Covers #1121, #1122, #1123, #1131, #1113 (with D-H11, D-H12 and D-H13). The D-H1
 - **#1122**: stanza removal in both delete paths; no write when it is absent; warning when another config still declares the slug or the check cannot be done; boot skips a missing store and fails only when none loads.
 - **#1123**: `projects/slug_guard.rs`, used by `register` and purge only.
 - **#1131**: `revoke_all` reports each table's tokens as soon as that table is written.
-- **#1113**: `config.toml` and the per-slug `config.toml` seed are written 0600 and given to the server's user. Model downloads and the hf-hub copy (`unimatrix-embed/src/cache_perms.rs`) are never group- or world-writable. A cache that already is gets a WARN, logged before anything is tightened.
+- **#1113**: `config.toml` and the per-slug `config.toml` seed are written 0644 (D-H15, first 0600) and given to the server's user. Model downloads and the hf-hub copy (`unimatrix-embed/src/cache_perms.rs`) are never group- or world-writable. A cache that already is gets a WARN, logged before anything is tightened.
 - **Docs**: `docs/client-setup.md`, `README.md`.
 
 ## Tests
@@ -29,7 +29,6 @@ Covers #1121, #1122, #1123, #1131, #1113 (with D-H11, D-H12 and D-H13). The D-H1
 - `model-download` now logs warnings to stderr. It had no log output, so the D-H12 WARN would have been lost.
 - `register` checks the caller's user before it creates a store.
 - No non-unix branch in the server crate: `http/state_owner.rs` already makes it unix-only. The embed crate has one.
-- `unimatrix version --project-dir` still seeds a missing `config.toml` with the process umask. Not changed.
 
 ## D-H13: state directories and root hand-over (ADR-004, #6238)
 - `unimatrix-engine/src/state_dirs.rs`: creates directories 0755 at most and removes group/other write from existing ones. Used by `ensure_data_directory` (every command and server boot: `~/.unimatrix`, the data dir's `vector/`), `register` and the hook event queue. The index dump (shutdown, import) creates `vector/` 0755.
@@ -52,10 +51,23 @@ Not covered:
 - A de-registered project's directory stays writable until it is registered again.
 - `~/.unimatrix` owned by another user cannot be corrected: WARN at server boot, silent in CLI commands (they have no log output).
 - The Node client creates `~/.unimatrix` with the process umask in `credstore.js` and `trust.js`. The next Rust command corrects the mode.
-- Files that `import --slug` writes (D-H14, not implemented yet).
 
-## Finding for D-H14: editing `{slug}/config.toml` from the host
-The file is 0600 and belongs to the server's user, who can read and edit it. A `docker cp` round trip breaks it: checked with Docker, the copied-back file is `1000:1000 0600`, which a server with UID 65532 cannot read. A host user with another uid can no longer read the file on a bind mount; before this branch it was 0644 under the default umask.
+## D-H14 and D-H15: umask and hand-editable config (ADR-004, #6243)
+- `infra/umask.rs`: the binary ORs 022 into its umask as the first statement of `main`. A stricter umask is kept.
+- Both `config.toml` files are written 0644 with the same owner rule. `create_exclusive` takes the mode; `tokens.json`, `token` and `tokens.lock` stay 0600.
+- The two config permission messages in `infra/config.rs` now recommend 0644.
+- Docs: `docs/client-setup.md`, "Editing a project's `config.toml`".
+- Why 0644: with 0600, a `docker cp` round trip (checked with Docker) left the file `1000:1000 0600`, unreadable for a server with UID 65532.
+
+| Run | Result |
+|---|---|
+| `cargo test -p unimatrix-server --no-fail-fast` | 5099 passed, 0 failed, 3 ignored |
+| infra-001 `test_purge_safety.py` + `test_headless_access.py` | 29 passed, none skipped |
+| `just rust-fmt`, `just rust-clippy` | pass |
+
+- `test_ac14_correlated_sweep_non_vacuous` (the known flake) failed in one repeat of the lib suite. The lib suite also failed once in a run whose log was overwritten, so that test is not known.
+- The copy-back test changes the file's owner with `sudo` instead of running `docker cp`. It and the root cases skip themselves without passwordless sudo.
+- The import test was not run against a build without the umask change.
 
 ## For the PR body (CHANGELOG has no unreleased section)
 - Group and other write access is removed from `~/.unimatrix`, project directories and `vector/`. Setups that relied on it lose it.
@@ -70,7 +82,7 @@ The file is 0600 and belongs to the server's user, who can read and edit it. A `
 
 `product/features/1088/architecture/ADR-INDEX.md` is modified in this worktree, not by this agent.
 
-Unimatrix entries consulted: #6165, #6166, #6020, #6204, #6187, #6218, #6219, #6223, #6224, #6226, #6238 (full); #6163, #5091, #4990, #4992 (summary).
+Unimatrix entries consulted: #6165, #6166, #6020, #6204, #6187, #6218, #6219, #6223, #6224, #6226, #6238, #6243 (full); #6163, #5091, #4990, #4992 (summary).
 
 ## Knowledge Stewardship
 - Queried: mcp__unimatrix__context_briefing, context_get, context_lookup, context_search -- the entries above

@@ -142,16 +142,16 @@ fn test_unreadable_config_is_not_overwritten() {
 }
 
 #[test]
-fn test_config_and_seed_are_written_0600() {
+fn test_config_and_seed_are_written_0644() {
     let fx = Fixture::new();
     std::fs::write(config(&fx), "").unwrap();
     chmod(&config(&fx), 0o666);
     fx.registry().register("alpha").unwrap();
-    assert_eq!(mode(&config(&fx)), 0o600);
-    assert_eq!(mode(&fx.slug_dir("alpha").join(CONFIG_FILE)), 0o600);
+    assert_eq!(mode(&config(&fx)), 0o644);
+    assert_eq!(mode(&fx.slug_dir("alpha").join(CONFIG_FILE)), 0o644);
     chmod(&config(&fx), 0o666);
     fx.registry().delete("alpha", false, None).unwrap();
-    assert_eq!(mode(&config(&fx)), 0o600);
+    assert_eq!(mode(&config(&fx)), 0o644);
     let names = std::fs::read_dir(&fx.config_data_dir).unwrap();
     let names: Vec<_> = names.map(|e| e.unwrap().file_name()).collect();
     assert_eq!(names, [CONFIG_FILE], "no temp file, no tokens.lock");
