@@ -388,4 +388,33 @@ mod layer_tests {
             }
         }
     }
+
+    /// Scores must not depend on when a background rebuild finishes (#1099).
+    #[tokio::test]
+    async fn test_load_vector_index_rebuilds_old_graph_before_returning() {
+        use std::sync::Arc;
+
+        use unimatrix_core::{VectorConfig, VectorIndex};
+        use unimatrix_vector::test_helpers::{remove_graph_revision, seeded_unit_vectors};
+
+        let dir = TempDir::new().expect("tempdir");
+        let path = dir.path().join("t.db");
+        let store = unimatrix_store::SqlxStore::open(&path, PoolConfig::default()).await;
+        let store = Arc::new(store.expect("open store"));
+        let config = VectorConfig::default();
+        let index = VectorIndex::new(Arc::clone(&store), config.clone()).expect("vector index");
+        for (id, vector) in (1..).zip(seeded_unit_vectors(1, 10, config.dimension)) {
+            index.insert(id, &vector).await.expect("insert vector");
+        }
+        let vector_dir = dir.path().join("vector");
+        index.dump(&vector_dir).expect("dump");
+        remove_graph_revision(&vector_dir);
+
+        let loaded = super::super::layer::load_vector_index(&store, config, &vector_dir)
+            .await
+            .expect("load");
+
+        assert!(!loaded.needs_rebuild());
+        assert_eq!(loaded.point_count(), 10);
+    }
 }

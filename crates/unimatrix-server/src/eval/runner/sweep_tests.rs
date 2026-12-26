@@ -130,8 +130,8 @@ async fn test_ac14_correlated_sweep_non_vacuous() {
     // the scoring pipeline reproduces bit-for-bit GIVEN A SINGLE MATERIALIZATION — the
     // property production actually guarantees (one corpus dump, reloaded by every
     // profile; pattern #2673). A second independent `run_fixture_sweep` would rebuild a
-    // fresh HNSW index (hnsw_rs 0.3.4 `LayerGenerator` reseeds from OS entropy per build,
-    // no public seeding API) and inject cross-build index nondeterminism the assertion
+    // fresh HNSW index and depend on cross-build index determinism, which `hnsw_rs` does
+    // not promise (before 0.3.5 it drew levels from OS entropy) and which the assertion
     // was never meant to test (742 item 4, design-reviewer-v2).
     let baseline_repro = profile_from_toml(
         work.path(),
@@ -301,7 +301,7 @@ async fn test_ac14_correlated_sweep_non_vacuous() {
     //
     // This asserts what production actually guarantees — pipeline determinism over a
     // SINGLE materialization — not the incidental cross-build index determinism that
-    // hnsw_rs 0.3.4 cannot provide (no seeding API; reseeds per `VectorIndex::new`).
+    // `hnsw_rs` does not promise (before 0.3.5 it reseeded per `VectorIndex::new`).
     // A prior version re-ran the whole sweep into a second DB (`snap2.db`), rebuilding
     // a fresh, independently-randomized HNSW index and flaking this assertion ~12% of
     // runs (742 item 4). Reusing the single materialization removes that nondeterminism

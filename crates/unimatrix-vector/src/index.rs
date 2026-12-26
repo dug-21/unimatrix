@@ -1,6 +1,6 @@
 use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, RwLock};
+use std::sync::{Arc, RwLock, RwLockReadGuard, RwLockWriteGuard};
 
 use anndists::dist::DistDot;
 use hnsw_rs::prelude::*;
@@ -40,6 +40,26 @@ impl IdMap {
     }
 }
 
+pub(crate) type HnswGraph = Hnsw<'static, f32, DistDot>;
+
+/// The graph and its rebuild flag, behind one lock so that they always match.
+pub(crate) struct GraphState {
+    pub(crate) hnsw: HnswGraph,
+    /// Built by an older `hnsw_rs`; `graph_rebuild` replaces it.
+    pub(crate) outdated: bool,
+}
+
+/// An empty graph with the parameters of `config`.
+pub(crate) fn new_graph(config: &VectorConfig) -> HnswGraph {
+    Hnsw::new(
+        config.max_nb_connection,
+        config.max_elements,
+        config.max_layer,
+        config.ef_construction,
+        DistDot,
+    )
+}
+
 /// The vector similarity search index.
 ///
 /// Wraps hnsw_rs with thread-safe access, bidirectional ID mapping,
@@ -47,7 +67,7 @@ impl IdMap {
 ///
 /// `VectorIndex` is `Send + Sync` and shareable via `Arc<VectorIndex>`.
 pub struct VectorIndex {
-    hnsw: RwLock<Hnsw<'static, f32, DistDot>>,
+    graph: RwLock<GraphState>,
     store: Arc<SqlxStore>,
     config: VectorConfig,
     next_data_id: AtomicU64,
@@ -59,16 +79,11 @@ impl VectorIndex {
     ///
     /// The index starts in insert mode with zero vectors.
     pub fn new(store: Arc<SqlxStore>, config: VectorConfig) -> Result<Self> {
-        let hnsw = Hnsw::<f32, DistDot>::new(
-            config.max_nb_connection,
-            config.max_elements,
-            config.max_layer,
-            config.ef_construction,
-            DistDot,
-        );
-
         Ok(VectorIndex {
-            hnsw: RwLock::new(hnsw),
+            graph: RwLock::new(GraphState {
+                hnsw: new_graph(&config),
+                outdated: false,
+            }),
             store,
             config,
             next_data_id: AtomicU64::new(0),
@@ -79,7 +94,7 @@ impl VectorIndex {
     /// Create a VectorIndex from pre-loaded components.
     /// Used by the persistence module during load.
     pub(crate) fn from_parts(
-        hnsw: Hnsw<'static, f32, DistDot>,
+        graph: GraphState,
         store: Arc<SqlxStore>,
         config: VectorConfig,
         next_data_id: u64,
@@ -93,7 +108,7 @@ impl VectorIndex {
         }
 
         VectorIndex {
-            hnsw: RwLock::new(hnsw),
+            graph: RwLock::new(graph),
             store,
             config,
             next_data_id: AtomicU64::new(next_data_id),
@@ -105,7 +120,7 @@ impl VectorIndex {
     }
 
     /// Validate that the embedding dimension matches the configured dimension.
-    fn validate_dimension(&self, embedding: &[f32]) -> Result<()> {
+    pub(crate) fn validate_dimension(&self, embedding: &[f32]) -> Result<()> {
         if embedding.len() != self.config.dimension {
             return Err(VectorError::DimensionMismatch {
                 expected: self.config.dimension,
@@ -116,7 +131,7 @@ impl VectorIndex {
     }
 
     /// Validate that the embedding contains no NaN or infinity values.
-    fn validate_embedding(&self, embedding: &[f32]) -> Result<()> {
+    pub(crate) fn validate_embedding(&self, embedding: &[f32]) -> Result<()> {
         for (i, &val) in embedding.iter().enumerate() {
             if val.is_nan() {
                 return Err(VectorError::InvalidEmbedding(format!("NaN at index {i}")));
@@ -149,7 +164,7 @@ impl VectorIndex {
         // but hnsw_rs insert_slice takes &self so read lock would suffice for the
         // insert call itself. However, we need consistent mode management.)
         {
-            let hnsw = self.hnsw.write().unwrap_or_else(|e| e.into_inner());
+            let hnsw = &self.graph_write().hnsw;
             let data_vec = embedding.to_vec();
             hnsw.insert_slice((&data_vec, data_id as usize));
         }
@@ -192,7 +207,7 @@ impl VectorIndex {
         // Search hnsw_rs
         let neighbours;
         {
-            let hnsw = self.hnsw.read().unwrap_or_else(|e| e.into_inner());
+            let hnsw = &self.graph_read().hnsw;
             if hnsw.get_nb_point() == 0 {
                 return Ok(vec![]);
             }
@@ -240,7 +255,7 @@ impl VectorIndex {
 
         let neighbours;
         {
-            let hnsw = self.hnsw.read().unwrap_or_else(|e| e.into_inner());
+            let hnsw = &self.graph_read().hnsw;
             if hnsw.get_nb_point() == 0 {
                 return Ok(vec![]);
             }
@@ -285,7 +300,7 @@ impl VectorIndex {
 
     /// Number of vectors in the hnsw_rs index (includes stale re-embedded points).
     pub fn point_count(&self) -> usize {
-        let hnsw = self.hnsw.read().unwrap_or_else(|e| e.into_inner());
+        let hnsw = &self.graph_read().hnsw;
         hnsw.get_nb_point()
     }
 
@@ -315,7 +330,7 @@ impl VectorIndex {
             id_map.entry_to_data.get(&entry_id).copied()?
         };
 
-        let hnsw = self.hnsw.read().unwrap_or_else(|e| e.into_inner());
+        let hnsw = &self.graph_read().hnsw;
         let point_indexation = hnsw.get_point_indexation();
 
         // Iterate all layers (IterPoint via IntoIterator) to find by origin_id.
@@ -342,9 +357,12 @@ impl VectorIndex {
         &self.config
     }
 
-    /// Get the hnsw_rs read lock (for persistence dump).
-    pub(crate) fn hnsw_read(&self) -> std::sync::RwLockReadGuard<'_, Hnsw<'static, f32, DistDot>> {
-        self.hnsw.read().unwrap_or_else(|e| e.into_inner())
+    pub(crate) fn graph_read(&self) -> RwLockReadGuard<'_, GraphState> {
+        self.graph.read().unwrap_or_else(|e| e.into_inner())
+    }
+
+    pub(crate) fn graph_write(&self) -> RwLockWriteGuard<'_, GraphState> {
+        self.graph.write().unwrap_or_else(|e| e.into_inner())
     }
 
     /// Get the current next_data_id value (for persistence dump).
@@ -374,13 +392,7 @@ impl VectorIndex {
     /// via the embed service and passes pre-computed pairs.
     pub async fn compact(&self, embeddings: Vec<(u64, Vec<f32>)>) -> Result<()> {
         // Step 1: Build new HNSW graph
-        let new_hnsw = Hnsw::<f32, DistDot>::new(
-            self.config.max_nb_connection,
-            self.config.max_elements,
-            self.config.max_layer,
-            self.config.ef_construction,
-            DistDot,
-        );
+        let new_hnsw = new_graph(&self.config);
 
         let mut new_data_to_entry = HashMap::with_capacity(embeddings.len());
         let mut new_entry_to_data = HashMap::with_capacity(embeddings.len());
@@ -402,9 +414,13 @@ impl VectorIndex {
 
         // Step 3: Atomic in-memory swap
         {
-            let mut hnsw = self.hnsw.write().unwrap_or_else(|e| e.into_inner());
+            let mut graph = self.graph_write();
             let mut id_map = self.id_map.write().unwrap_or_else(|e| e.into_inner());
-            *hnsw = new_hnsw;
+            // Clearing the flag makes a rebuild of the replaced graph discard its result.
+            *graph = GraphState {
+                hnsw: new_hnsw,
+                outdated: false,
+            };
             *id_map = IdMap {
                 data_to_entry: new_data_to_entry,
                 entry_to_data: new_entry_to_data,
@@ -447,7 +463,7 @@ impl VectorIndex {
 
         // Insert into hnsw_rs
         {
-            let hnsw = self.hnsw.write().unwrap_or_else(|e| e.into_inner());
+            let hnsw = &self.graph_write().hnsw;
             let data_vec = embedding.to_vec();
             hnsw.insert_slice((&data_vec, data_id as usize));
         }
@@ -464,6 +480,10 @@ impl VectorIndex {
         Ok(())
     }
 }
+
+#[cfg(test)]
+#[path = "index_compact_tests.rs"]
+mod compact_tests;
 
 #[cfg(test)]
 mod tests {
@@ -1152,325 +1172,6 @@ mod tests {
         assert_eq!(tvi.vi().point_count(), 1);
         seed_vectors(tvi.vi(), tvi.store(), 10).await;
         assert_eq!(tvi.vi().point_count(), 11);
-    }
-
-    // -- crt-005: Vector Compaction Tests --
-
-    // IT-C3-01: Compact eliminates stale nodes
-    #[tokio::test]
-    async fn test_compact_eliminates_stale_nodes() {
-        let tvi = TestVectorIndex::new().await;
-        let dim = 384;
-
-        // Insert 10 entries via normal path (creates store entries + vectors)
-        let ids = seed_vectors(tvi.vi(), tvi.store(), 10).await;
-
-        // Create stale nodes: re-embed 3 entries (old data_ids become stale)
-        for &id in &ids[0..3] {
-            let new_emb = random_normalized_embedding(dim);
-            tvi.vi().insert(id, &new_emb).await.unwrap();
-        }
-        assert!(
-            tvi.vi().stale_count() > 0,
-            "should have stale nodes after reembedding"
-        );
-
-        // Collect current embeddings for all 10 entries
-        let embeddings: Vec<(u64, Vec<f32>)> = ids
-            .iter()
-            .map(|&id| (id, random_normalized_embedding(dim)))
-            .collect();
-
-        // Compact
-        tvi.vi().compact(embeddings).await.unwrap();
-
-        assert_eq!(
-            tvi.vi().stale_count(),
-            0,
-            "stale_count should be 0 after compact"
-        );
-        assert_eq!(
-            tvi.vi().point_count(),
-            10,
-            "point_count should equal active entries"
-        );
-    }
-
-    // IT-C3-02: Search results consistent before and after compaction.
-    // Fixed GH#288: increased dataset from 5 → 60 entries. With only 5 points,
-    // HNSW layer assignments vary enough after compact() to change the result set
-    // ~1/3 of runs. At 60 points the graph is dense enough that results are stable.
-    // Assertion relaxed to ≥4/5 recall to absorb any residual approximation drift.
-    #[tokio::test]
-    async fn test_compact_search_consistency() {
-        let tvi = TestVectorIndex::new().await;
-        let dim = 384;
-
-        // Insert 60 entries — large enough for HNSW to give stable results
-        let mut embeddings: Vec<(u64, Vec<f32>)> = Vec::new();
-        for i in 0..60 {
-            let entry = unimatrix_store::NewEntry {
-                title: format!("Entry {i}"),
-                content: format!("Content {i}"),
-                topic: "test".to_string(),
-                category: "vector".to_string(),
-                tags: vec![],
-                source: "test".to_string(),
-                status: unimatrix_store::Status::Active,
-                created_by: String::new(),
-                feature_cycle: String::new(),
-                trust_source: String::new(),
-            };
-            let entry_id = tvi.store().insert(entry).await.unwrap();
-            let emb = random_normalized_embedding(dim);
-            tvi.vi().insert(entry_id, &emb).await.unwrap();
-            embeddings.push((entry_id, emb));
-        }
-
-        // Search before compaction (ef=64 for thorough graph traversal)
-        let query = embeddings[0].1.clone();
-        let results_before = tvi.vi().search(&query, 5, 64).unwrap();
-        let ids_before: HashSet<u64> = results_before.iter().map(|r| r.entry_id).collect();
-
-        // Compact with same embeddings
-        tvi.vi().compact(embeddings.clone()).await.unwrap();
-
-        // Search after compaction
-        let results_after = tvi.vi().search(&query, 5, 64).unwrap();
-        let ids_after: HashSet<u64> = results_after.iter().map(|r| r.entry_id).collect();
-
-        // Require ≥4/5 recall: compact() rebuilds the graph from the same
-        // embeddings so true nearest neighbours don't change, but HNSW is an
-        // approximate index and may occasionally route differently.
-        let overlap = ids_before.intersection(&ids_after).count();
-        assert!(
-            overlap >= 4,
-            "expected ≥4/5 results to match after compaction (got {overlap}/5): \
-             before={ids_before:?} after={ids_after:?}"
-        );
-    }
-
-    // IT-C3-03: VECTOR_MAP updated after compaction
-    #[tokio::test]
-    async fn test_compact_vector_map_updated() {
-        let tvi = TestVectorIndex::new().await;
-        let dim = 384;
-
-        let ids = seed_vectors(tvi.vi(), tvi.store(), 5).await;
-
-        // Compact
-        let embeddings: Vec<(u64, Vec<f32>)> = ids
-            .iter()
-            .map(|&id| (id, random_normalized_embedding(dim)))
-            .collect();
-        tvi.vi().compact(embeddings).await.unwrap();
-
-        // Verify VECTOR_MAP has sequential data_ids
-        for (idx, &entry_id) in ids.iter().enumerate() {
-            let data_id = tvi.store().get_vector_mapping(entry_id).await.unwrap();
-            assert_eq!(
-                data_id,
-                Some(idx as u64),
-                "data_id should be sequential starting from 0"
-            );
-        }
-    }
-
-    // IT-C3-04: point_count equals active entries after compaction
-    #[tokio::test]
-    async fn test_compact_point_count() {
-        let tvi = TestVectorIndex::new().await;
-        let dim = 384;
-
-        // Insert 10, create 5 stale
-        let ids = seed_vectors(tvi.vi(), tvi.store(), 10).await;
-        for &id in &ids[0..5] {
-            tvi.vi()
-                .insert(id, &random_normalized_embedding(dim))
-                .await
-                .unwrap();
-        }
-        // point_count includes stale nodes
-        assert!(tvi.vi().point_count() > 10);
-
-        // Compact with 10 active entries
-        let embeddings: Vec<(u64, Vec<f32>)> = ids
-            .iter()
-            .map(|&id| (id, random_normalized_embedding(dim)))
-            .collect();
-        tvi.vi().compact(embeddings).await.unwrap();
-
-        assert_eq!(tvi.vi().point_count(), 10);
-    }
-
-    // IT-C3-05: Compact failure leaves old index intact
-    #[tokio::test]
-    async fn test_compact_failure_preserves_old_index() {
-        let tvi = TestVectorIndex::new().await;
-        let dim = 384;
-
-        let ids = seed_vectors(tvi.vi(), tvi.store(), 5).await;
-        let old_stale = tvi.vi().stale_count();
-
-        // Attempt compact with wrong dimension -- should fail
-        let bad_embeddings: Vec<(u64, Vec<f32>)> = ids
-            .iter()
-            .map(|&id| (id, vec![0.0f32; 128])) // wrong dimension
-            .collect();
-        let result = tvi.vi().compact(bad_embeddings).await;
-        assert!(result.is_err(), "compact with wrong dimension should fail");
-
-        // Old index should still work
-        assert_eq!(
-            tvi.vi().stale_count(),
-            old_stale,
-            "stale_count unchanged after failed compact"
-        );
-        let query = random_normalized_embedding(dim);
-        let results = tvi.vi().search(&query, 5, 32).unwrap();
-        assert!(
-            !results.is_empty(),
-            "search should still work after failed compact"
-        );
-    }
-
-    // IT-C3-06: Insert after compact works correctly
-    #[tokio::test]
-    async fn test_insert_after_compact() {
-        let tvi = TestVectorIndex::new().await;
-        let dim = 384;
-
-        let ids = seed_vectors(tvi.vi(), tvi.store(), 5).await;
-
-        // Compact
-        let embeddings: Vec<(u64, Vec<f32>)> = ids
-            .iter()
-            .map(|&id| (id, random_normalized_embedding(dim)))
-            .collect();
-        tvi.vi().compact(embeddings).await.unwrap();
-
-        // Insert 3 new entries
-        let new_ids = seed_vectors(tvi.vi(), tvi.store(), 3).await;
-
-        assert_eq!(
-            tvi.vi().point_count(),
-            8,
-            "should have 5 + 3 = 8 after compact then insert"
-        );
-
-        // All entries findable
-        for &id in &ids {
-            assert!(
-                tvi.vi().contains(id),
-                "original entry {id} should still be present"
-            );
-        }
-        for &id in &new_ids {
-            assert!(tvi.vi().contains(id), "new entry {id} should be present");
-        }
-    }
-
-    // IT-C3-07: Compact with empty embeddings
-    #[tokio::test]
-    async fn test_compact_empty_embeddings() {
-        let tvi = TestVectorIndex::new().await;
-
-        seed_vectors(tvi.vi(), tvi.store(), 5).await;
-
-        // Compact with empty vec
-        tvi.vi().compact(Vec::new()).await.unwrap();
-
-        assert_eq!(tvi.vi().stale_count(), 0);
-        assert_eq!(tvi.vi().point_count(), 0);
-    }
-
-    // IT-C3-08: Compact with zero stale nodes (harmless rebuild)
-    #[tokio::test]
-    async fn test_compact_no_stale_nodes() {
-        let tvi = TestVectorIndex::new().await;
-        let dim = 384;
-
-        // Insert entries with known embeddings
-        let mut embeddings: Vec<(u64, Vec<f32>)> = Vec::new();
-        for i in 0..5 {
-            let entry = unimatrix_store::NewEntry {
-                title: format!("Entry {i}"),
-                content: format!("Content {i}"),
-                topic: "test".to_string(),
-                category: "vector".to_string(),
-                tags: vec![],
-                source: "test".to_string(),
-                status: unimatrix_store::Status::Active,
-                created_by: String::new(),
-                feature_cycle: String::new(),
-                trust_source: String::new(),
-            };
-            let entry_id = tvi.store().insert(entry).await.unwrap();
-            let emb = random_normalized_embedding(dim);
-            tvi.vi().insert(entry_id, &emb).await.unwrap();
-            embeddings.push((entry_id, emb.clone()));
-        }
-
-        assert_eq!(tvi.vi().stale_count(), 0, "no stale nodes before compact");
-
-        // Compact with same embeddings
-        tvi.vi().compact(embeddings.clone()).await.unwrap();
-
-        assert_eq!(tvi.vi().stale_count(), 0);
-        assert_eq!(tvi.vi().point_count(), 5);
-
-        // Search still works
-        let results = tvi.vi().search(&embeddings[0].1, 5, 32).unwrap();
-        assert!(!results.is_empty());
-    }
-
-    // IT-C3-12: Similarity scores within epsilon after compaction
-    #[tokio::test]
-    async fn test_compact_similarity_scores_stable() {
-        let tvi = TestVectorIndex::new().await;
-        let dim = 384;
-
-        // Insert entries with known embeddings
-        let mut embeddings: Vec<(u64, Vec<f32>)> = Vec::new();
-        for i in 0..5 {
-            let entry = unimatrix_store::NewEntry {
-                title: format!("Sim entry {i}"),
-                content: format!("Sim content {i}"),
-                topic: "test".to_string(),
-                category: "vector".to_string(),
-                tags: vec![],
-                source: "test".to_string(),
-                status: unimatrix_store::Status::Active,
-                created_by: String::new(),
-                feature_cycle: String::new(),
-                trust_source: String::new(),
-            };
-            let entry_id = tvi.store().insert(entry).await.unwrap();
-            let emb = random_normalized_embedding(dim);
-            tvi.vi().insert(entry_id, &emb).await.unwrap();
-            embeddings.push((entry_id, emb));
-        }
-
-        // Search before
-        let query = embeddings[0].1.clone();
-        let results_before = tvi.vi().search(&query, 5, 32).unwrap();
-
-        // Compact with same embeddings
-        tvi.vi().compact(embeddings.clone()).await.unwrap();
-
-        // Search after
-        let results_after = tvi.vi().search(&query, 5, 32).unwrap();
-
-        // Similarity scores should be very close (HNSW is approximate)
-        // Compare top result similarity -- with same embeddings, should be nearly identical
-        if !results_before.is_empty() && !results_after.is_empty() {
-            let top_before = results_before[0].similarity;
-            let top_after = results_after[0].similarity;
-            assert!(
-                (top_before - top_after).abs() < 0.01,
-                "top similarity should be stable: before={top_before}, after={top_after}"
-            );
-        }
     }
 
     // -- GH#286: get_embedding must find points at any layer, not only layer 0 --

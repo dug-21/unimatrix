@@ -232,7 +232,7 @@
     },
     "crates/unimatrix-server/src/main.rs": {
       "kind": "prod",
-      "lines": 2468,
+      "lines": 2405,
       "inline_test_mods": 0
     },
     "crates/unimatrix-server/src/main_tests.rs": {
@@ -487,12 +487,7 @@
     },
     "crates/unimatrix-vector/src/index.rs": {
       "kind": "prod",
-      "lines": 1637,
-      "inline_test_mods": 1
-    },
-    "crates/unimatrix-vector/src/persistence.rs": {
-      "kind": "prod",
-      "lines": 826,
+      "lines": 1338,
       "inline_test_mods": 1
     }
   },

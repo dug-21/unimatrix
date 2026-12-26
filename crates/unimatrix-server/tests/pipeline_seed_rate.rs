@@ -1,18 +1,18 @@
-//! Loss-rate checks for the seed fixtures that setup may rebuild, and selftests of the
-//! reachability helpers (nan-031 C10, ADR-009 #6098, D-036).
+//! Loss-rate checks for the seed fixtures of 3 or more points, and selftests of the
+//! reachability helpers (nan-031 C10, ADR-009 #6170).
 //!
 //! A failing rate check is a regression in the vector index or its dependency.
-//! Do not raise the limit. Baseline: 0.3% to 0.8%, tracked in #1099.
+//! Do not raise the limit. Baseline with `hnsw_rs` 0.3.5: no loss (#1099).
 
 mod pipeline_common;
 
-use std::cell::{Cell, RefCell};
-use std::collections::BTreeSet;
-use std::panic::{AssertUnwindSafe, catch_unwind};
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 use std::time::Instant;
 
 use pipeline_common::*;
+use rand::rngs::StdRng;
+use rand::{Rng, SeedableRng};
 use unimatrix_core::{EmbedService, Store, VectorConfig, VectorIndex};
 use unimatrix_server::test_support::{TestHarness, skip_if_no_model};
 use unimatrix_store::{PoolConfig, SqlxStore};
@@ -38,8 +38,42 @@ fn build_index<'a>(
 }
 
 // ---------------------------------------------------------------------------
-// Loss-rate checks: one per fixture that setup may rebuild
+// Loss-rate checks: one per fixture of 3 or more points
 // ---------------------------------------------------------------------------
+
+/// Most filler points inserted before a fixture.
+const MAX_FILLERS: usize = 127;
+/// Length of the random noise that makes a filler point out of a fixture point.
+const FILLER_NOISE: f32 = 0.2;
+/// Entry ID of the first filler; fixture points have the IDs from 1.
+const FIRST_FILLER_ID: u64 = 1_000;
+
+fn unit(vector: impl Iterator<Item = f32>) -> Vec<f32> {
+    let vector: Vec<f32> = vector.collect();
+    let norm = vector.iter().map(|x| x * x).sum::<f32>().sqrt();
+    vector.into_iter().map(|x| x / norm).collect()
+}
+
+/// A random number of points near the fixture's, different for each `build`.
+///
+/// `hnsw_rs` 0.3.5 gives the first points of every graph the same levels, and the first 17
+/// level 0. Fillers move the fixture along that sequence. Without them every build has the
+/// same graph and cannot show a defect that needs a higher level (ADR-009). Fillers must
+/// stay close to the fixture: at noise 0.3 the four-point check barely passes its limit in
+/// the proof run, and at 0.6 two checks miss it.
+fn fillers(build: usize, fixture: &[(u64, Vec<f32>)]) -> Vec<(u64, Vec<f32>)> {
+    let mut rng = StdRng::seed_from_u64(build as u64);
+    let count = rng.random_range(0..=MAX_FILLERS);
+    (FIRST_FILLER_ID..)
+        .take(count)
+        .map(|id| {
+            let base = &fixture[rng.random_range(0..fixture.len())].1;
+            let noise = unit((0..base.len()).map(|_| rng.random_range(-1.0..1.0)));
+            let near = base.iter().zip(noise).map(|(x, n)| x + FILLER_NOISE * n);
+            (id, unit(near))
+        })
+        .collect()
+}
 
 async fn check_loss_rate(fixture: &str, points: &[Point], k: usize) {
     let ci_set = std::env::var_os("CI").is_some();
@@ -76,8 +110,10 @@ async fn check_loss_rate(fixture: &str, points: &[Point], k: usize) {
     let store = open_store(&dir).await;
 
     let start = Instant::now();
-    let losses = count_losses(RATE_BUILDS, |_| {
-        let index = build_index(&store, embedded.iter().map(|(id, e)| (*id, e.as_slice())));
+    let losses = count_losses(RATE_BUILDS, |build| {
+        let fillers = fillers(build, &embedded);
+        let points = fillers.iter().chain(&embedded);
+        let index = build_index(&store, points.map(|(id, e)| (*id, e.as_slice())));
         missing_entries(&index, &query, k, &allowed)
     });
     println!(
@@ -193,16 +229,23 @@ fn call_args(tokens: &[&str]) -> Vec<String> {
     args
 }
 
-/// The point sets in `source` that setup may rebuild: all but `SINGLE_BUILD` fixtures.
-fn rebuilt_points(source: &str) -> BTreeSet<String> {
-    let mut rebuilt = BTreeSet::new();
+/// The point sets in `source` that a reachability check in setup depends on.
+fn reachable_points(source: &str) -> BTreeSet<String> {
+    let mut points = BTreeSet::new();
     for call in calls_of("build_reachable", source) {
-        if call.args[1] != "SINGLE_BUILD" {
-            assert!(!call.points.is_empty(), "no `points: &NAME` in {call:?}");
-            rebuilt.extend(call.points);
-        }
+        assert!(!call.points.is_empty(), "no `points: &NAME` in {call:?}");
+        points.extend(call.points);
     }
-    rebuilt
+    points
+}
+
+/// The size of every `const NAME: [Point; N]` in `source`.
+fn point_set_sizes(source: &str) -> BTreeMap<String, usize> {
+    code_tokens(source)
+        .windows(8)
+        .filter(|w| w[0] == "const" && w[2..6] == [":", "[", "Point", ";"] && w[7] == "]")
+        .map(|w| (w[1].to_string(), w[6].parse().expect("literal size")))
+        .collect()
 }
 
 /// The point sets that `source` runs a loss-rate check on.
@@ -213,28 +256,39 @@ fn checked_points(source: &str) -> BTreeSet<String> {
         .collect()
 }
 
-/// ADR-009: rebuilding can hide a regression, so each fixture that may be rebuilt needs a
+/// ADR-009: setup sees one graph per fixture, so each fixture of 3 or more points needs a
 /// loss-rate check. Deleting the check, its call or its whole test fails here.
 #[test]
-fn every_rebuilt_fixture_has_a_rate_check() {
-    let mut rebuilt = BTreeSet::new();
+fn every_reachable_fixture_has_a_rate_check() {
+    let mut used = BTreeSet::new();
+    let mut sizes = point_set_sizes(include_str!("pipeline_common/mod.rs"));
     let dir = std::fs::read_dir(concat!(env!("CARGO_MANIFEST_DIR"), "/tests"));
     for file in dir.expect("read tests directory") {
         let path = file.expect("directory entry").path();
         if path.extension().is_some_and(|ext| ext == "rs") {
             let source = std::fs::read_to_string(&path).expect("read test source");
             if source.contains("mod pipeline_common;") {
-                rebuilt.extend(rebuilt_points(&source));
+                used.extend(reachable_points(&source));
+                sizes.extend(point_set_sizes(&source));
             }
         }
     }
-    assert!(!rebuilt.is_empty(), "no fixture that may be rebuilt found");
+    let required: BTreeSet<String> = used
+        .into_iter()
+        .filter(|name| {
+            *sizes
+                .get(name)
+                .unwrap_or_else(|| panic!("no size of {name}"))
+                >= 3
+        })
+        .collect();
+    assert!(!required.is_empty(), "no fixture of 3 or more points found");
 
     let checked = checked_points(include_str!("pipeline_seed_rate.rs"));
-    let unchecked: Vec<_> = rebuilt.difference(&checked).collect();
+    let unchecked: Vec<_> = required.difference(&checked).collect();
     assert!(
         unchecked.is_empty(),
-        "may be rebuilt but have no loss-rate check: {unchecked:?}"
+        "fixtures without a loss-rate check: {unchecked:?}"
     );
 }
 
@@ -252,8 +306,10 @@ fn call_scan_finds_calls_anywhere_but_not_in_comments_or_strings() {
             check_loss_rate("x", &NO, K); */
         }
         fn quoted() { let _ = ("\" check_loss_rate(", r#"" check_loss_rate("#); }
-        fn many() { let t = Topology { points: &FOUR }; build_reachable("m", 5, K, &t); }
-        fn single() { let t = Topology { points: &NO }; build_reachable("s", SINGLE_BUILD, K, &t); }
+        fn setup() { let t = Topology { points: &FOUR }; build_reachable("m", K, &t); }
+        fn unchecked() { let t = Topology { points: &NO }; build_fixture(&t, false); }
+        pub const FOUR: [Point; 4] = [];
+        // const NO: [Point; 3] = [];
     "##;
     let calls = calls_of("check_loss_rate", source);
     let callers: Vec<&str> = calls.iter().map(|c| c.caller.as_str()).collect();
@@ -261,8 +317,12 @@ fn call_scan_finds_calls_anywhere_but_not_in_comments_or_strings() {
     let names = |points: &[&str]| points.iter().map(|p| p.to_string()).collect();
     let checked: BTreeSet<String> = names(&["ONE", "TWO", "THREE"]);
     assert_eq!(checked_points(source), checked);
-    let rebuilt: BTreeSet<String> = names(&["FOUR"]);
-    assert_eq!(rebuilt_points(source), rebuilt);
+    let reachable: BTreeSet<String> = names(&["FOUR"]);
+    assert_eq!(reachable_points(source), reachable);
+    assert_eq!(
+        point_set_sizes(source),
+        BTreeMap::from([("FOUR".to_string(), 4)])
+    );
 }
 
 /// The name prefix selected by the one nextest override that prints passing output.
@@ -325,95 +385,6 @@ fn every_rate_check_is_selected_by_the_printing_override() {
     );
 }
 
-#[derive(Debug)]
-struct LoopRun {
-    builds: usize,
-    log: Vec<String>,
-    /// The panic message, if the loop failed.
-    failure: Option<String>,
-}
-
-/// Run `reach_loop` with builds numbered from 1; `lost(n)` names the seeds build `n` loses.
-fn run_loop(max_builds: usize, lost: impl Fn(usize) -> Vec<String>) -> LoopRun {
-    let builds = Cell::new(0);
-    let log = RefCell::new(Vec::new());
-    let runtime = tokio::runtime::Builder::new_current_thread()
-        .build()
-        .expect("runtime");
-    let outcome = catch_unwind(AssertUnwindSafe(|| {
-        runtime.block_on(reach_loop(
-            "selftest",
-            max_builds,
-            || {
-                builds.set(builds.get() + 1);
-                std::future::ready(Some(builds.get()))
-            },
-            |n| lost(*n),
-            |line| log.borrow_mut().push(line),
-        ))
-    }));
-    let failure = match outcome {
-        Ok(fixture) => {
-            assert_eq!(fixture, Some(builds.get()), "must return the last build");
-            None
-        }
-        Err(payload) => Some(
-            *payload
-                .downcast::<String>()
-                .expect("formatted panic message"),
-        ),
-    };
-    LoopRun {
-        builds: builds.get(),
-        log: log.into_inner(),
-        failure,
-    }
-}
-
-#[test]
-fn reachability_lost_seed_fails_after_five_builds() {
-    let run = run_loop(REBUILD_LIMIT, |_| vec!["seed H".to_string()]);
-    assert_eq!(run.builds, 5);
-    assert_eq!(run.log.len(), 4, "{:?}", run.log);
-    assert_eq!(run.log[0], "rebuild 1 of 4 for selftest: lost seed H");
-    assert_eq!(run.log[3], "rebuild 4 of 4 for selftest: lost seed H");
-    let failure = run.failure.expect("must fail");
-    assert!(
-        failure.contains("seed H") && failure.contains("#1099"),
-        "{failure}"
-    );
-}
-
-#[test]
-fn reachability_seed_in_fifth_build_passes() {
-    let lost_before = |first_good: usize| {
-        move |n: usize| {
-            if n < first_good {
-                vec!["seed H".to_string()]
-            } else {
-                vec![]
-            }
-        }
-    };
-
-    let fifth = run_loop(REBUILD_LIMIT, lost_before(5));
-    assert_eq!((fifth.builds, fifth.log.len()), (5, 4));
-    assert_eq!(fifth.failure, None);
-
-    let first = run_loop(REBUILD_LIMIT, lost_before(1));
-    assert_eq!((first.builds, first.log.len()), (1, 0));
-    assert_eq!(first.failure, None);
-}
-
-#[test]
-fn reachability_two_point_fixture_never_rebuilds() {
-    let run = run_loop(SINGLE_BUILD, |_| vec!["seed D".to_string()]);
-    assert_eq!(run.builds, 1);
-    assert!(run.log.is_empty(), "{:?}", run.log);
-    let failure = run.failure.expect("must fail");
-    assert!(failure.contains("seed D"), "{failure}");
-}
-
 /// Two different unit vectors of the index dimension.
 fn fixed_vectors() -> (Vec<f32>, Vec<f32>) {
     let dim = VectorConfig::default().dimension;
@@ -432,34 +403,41 @@ async fn reachability_requires_every_seed() {
     let (first, second) = fixed_vectors();
     let seeds = [(1, "seed A".to_string()), (2, "seed B".to_string())];
 
-    // Only the point inserted first is always found (ADR-009). The second is lost in about 6% of
-    // builds, so seed B is left out here and nothing expects a second point to be found.
+    // Seed B is not in the index.
     let partial = build_index(&store, [(1, first.as_slice()), (3, second.as_slice())]);
     let none_lost = lost_seed_names(&partial, &first, FOUR_K, &seeds[..1]);
     assert!(none_lost.is_empty(), "{none_lost:?}");
     let lost = lost_seed_names(&partial, &first, FOUR_K, &seeds);
     assert_eq!(lost, ["seed B"]);
 
-    // One lost seed out of two is a loss for the loop, and only that one is named.
-    let failure = tokio::task::spawn_blocking(move || run_loop(SINGLE_BUILD, |_| lost.clone()))
-        .await
-        .expect("loop run")
-        .failure
-        .expect("must fail");
+    // One lost seed out of two fails setup, and only that one is named.
+    require_reachable("selftest", &none_lost);
+    let failure = std::panic::catch_unwind(|| require_reachable("selftest", &lost))
+        .expect_err("must fail")
+        .downcast::<String>()
+        .expect("formatted panic message");
     assert!(
-        failure.contains("seed B") && !failure.contains("seed A"),
+        failure.contains("seed B") && !failure.contains("seed A") && failure.contains("#1099"),
         "{failure}"
     );
 }
 
 #[test]
 fn rate_exceeded_boundary() {
-    assert!(!rate_exceeded(0, 10_000));
-    assert!(!rate_exceeded(199, 10_000));
-    assert!(rate_exceeded(200, 10_000));
+    assert!(!rate_exceeded(0, 2_000));
+    assert!(!rate_exceeded(9, 2_000));
+    assert!(rate_exceeded(10, 2_000));
 }
 
-/// Two points, seed inserted first: only the first of two points is always found (#6061).
+#[test]
+fn fillers_differ_between_builds_and_repeat_for_the_same_build() {
+    let (first, second) = fixed_vectors();
+    let fixture = [(1, first), (2, second)];
+    let counts: BTreeSet<usize> = (0..200).map(|i| fillers(i, &fixture).len()).collect();
+    assert!(counts.len() > 64 && counts.iter().all(|n| *n <= MAX_FILLERS));
+    assert_eq!(fillers(7, &fixture), fillers(7, &fixture));
+}
+
 #[tokio::test]
 async fn count_losses_detects_five_percent() {
     let dir = tempfile::tempdir().expect("tempdir");
@@ -475,7 +453,7 @@ async fn count_losses_detects_five_percent() {
     };
 
     let losses = count_losses(RATE_BUILDS, |i| lost_in(i % 20 != 0));
-    assert_eq!(losses, 500);
+    assert_eq!(losses, 100);
     assert!(rate_exceeded(losses, RATE_BUILDS));
 
     assert_eq!(count_losses(RATE_BUILDS, |_| lost_in(true)), 0);
