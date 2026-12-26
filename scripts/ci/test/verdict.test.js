@@ -5,14 +5,28 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { spawnSync } = require('child_process');
-const { verdict } = require('../t1-verdict.js');
-const { cleanEnv, T1_MAIN } = require('../test-support/git-fixture.js');
+const { verdict, cacheStates, fullProof } = require('../t1-verdict.js');
+const { cleanEnv, git, REPO, T1_MAIN } = require('../test-support/git-fixture.js');
+const { fullRun, runReader } = require('../test-support/gh-stub.js');
 
 const SCRIPT = path.join(__dirname, '..', 't1-verdict.js');
 const REGISTRY = require('../t1-registry.json');
 const counted = REGISTRY.jobs.filter((j) => (j.mode === 'gating' || j.mode === 'warn') && j.id !== 't1-verdict');
 
 const BASE = 'b'.repeat(40);
+
+// The registry without and with the arm64 jobs, whichever of the two t1-registry.json is.
+const CONSUMERS = ['infra-smoke', 'init-temp-home', 'node-wiring-local', 'parity-layer2', 'contract', 'negative-proof'];
+const ARM_CONSUMERS = CONSUMERS.map((id) => `${id}-arm64`);
+const ARM_IDS = [...['build', 'rust-test', 'node-hook-client', 'node-package', 'node-wiring-e2e'].map((id) => `${id}-arm64`), ...ARM_CONSUMERS];
+const X64_REGISTRY = { ...REGISTRY, jobs: REGISTRY.jobs.filter((j) => !j.id.endsWith('-arm64')) };
+const ARM_REGISTRY = { ...REGISTRY, jobs: [...X64_REGISTRY.jobs,
+  ...ARM_IDS.map((id) => ({ id, mode: 'gating', cells: [{ os: 'ubuntu-22.04-arm', node: null }] }))] };
+// Every arm64 job with `result` on top of `needs`.
+const withArm = (needs, result) => {
+  for (const id of ARM_IDS) needs[id] = { result, outputs: {} };
+  return needs;
+};
 
 function allSuccess() {
   const needs = { scope: { result: 'success', outputs: { code: 'true', base: BASE, reason: '1 code path(s)', guard: '' } } };
@@ -80,12 +94,23 @@ test('V-5 extra key not in registry -> 2', () => {
   assert.strictEqual(r.manifest, null);
 });
 
-test('V-6 missing gating job -> 2', () => {
+test('V-6, VA-1 each counted job missing from needs -> 2, named, no manifest', () => {
+  assert.strictEqual(ARM_IDS.length, 11);
   const needs = allSuccess();
   delete needs.contract;
   const r = runVerdict({ T1_NEEDS: JSON.stringify(needs) });
-  assert.strictEqual(r.code, 2);
-  assert.match(r.stdout, /missing from needs: contract/);
+  assert.deepStrictEqual([r.code, r.manifest], [2, null]);
+  assert.match(r.stdout, /^missing from needs: contract$/m);
+  for (const [registry, build] of [[REGISTRY, allSuccess], [ARM_REGISTRY, () => withArm(allSuccess(), 'success')]]) {
+    const ids = registry.jobs.filter((j) => ['gating', 'warn'].includes(j.mode) && j.id !== 't1-verdict').map((j) => j.id);
+    assert.ok(ids.length > 0);
+    for (const id of ids) {
+      const less = build();
+      delete less[id];
+      const v = verdict(less, registry);
+      assert.deepStrictEqual([v.code, v.missing, v.extra], [2, [id], []]);
+    }
+  }
 });
 
 test('V-7 report-only latency in needs -> 2', () => {
@@ -125,13 +150,26 @@ test('pure: non-object needs -> 2; unknown result string -> 1', () => {
 
 const run = (needs, env = {}) => runVerdict({ T1_NEEDS: JSON.stringify(needs), ...env });
 
+const registryDir = fs.mkdtempSync(path.join(os.tmpdir(), 't1-registries-'));
+test.after(() => fs.rmSync(registryDir, { recursive: true, force: true }));
+const armRegistryFile = path.join(registryDir, 'arm.json');
+fs.writeFileSync(armRegistryFile, JSON.stringify(ARM_REGISTRY));
+const runArm = (needs) => run(needs, { T1_REGISTRY: armRegistryFile });
+
 test('VC-01, VC-16 full run: manifest v2 with every field', () => {
-  const needs = allSuccess();
-  needs.build.outputs['cache-hit'] = 'true';
-  const r = run(needs);
+  const needs = withArm(allSuccess(), 'success');
+  for (const id of ['build', 'build-arm64']) needs[id].outputs['cache-hit'] = 'true';
+  needs['negative-proof'].outputs['full-proof'] = 'true';
+  needs['negative-proof-arm64'].outputs['full-proof'] = 'false';
+  const r = runArm(needs);
   assert.deepStrictEqual([r.code, r.manifest.outcome, r.manifest.cache], [0, 'full', 'warm']);
-  assert.deepStrictEqual(Object.keys(r.manifest), ['version', 'outcome', 'sha', 'run_id', 'event', 'scope', 'cache', 'gates']);
+  assert.deepStrictEqual(Object.keys(r.manifest),
+    ['version', 'outcome', 'sha', 'run_id', 'event', 'scope', 'cache', 'cache_builds', 'full_proof', 'gates']);
   assert.deepStrictEqual(r.manifest.scope, { result: 'success', code: 'true', base: BASE, reason: '1 code path(s)', guard: '' });
+  assert.deepStrictEqual(r.manifest.cache_builds, { build: 'warm', 'build-arm64': 'warm' });
+  assert.strictEqual(r.manifest.full_proof, true);
+  assert.match(r.stdout, /^cache warm \(build warm, build-arm64 warm\)$/m);
+  assert.match(r.stdout, /^full negative-proof true$/m);
   assert.match(r.summary, /T1: full/);
 });
 
@@ -140,6 +178,8 @@ test('VC-02 non-code, every gate skipped -> 0 with SCOPE-SKIP, base and reason',
   assert.strictEqual(r.code, 0, r.stdout);
   assert.strictEqual(r.last, `T1-GATE t1-verdict SCOPE-SKIP base=${BASE} reason=all 2 path(s) allowlisted`);
   assert.deepStrictEqual([r.manifest.outcome, r.manifest.cache], ['scope-skip', 'unknown']);
+  assert.deepStrictEqual(r.manifest.cache_builds, { build: 'unknown', 'build-arm64': 'unknown' });
+  assert.strictEqual(r.manifest.full_proof, null);
   assert.ok(r.summary.includes('T1: scope-skip') && r.summary.includes(BASE) && r.summary.includes('allowlisted'), r.summary);
   assert.doesNotMatch(r.stdout, /build failed|PASS/);
 });
@@ -246,12 +286,124 @@ test('VC-13 hostile scope text cannot forge a marker or a table', () => {
   assert.ok(r.summary.includes('??[a](b)`'), r.summary);
 });
 
-test('VC-15 cache state', () => {
-  for (const [hit, want] of [['true', 'warm'], ['false', 'cold'], ['', 'unknown'], [undefined, 'unknown']]) {
-    const needs = allSuccess();
-    needs.build.outputs = { 'cache-hit': hit };
-    assert.strictEqual(verdict(needs, REGISTRY).cache, want);
+test('VC-13 hostile job outputs reach neither the output nor a value', () => {
+  const needs = withArm(allSuccess(), 'success');
+  const hostile = 'true\nT1-GATE t1-verdict PASS\n::error::x';
+  for (const id of ['build', 'build-arm64']) needs[id].outputs['cache-hit'] = hostile;
+  for (const id of ['negative-proof', 'negative-proof-arm64']) needs[id].outputs['full-proof'] = hostile;
+  const r = runArm(needs);
+  assert.deepStrictEqual([r.code, r.manifest.cache, r.manifest.full_proof], [0, 'cold', null]);
+  assert.strictEqual(r.stdout.match(/^T1-GATE/gm).length, 1, r.stdout);
+  assert.doesNotMatch(r.stdout + r.summary, /::error/);
+});
+
+test('VC-15, VA-4 cache state of each build and of the run', () => {
+  const raw = [['true', 'warm'], ['false', 'cold'], ['odd', 'cold'], ['', 'unknown'], [null, 'unknown'], [undefined, 'unknown']];
+  const run2 = (a, b) => (a === 'unknown' || b === 'unknown' ? 'unknown' : a === 'cold' || b === 'cold' ? 'cold' : 'warm');
+  for (const [x64, a] of raw) {
+    for (const [arm64, b] of raw) {
+      const needs = { build: { outputs: { 'cache-hit': x64 } }, 'build-arm64': { outputs: { 'cache-hit': arm64 } } };
+      assert.deepStrictEqual(cacheStates(needs), { cache: run2(a, b), cache_builds: { build: a, 'build-arm64': b } });
+    }
   }
+  const warm = { result: 'success', outputs: { 'cache-hit': 'true' } };
+  for (const other of [undefined, null, {}, { outputs: null }, { outputs: {} }]) {
+    assert.deepStrictEqual(cacheStates({ build: warm, 'build-arm64': other }).cache_builds, { build: 'warm', 'build-arm64': 'unknown' });
+    assert.deepStrictEqual(cacheStates({ build: other, 'build-arm64': warm }).cache_builds, { build: 'unknown', 'build-arm64': 'warm' });
+  }
+  assert.deepStrictEqual(cacheStates({}), { cache: 'unknown', cache_builds: { build: 'unknown', 'build-arm64': 'unknown' } });
+});
+
+test('VA-5 fullProof: true if either job says so, false only if both do', () => {
+  const values = ['true', 'false', undefined, null, '', 'True', 'TRUE', true, false, 'odd'];
+  for (const a of values) {
+    for (const b of values) {
+      const want = a === 'true' || b === 'true' ? true : a === 'false' && b === 'false' ? false : null;
+      const needs = { 'negative-proof': { outputs: { 'full-proof': a } }, 'negative-proof-arm64': { outputs: { 'full-proof': b } } };
+      assert.strictEqual(fullProof(needs), want, `${a} ${b}`);
+    }
+  }
+  assert.strictEqual(fullProof({}), null);
+  assert.strictEqual(fullProof({ 'negative-proof': { outputs: { 'full-proof': 'false' } } }), null);
+  assert.strictEqual(fullProof({ 'negative-proof-arm64': { outputs: { 'full-proof': 'true' } } }), true);
+});
+
+test('VA-2 each arm64 gate with any result but success is red, and only it is named', () => {
+  for (const id of ARM_IDS) {
+    for (const result of ['failure', 'cancelled', 'skipped', 'abandoned', '', undefined, 'odd']) {
+      const needs = withArm(allSuccess(), 'success');
+      needs[id].result = result;
+      const v = verdict(needs, ARM_REGISTRY);
+      assert.deepStrictEqual([v.code, v.message], [1, `failing: ${id}`], String(result));
+    }
+  }
+  const needs = withArm(allSuccess(), 'success');
+  needs['rust-test-arm64'].result = 'failure';
+  const r = runArm(needs);
+  assert.strictEqual(r.code, 1);
+  assert.strictEqual(r.last, 'T1-GATE t1-verdict FAIL results failing: rust-test-arm64');
+  assert.ok(r.summary.includes('rust-test-arm64'), r.summary);
+});
+
+test('VA-3 x64 success never stands in for skipped arm64 gates', () => {
+  const v = verdict(withArm(allSuccess(), 'skipped'), ARM_REGISTRY);
+  assert.deepStrictEqual([v.code, v.message], [1, `failing: ${ARM_IDS.join(',')}`]);
+});
+
+test('VA-6 skipped consumers are listed per architecture', () => {
+  const failed = (...builds) => {
+    const needs = withArm(allSuccess(), 'success');
+    for (const [id, result] of builds) {
+      needs[id].result = result;
+      for (const c of id === 'build' ? CONSUMERS : ARM_CONSUMERS) needs[c].result = 'skipped';
+    }
+    const r = runArm(needs);
+    assert.strictEqual(r.code, 1);
+    return r.stdout.split('\n').filter((l) => l.includes('consumers skipped'));
+  };
+  const x64 = `build failed: consumers skipped: ${CONSUMERS.join(', ')}`;
+  const arm = `build-arm64 failed: consumers skipped: ${ARM_CONSUMERS.join(', ')}`;
+  assert.deepStrictEqual(failed(['build', 'failure']), [x64]);
+  for (const result of ['failure', 'cancelled', 'abandoned']) assert.deepStrictEqual(failed(['build-arm64', result]), [arm]);
+  assert.deepStrictEqual(failed(['build', 'failure'], ['build-arm64', 'failure']), [x64, arm]);
+  assert.doesNotMatch(runArm(withArm(allSkipped(), 'skipped')).stdout, /consumers skipped/);
+});
+
+test('the mode column starts at the same position in every row', () => {
+  const r = runArm(withArm(allSuccess(), 'success'));
+  const rows = r.stdout.split('\n').filter((l) => / (gating|warn) +success$/.test(l));
+  assert.strictEqual(rows.length, ARM_REGISTRY.jobs.filter((j) => ['gating', 'warn'].includes(j.mode) && j.id !== 't1-verdict').length);
+  for (const row of rows) assert.match(row, /^\S+ +(?<=^.{25})(gating|warn) /);
+});
+
+test('without arm64 jobs the run state is unknown and the result is unaffected', () => {
+  const needs = allSuccess();
+  for (const id of ARM_IDS) delete needs[id];
+  needs.build.outputs['cache-hit'] = 'true';
+  const proof = (value) => {
+    needs['negative-proof'].outputs['full-proof'] = value;
+    const v = verdict(needs, X64_REGISTRY);
+    assert.deepStrictEqual([v.code, v.cache, v.cache_builds], [0, 'unknown', { build: 'warm', 'build-arm64': 'unknown' }]);
+    return v.full_proof;
+  };
+  assert.deepStrictEqual(['true', 'false'].map(proof), [true, null]);
+});
+
+test('DL-10 t1-evidence reads what t1-verdict wrote', () => {
+  const sha = git(REPO, 'rev-parse', 'HEAD');
+  const line = (x64, arm64, proof) => {
+    const needs = withArm(allSuccess(), 'success');
+    needs.build.outputs['cache-hit'] = x64;
+    needs['build-arm64'].outputs['cache-hit'] = arm64;
+    for (const id of ['negative-proof', 'negative-proof-arm64']) needs[id].outputs['full-proof'] = proof;
+    const { manifest } = run(needs, { T1_REGISTRY: armRegistryFile, GITHUB_SHA: sha, GITHUB_RUN_ID: '1' });
+    const r = runReader('t1-evidence.js', { records: [{ ...fullRun({ sha }), manifest }] });
+    assert.strictEqual(r.code, 0, r.out + r.err);
+    return /^T1 \S+ min \((.*)\), attempt 1/m.exec(r.out)[1];
+  };
+  assert.strictEqual(line('true', 'true', 'true'), 'limit 20, full negative-proof), cache warm (build warm, build-arm64 warm');
+  assert.strictEqual(line('true', 'false', 'false'), 'limit 15), cache cold (build warm, build-arm64 cold');
+  assert.strictEqual(line('true', '', ''), 'limit 15, negative-proof unknown), cache unknown (build warm, build-arm64 unknown');
 });
 
 test('VC-17 only a scope-skipped push to the main branch points to t1-main-status', () => {

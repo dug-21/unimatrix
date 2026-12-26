@@ -97,6 +97,21 @@ t1-evidence:
 t1-main-status:
     node scripts/ci/t1-main-status.js
 
+# Actions cache entries and bytes per ref (read only)
+[linux]
+ci-cache-usage:
+    node scripts/ci/ci-cache.js usage
+
+# List caches to keep and delete; delete them with `apply` (never run by CI)
+[linux]
+ci-cache-purge mode="":
+    node scripts/ci/ci-cache.js purge "{{mode}}"
+
+# Delete the caches of a closed PR (pr-cache-clean.yml only)
+[linux]
+ci-cache-pr-close:
+    node scripts/ci/ci-cache.js pr-close
+
 [linux]
 parity-drift:
     bash scripts/check-parity-drift.sh
@@ -220,7 +235,7 @@ node-test-count:
 
 [linux]
 ci-selftest:
-    node --test scripts/ci/test/
+    shopt -s failglob; node --test scripts/ci/test/*.test.js
 
 [linux]
 one-method-guard:

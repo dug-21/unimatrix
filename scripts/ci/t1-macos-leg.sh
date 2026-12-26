@@ -19,8 +19,7 @@ major="${found#v}"
 major="${major%%.*}"
 [ "$major" = "$want" ] || gate_error "$G" node "wanted $want found $found"
 
-suites="node-hook-client node-package"
-case "$want" in 20|24) suites="$suites node-wiring-e2e" ;; esac
+suites="node-hook-client node-package node-wiring-e2e"
 
 end=$(($(date +%s) + LIMIT_S))
 export T1_DEADLINE_EPOCH_MS="${end}000"

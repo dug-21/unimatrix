@@ -4,9 +4,14 @@
 //! real export + import round-trips. They verify acceptance criteria from the
 //! import-pipeline test plan.
 
+#[cfg(target_os = "linux")]
+mod fake_daemon_common;
+
 use std::io::Write;
 use std::path::Path;
 
+#[cfg(target_os = "linux")]
+use fake_daemon_common::spawn_fake_daemon;
 use serde_json::Value;
 use sqlx::Row as _;
 use tempfile::TempDir;
@@ -1722,38 +1727,6 @@ fn paths_for(project_dir: &Path, base_dir: &Path) -> project::ProjectPaths {
 }
 
 // ── R-11 / AC-13 — live-PID hard-error (live-only predicate) ────────────────
-
-/// Copy `sleep` to a file named `unimatrix` and spawn it, so
-/// `/proc/<pid>/cmdline` argv[0] has `file_name() == "unimatrix"` — the exact
-/// shape `is_unimatrix_process` matches. Returns the pid + a kill-on-drop guard.
-#[cfg(target_os = "linux")]
-struct DaemonGuard(std::process::Child);
-#[cfg(target_os = "linux")]
-impl Drop for DaemonGuard {
-    fn drop(&mut self) {
-        let _ = self.0.kill();
-        let _ = self.0.wait();
-    }
-}
-
-#[cfg(target_os = "linux")]
-fn spawn_fake_daemon(tmp: &Path) -> (u32, DaemonGuard) {
-    use std::os::unix::fs::PermissionsExt;
-    let sleep = ["/bin/sleep", "/usr/bin/sleep"]
-        .iter()
-        .find(|p| Path::new(p).exists())
-        .expect("a sleep binary must exist");
-    let fake = tmp.join("unimatrix");
-    std::fs::copy(sleep, &fake).expect("copy sleep -> unimatrix");
-    let mut perm = std::fs::metadata(&fake).unwrap().permissions();
-    perm.set_mode(0o755);
-    std::fs::set_permissions(&fake, perm).unwrap();
-    let child = std::process::Command::new(&fake)
-        .arg("120")
-        .spawn()
-        .expect("spawn fake unimatrix daemon");
-    (child.id(), DaemonGuard(child))
-}
 
 #[cfg(target_os = "linux")]
 #[tokio::test(flavor = "multi_thread")]

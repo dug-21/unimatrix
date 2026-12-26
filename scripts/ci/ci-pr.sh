@@ -101,6 +101,15 @@ for g in "${GATES[@]}"; do
   classify "$g" "$rc" "$log"
 done
 
+# The Linux T1 jobs of the architecture this machine does not have.
+other_arch() {
+  case "$(uname -m 2>/dev/null)" in
+    x86_64) echo "every linux-arm64 job" ;;
+    aarch64 | arm64) echo "every linux-x64 job" ;;
+    *) echo "every linux-x64 and linux-arm64 job (unknown local architecture)" ;;
+  esac
+}
+
 echo
 echo "| gate | result | exit | detail |"
 echo "|------|--------|------|--------|"
@@ -114,6 +123,7 @@ echo "rustc pin: ${RUSTUP_TOOLCHAIN:-unset}; local node: $(node --version 2>/dev
 echo "NOT RUN LOCALLY (cite from T1 run via just t1-evidence):"
 echo "  - node-hook-client Windows cells"
 echo "  - node-wiring-e2e Windows cells"
+echo "  - $(other_arch)"
 echo "  - Node versions other than local $(node --version 2>/dev/null || echo node)"
 echo "  - latency (report-only)"
 echo "  - t1-verdict (needs-equality runs only in T1)"

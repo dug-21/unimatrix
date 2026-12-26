@@ -685,7 +685,7 @@ test('SC-34 a main branch name with a slash works', () => {
   } finally { cleanup(d); cleanup(copy); }
 });
 
-test('SC-36 ci-pr shows the classification and still runs every gate', () => using({}, (d) => {
+test('SC-36, LE-6, LE-7 ci-pr shows the classification, runs every gate, names the other architecture', () => using({}, (d) => {
   change(d, 'docs/research/a.txt');
   const stub = fs.mkdtempSync(path.join(os.tmpdir(), 'just-stub-'));
   fs.writeFileSync(path.join(stub, 'just'), `#!/bin/sh
@@ -698,18 +698,26 @@ case "$1" in
 esac
 echo "T1-GATE $1 PASS"
 `, { mode: 0o755 });
+  const uname = process.env.PATH.split(path.delimiter).map((p) => path.join(p, 'uname')).find((p) => fs.existsSync(p));
+  fs.writeFileSync(path.join(stub, 'uname'), `#!/bin/sh
+[ "$*" = "-m" ] || exec "${uname}" "$@"
+[ -n "$STUB_ARCH" ] && echo "$STUB_ARCH"
+`, { mode: 0o755 });
+  const [x64, arm64] = ['every linux-x64 job', 'every linux-arm64 job'];
+  const both = 'every linux-x64 and linux-arm64 job (unknown local architecture)';
   const src = fs.readFileSync(path.join(CI, 'ci-pr.sh'), 'utf8');
   const gates = /^GATES=\(([^)]*)\)/m.exec(src)[1].trim().split(/\s+/);
   assert.ok(gates.includes('one-method-guard') && gates.length > 20);
   try {
-    for (const rc of [0, 1, 2]) {
+    for (const [rc, arch, other] of [[0, 'x86_64', arm64], [1, 'aarch64', x64], [2, 'riscv64', both], [0, 'arm64', x64], [0, '', both]]) {
       fs.rmSync(path.join(stub, 'calls'), { force: true });
-      const env = cleanEnv({ PATH: `${stub}${path.delimiter}${process.env.PATH}`, STUB_GATE: rc ? 'rust-fmt' : '-', STUB_RC: String(rc) });
+      const env = cleanEnv({ PATH: `${stub}${path.delimiter}${process.env.PATH}`, STUB_GATE: rc ? 'rust-fmt' : '-', STUB_RC: String(rc), STUB_ARCH: arch });
       delete env.E2E_CERT_DIR;
       const r = spawnSync('bash', [path.join(CI, 'ci-pr.sh')], { cwd: d, encoding: 'utf8', env });
       assert.strictEqual(r.status, rc, r.stdout + r.stderr);
       assert.match(r.stdout, /^\| t1-scope \| PASS \| 0 \| .*code=false/m);
       assert.match(r.stdout, /ci-pr runs every gate regardless/);
+      assert.deepStrictEqual(r.stdout.split('\n').filter((l) => /every linux-/.test(l)), [`  - ${other}`], arch);
       const calls = fs.readFileSync(path.join(stub, 'calls'), 'utf8').split('\n');
       assert.deepStrictEqual(gates.filter((g) => !calls.includes(g)), []);
     }
