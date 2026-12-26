@@ -1,4 +1,5 @@
 {
+ "synthetic": "run 51502558225 edited by hand (nan-032): the six node-hook-client and node-package jobs on Node 18 and 20 removed, the two node-wiring-e2e jobs on Node 20 renamed to node=22",
  "jobs": [
   {
    "completed_at": "2026-12-24T03:41:46Z",
@@ -141,26 +142,6 @@
    "status": "completed"
   },
   {
-   "completed_at": "2026-12-24T03:43:09Z",
-   "conclusion": "success",
-   "html_url": "https://github.com/dug-21/unimatrix/actions/runs/51502558225/job/159164611547",
-   "id": 159164611547,
-   "name": "t1 / node-package (os=ubuntu-latest, node=20)",
-   "run_attempt": 1,
-   "started_at": "2026-12-24T03:42:05Z",
-   "status": "completed"
-  },
-  {
-   "completed_at": "2026-12-24T03:43:11Z",
-   "conclusion": "success",
-   "html_url": "https://github.com/dug-21/unimatrix/actions/runs/51502558225/job/159164611578",
-   "id": 159164611578,
-   "name": "t1 / node-package (os=ubuntu-latest, node=18)",
-   "run_attempt": 1,
-   "started_at": "2026-12-24T03:41:54Z",
-   "status": "completed"
-  },
-  {
    "completed_at": "2026-12-24T03:42:59Z",
    "conclusion": "success",
    "html_url": "https://github.com/dug-21/unimatrix/actions/runs/51502558225/job/159164611593",
@@ -191,21 +172,11 @@
    "status": "completed"
   },
   {
-   "completed_at": "2026-12-24T03:43:14Z",
-   "conclusion": "success",
-   "html_url": "https://github.com/dug-21/unimatrix/actions/runs/51502558225/job/159164611675",
-   "id": 159164611675,
-   "name": "t1 / node-hook-client (os=windows-latest, node=20)",
-   "run_attempt": 1,
-   "started_at": "2026-12-24T03:42:05Z",
-   "status": "completed"
-  },
-  {
    "completed_at": "2026-12-24T03:43:02Z",
    "conclusion": "success",
    "html_url": "https://github.com/dug-21/unimatrix/actions/runs/51502558225/job/159164611690",
    "id": 159164611690,
-   "name": "t1 / node-wiring-e2e (os=ubuntu-latest, node=20)",
+   "name": "t1 / node-wiring-e2e (os=ubuntu-latest, node=22)",
    "run_attempt": 1,
    "started_at": "2026-12-24T03:42:39Z",
    "status": "completed"
@@ -215,7 +186,7 @@
    "conclusion": "success",
    "html_url": "https://github.com/dug-21/unimatrix/actions/runs/51502558225/job/159164611720",
    "id": 159164611720,
-   "name": "t1 / node-wiring-e2e (os=windows-latest, node=20)",
+   "name": "t1 / node-wiring-e2e (os=windows-latest, node=22)",
    "run_attempt": 1,
    "started_at": "2026-12-24T03:42:15Z",
    "status": "completed"
@@ -231,31 +202,11 @@
    "status": "completed"
   },
   {
-   "completed_at": "2026-12-24T03:42:55Z",
-   "conclusion": "success",
-   "html_url": "https://github.com/dug-21/unimatrix/actions/runs/51502558225/job/159164611733",
-   "id": 159164611733,
-   "name": "t1 / node-hook-client (os=ubuntu-latest, node=18)",
-   "run_attempt": 1,
-   "started_at": "2026-12-24T03:41:54Z",
-   "status": "completed"
-  },
-  {
    "completed_at": "2026-12-24T03:42:48Z",
    "conclusion": "success",
    "html_url": "https://github.com/dug-21/unimatrix/actions/runs/51502558225/job/159164611759",
    "id": 159164611759,
    "name": "t1 / node-hook-client (os=ubuntu-latest, node=22)",
-   "run_attempt": 1,
-   "started_at": "2026-12-24T03:41:54Z",
-   "status": "completed"
-  },
-  {
-   "completed_at": "2026-12-24T03:42:52Z",
-   "conclusion": "success",
-   "html_url": "https://github.com/dug-21/unimatrix/actions/runs/51502558225/job/159164611767",
-   "id": 159164611767,
-   "name": "t1 / node-hook-client (os=ubuntu-latest, node=20)",
    "run_attempt": 1,
    "started_at": "2026-12-24T03:41:54Z",
    "status": "completed"
@@ -268,16 +219,6 @@
    "name": "t1 / node-hook-client (os=windows-latest, node=24)",
    "run_attempt": 1,
    "started_at": "2026-12-24T03:42:29Z",
-   "status": "completed"
-  },
-  {
-   "completed_at": "2026-12-24T03:43:46Z",
-   "conclusion": "success",
-   "html_url": "https://github.com/dug-21/unimatrix/actions/runs/51502558225/job/159164611808",
-   "id": 159164611808,
-   "name": "t1 / node-hook-client (os=windows-latest, node=18)",
-   "run_attempt": 1,
-   "started_at": "2026-12-24T03:42:37Z",
    "status": "completed"
   },
   {

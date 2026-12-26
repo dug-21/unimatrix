@@ -235,7 +235,7 @@ node-test-count:
 
 [linux]
 ci-selftest:
-    node --test scripts/ci/test/
+    shopt -s failglob; node --test scripts/ci/test/*.test.js
 
 [linux]
 one-method-guard:

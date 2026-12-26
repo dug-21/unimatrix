@@ -104,9 +104,9 @@ assert(
 );
 
 assert(
-  "test_root_package_engines_node_18",
+  "test_root_package_engines_node_22",
   rootPkg.engines &&
-    rootPkg.engines.node === ">=18",
+    rootPkg.engines.node === ">=22",
   `got ${JSON.stringify(rootPkg.engines)}`
 );
 

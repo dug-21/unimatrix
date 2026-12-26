@@ -36,7 +36,7 @@ jobs:
       - uses: ./.github/actions/t1-provision
         with:
           node: 'true'
-          node-version: '20'
+          node-version: '24'
           prune-noncode: 'false'
       - id: classify
         env:
@@ -45,7 +45,7 @@ jobs:
           T1_BEFORE: ${{ github.event.before }}
         run: just t1-scope
 
-  # One job, every Node version. The step limits add up to 28 of the 30 minutes, so a hang in one
+  # One job, every Node version. The step limits add up to 16 of the 30 minutes, so a hang in one
   # version never costs another. Cells and suites mirror `macos` in scripts/ci/t1-registry.json.
   macos-remote:
     name: macos-remote
@@ -54,14 +54,10 @@ jobs:
     runs-on: macos-latest
     timeout-minutes: 30
     outputs:
-      started: ${{ steps.prov18.outcome }}
-      n18_node-hook-client: ${{ steps.leg18.outputs.node-hook-client }}
-      n18_node-package: ${{ steps.leg18.outputs.node-package }}
-      n20_node-hook-client: ${{ steps.leg20.outputs.node-hook-client }}
-      n20_node-package: ${{ steps.leg20.outputs.node-package }}
-      n20_node-wiring-e2e: ${{ steps.leg20.outputs.node-wiring-e2e }}
+      started: ${{ steps.prov22.outcome }}
       n22_node-hook-client: ${{ steps.leg22.outputs.node-hook-client }}
       n22_node-package: ${{ steps.leg22.outputs.node-package }}
+      n22_node-wiring-e2e: ${{ steps.leg22.outputs.node-wiring-e2e }}
       n22_latency: ${{ steps.lat22.outcome }}
       n24_node-hook-client: ${{ steps.leg24.outputs.node-hook-client }}
       n24_node-package: ${{ steps.leg24.outputs.node-package }}
@@ -71,30 +67,6 @@ jobs:
         timeout-minutes: 1
         with:
           persist-credentials: false
-
-      - id: prov18
-        if: ${{ !cancelled() }}
-        timeout-minutes: 1
-        uses: ./.github/actions/t1-provision
-        with:
-          node: 'true'
-          node-version: '18'
-      - id: leg18
-        if: ${{ !cancelled() && steps.prov18.outcome == 'success' }}
-        timeout-minutes: 5
-        run: just t1-macos-leg 18
-
-      - id: prov20
-        if: ${{ !cancelled() }}
-        timeout-minutes: 1
-        uses: ./.github/actions/t1-provision
-        with:
-          node: 'true'
-          node-version: '20'
-      - id: leg20
-        if: ${{ !cancelled() && steps.prov20.outcome == 'success' }}
-        timeout-minutes: 5
-        run: just t1-macos-leg 20
 
       - id: prov22
         if: ${{ !cancelled() }}
@@ -141,7 +113,7 @@ jobs:
       - uses: ./.github/actions/t1-provision
         with:
           node: 'true'
-          node-version: '20'
+          node-version: '24'
       # On a pull request GITHUB_SHA is the merge commit; the record needs the head commit.
       - env:
           T1_NEEDS: ${{ toJSON(needs) }}
