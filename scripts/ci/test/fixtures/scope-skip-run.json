@@ -1,4 +1,5 @@
 {
+ "synthetic": "run 51581745814 edited by hand (nan-032): the 11 skipped linux-arm64 jobs (ids 900000000001 to 900000000011) and their gates added; cache_builds and full_proof added to the manifest",
  "run": {
   "conclusion": "success",
   "createdAt": "2026-12-24T12:08:00Z",
@@ -233,6 +234,116 @@
    "run_attempt": 1,
    "started_at": "2026-12-24T12:08:25Z",
    "status": "completed"
+  },
+  {
+   "completed_at": "2026-12-24T12:08:24Z",
+   "conclusion": "skipped",
+   "html_url": "https://github.com/dug-21/unimatrix/actions/runs/51581745814/job/900000000001",
+   "id": 900000000001,
+   "name": "t1 / build-arm64",
+   "run_attempt": 1,
+   "started_at": "2026-12-24T12:08:24Z",
+   "status": "completed"
+  },
+  {
+   "completed_at": "2026-12-24T12:08:24Z",
+   "conclusion": "skipped",
+   "html_url": "https://github.com/dug-21/unimatrix/actions/runs/51581745814/job/900000000002",
+   "id": 900000000002,
+   "name": "t1 / rust-test-arm64",
+   "run_attempt": 1,
+   "started_at": "2026-12-24T12:08:24Z",
+   "status": "completed"
+  },
+  {
+   "completed_at": "2026-12-24T12:08:24Z",
+   "conclusion": "skipped",
+   "html_url": "https://github.com/dug-21/unimatrix/actions/runs/51581745814/job/900000000003",
+   "id": 900000000003,
+   "name": "t1 / infra-smoke-arm64",
+   "run_attempt": 1,
+   "started_at": "2026-12-24T12:08:25Z",
+   "status": "completed"
+  },
+  {
+   "completed_at": "2026-12-24T12:08:24Z",
+   "conclusion": "skipped",
+   "html_url": "https://github.com/dug-21/unimatrix/actions/runs/51581745814/job/900000000004",
+   "id": 900000000004,
+   "name": "t1 / init-temp-home-arm64",
+   "run_attempt": 1,
+   "started_at": "2026-12-24T12:08:24Z",
+   "status": "completed"
+  },
+  {
+   "completed_at": "2026-12-24T12:08:24Z",
+   "conclusion": "skipped",
+   "html_url": "https://github.com/dug-21/unimatrix/actions/runs/51581745814/job/900000000005",
+   "id": 900000000005,
+   "name": "t1 / node-wiring-local-arm64",
+   "run_attempt": 1,
+   "started_at": "2026-12-24T12:08:25Z",
+   "status": "completed"
+  },
+  {
+   "completed_at": "2026-12-24T12:08:24Z",
+   "conclusion": "skipped",
+   "html_url": "https://github.com/dug-21/unimatrix/actions/runs/51581745814/job/900000000006",
+   "id": 900000000006,
+   "name": "t1 / parity-layer2-arm64",
+   "run_attempt": 1,
+   "started_at": "2026-12-24T12:08:24Z",
+   "status": "completed"
+  },
+  {
+   "completed_at": "2026-12-24T12:08:24Z",
+   "conclusion": "skipped",
+   "html_url": "https://github.com/dug-21/unimatrix/actions/runs/51581745814/job/900000000007",
+   "id": 900000000007,
+   "name": "t1 / contract-arm64",
+   "run_attempt": 1,
+   "started_at": "2026-12-24T12:08:25Z",
+   "status": "completed"
+  },
+  {
+   "completed_at": "2026-12-24T12:08:24Z",
+   "conclusion": "skipped",
+   "html_url": "https://github.com/dug-21/unimatrix/actions/runs/51581745814/job/900000000008",
+   "id": 900000000008,
+   "name": "t1 / negative-proof-arm64",
+   "run_attempt": 1,
+   "started_at": "2026-12-24T12:08:24Z",
+   "status": "completed"
+  },
+  {
+   "completed_at": "2026-12-24T12:08:24Z",
+   "conclusion": "skipped",
+   "html_url": "https://github.com/dug-21/unimatrix/actions/runs/51581745814/job/900000000009",
+   "id": 900000000009,
+   "name": "t1 / node-hook-client-arm64 (os=${{ matrix.os }}, node=${{ matrix.node }})",
+   "run_attempt": 1,
+   "started_at": "2026-12-24T12:08:24Z",
+   "status": "completed"
+  },
+  {
+   "completed_at": "2026-12-24T12:08:24Z",
+   "conclusion": "skipped",
+   "html_url": "https://github.com/dug-21/unimatrix/actions/runs/51581745814/job/900000000010",
+   "id": 900000000010,
+   "name": "t1 / node-package-arm64 (os=${{ matrix.os }}, node=${{ matrix.node }})",
+   "run_attempt": 1,
+   "started_at": "2026-12-24T12:08:24Z",
+   "status": "completed"
+  },
+  {
+   "completed_at": "2026-12-24T12:08:24Z",
+   "conclusion": "skipped",
+   "html_url": "https://github.com/dug-21/unimatrix/actions/runs/51581745814/job/900000000011",
+   "id": 900000000011,
+   "name": "t1 / node-wiring-e2e-arm64 (os=${{ matrix.os }}, node=${{ matrix.node }})",
+   "run_attempt": 1,
+   "started_at": "2026-12-24T12:08:24Z",
+   "status": "completed"
   }
  ],
  "manifest": {
@@ -249,9 +360,19 @@
    "guard": null
   },
   "cache": "unknown",
+  "cache_builds": {
+   "build": "unknown",
+   "build-arm64": "unknown"
+  },
+  "full_proof": null,
   "gates": [
    {
     "name": "build",
+    "result": "skipped",
+    "mode": "gating"
+   },
+   {
+    "name": "build-arm64",
     "result": "skipped",
     "mode": "gating"
    },
@@ -271,7 +392,17 @@
     "mode": "gating"
    },
    {
+    "name": "rust-test-arm64",
+    "result": "skipped",
+    "mode": "gating"
+   },
+   {
     "name": "infra-smoke",
+    "result": "skipped",
+    "mode": "gating"
+   },
+   {
+    "name": "infra-smoke-arm64",
     "result": "skipped",
     "mode": "gating"
    },
@@ -281,7 +412,17 @@
     "mode": "gating"
    },
    {
+    "name": "init-temp-home-arm64",
+    "result": "skipped",
+    "mode": "gating"
+   },
+   {
     "name": "node-wiring-local",
+    "result": "skipped",
+    "mode": "gating"
+   },
+   {
+    "name": "node-wiring-local-arm64",
     "result": "skipped",
     "mode": "gating"
    },
@@ -291,12 +432,27 @@
     "mode": "gating"
    },
    {
+    "name": "parity-layer2-arm64",
+    "result": "skipped",
+    "mode": "gating"
+   },
+   {
     "name": "contract",
     "result": "skipped",
     "mode": "gating"
    },
    {
+    "name": "contract-arm64",
+    "result": "skipped",
+    "mode": "gating"
+   },
+   {
     "name": "negative-proof",
+    "result": "skipped",
+    "mode": "gating"
+   },
+   {
+    "name": "negative-proof-arm64",
     "result": "skipped",
     "mode": "gating"
    },
@@ -331,7 +487,17 @@
     "mode": "gating"
    },
    {
+    "name": "node-hook-client-arm64",
+    "result": "skipped",
+    "mode": "gating"
+   },
+   {
     "name": "node-package",
+    "result": "skipped",
+    "mode": "gating"
+   },
+   {
+    "name": "node-package-arm64",
     "result": "skipped",
     "mode": "gating"
    },
@@ -342,6 +508,11 @@
    },
    {
     "name": "node-wiring-e2e",
+    "result": "skipped",
+    "mode": "gating"
+   },
+   {
+    "name": "node-wiring-e2e-arm64",
     "result": "skipped",
     "mode": "gating"
    }
