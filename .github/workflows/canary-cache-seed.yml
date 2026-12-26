@@ -1,0 +1,23 @@
+name: Canary cache seed
+
+# CANARY nan-032 K4, never merge: saves one 1 KB cache on the branch ref (push) and one on the PR's
+# merge ref (pull_request), so that closing the PR has something to delete (AC-26).
+on:
+  push:
+    branches: ['canary/nan-032-k4']
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  seed:
+    name: canary-cache-seed
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - run: head -c 1024 /dev/urandom > canary-seed.bin
+      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: canary-seed.bin
+          key: canary-nan-032-seed-${{ github.event_name }}-${{ github.run_id }}
