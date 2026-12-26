@@ -8,7 +8,7 @@ const os = require('os');
 const path = require('path');
 const { REPO, git, write, commit, repo, cleanup, ORIGIN_MAIN, T1_MAIN } = require('../test-support/git-fixture.js');
 const { clone, load, skipRun, fullRun, runReader, ciFiles } = require('../test-support/gh-stub.js');
-const { runKind, classifyJobs } = require('../t1-runs.js');
+const { jobId, runKind, classifyJobs } = require('../t1-runs.js');
 const { durationLine } = require('../t1-evidence.js');
 
 const REGISTRY = require('../t1-registry.json');
@@ -161,13 +161,15 @@ test('RR-08 non-code run in which latency ran -> 1; latency failing on a full ru
   assert.strictEqual(evidence(docs, full).code, 0);
 });
 
-test('RR-09 skipped jobs of an unexpanded matrix: one line per job id, no noise', () => {
-  const names = ['t1 / node-package (os=${{ matrix.os }}, node=${{ matrix.node }})', 't1 / node-package', 't1 / node-package (os=, node=)'];
-  for (const name of names) {
-    const jobs = FULL.filter((j) => !j.name.startsWith('t1 / node-package')).concat({ name, status: 'completed', conclusion: 'skipped' });
-    const c = classifyJobs(jobs, REGISTRY);
-    assert.deepStrictEqual(c.blockers, ['node-package skipped (matrix not expanded)']);
-    assert.strictEqual(c.rows.filter((r) => r.name.includes('node-package')).length, 1);
+test('RR-09, SF-4 skipped jobs of an unexpanded matrix: one line per job id, no noise', () => {
+  for (const id of ['node-package', ...['node-hook-client', 'node-package', 'node-wiring-e2e'].map((x) => `${x}-arm64`)]) {
+    const own = (name) => name === `t1 / ${id}` || name.startsWith(`t1 / ${id} (`);
+    for (const cell of [' (os=${{ matrix.os }}, node=${{ matrix.node }})', '', ' (os=, node=)']) {
+      const jobs = FULL.filter((j) => !own(j.name)).concat({ name: `t1 / ${id}${cell}`, status: 'completed', conclusion: 'skipped' });
+      const c = classifyJobs(jobs, REGISTRY);
+      assert.deepStrictEqual(c.blockers, [`${id} skipped (matrix not expanded)`]);
+      assert.strictEqual(c.rows.filter((r) => own(r.name)).length, 1);
+    }
   }
   const r = evidence(docs, skip(docs, (s) => { s.run.conclusion = 'failure'; }));
   assert.strictEqual(r.code, 1);
@@ -318,6 +320,60 @@ test('EV-9 the mode column starts at the same position in every row', () => {
   const rows = evidence(docs, fullRun(docs)).out.split('\n').filter((l) => l.startsWith('t1 / '));
   assert.strictEqual(rows.length, FULL.length);
   for (const row of rows) assert.match(row, /^.{62} (scope|gating|warn|report-only) /);
+  assert.strictEqual(rows.filter((row) => /arm64|ubuntu-22\.04-arm/.test(row)).length, 15);
+});
+
+// Every arm64 cell: registry job, cell label, and name of its job in a run.
+const ARM_CELLS = REGISTRY.jobs.flatMap((j) => j.cells.filter((c) => c.os === 'ubuntu-22.04-arm').map((c) => {
+  const label = `${j.id} (os=${c.os}, node=${c.node})`;
+  return { mode: j.mode, label, name: `t1 / ${j.cells.length > 1 ? label : j.id}` };
+}));
+const ARM_GATES = ARM_CELLS.filter((c) => c.mode === 'gating');
+// A full run in which `edit` changed the job list or the job of that name.
+const armRun = (name, edit, o = {}) => {
+  const r = fullRun({ ...docs, ...o });
+  edit(r.jobs, r.jobs.findIndex((j) => j.name === name));
+  return r;
+};
+const conclude = (conclusion) => (l, i) => { l[i].conclusion = conclusion; };
+
+test('EV-5 a failed arm64 latency cell does not block', () => {
+  const { name } = ARM_CELLS.find((c) => c.mode === 'report-only');
+  assert.strictEqual(name, 't1 / latency (os=ubuntu-22.04-arm, node=22)');
+  const r = evidence(docs, armRun(name, conclude('failure')));
+  assert.strictEqual(r.code, 0, r.out);
+  assert.match(r.out, /^t1 \/ latency \(os=ubuntu-22\.04-arm, node=22\) +report-only .*failure/m);
+});
+
+test('EV-7 each arm64 gate removed, duplicated, failed or cancelled blocks and is named', () => {
+  assert.strictEqual(ARM_GATES.length, 14);
+  const edits = [
+    [(l, i) => { l.splice(i, 1); }, (c) => `missing cell ${c.label}`],
+    [(l, i) => { l.push({ ...l[i] }); }, (c) => `duplicate cell ${c.label}`],
+    [conclude('failure'), (c) => `${c.name} failure`],
+    [conclude('cancelled'), (c) => `${c.name} cancelled`],
+  ];
+  for (const [edit, text] of edits) {
+    for (const c of ARM_GATES) {
+      assert.deepStrictEqual(classifyJobs(armRun(c.name, edit).jobs, REGISTRY).blockers, [text(c)]);
+    }
+    for (const id of ['rust-test-arm64', 'node-package-arm64']) {
+      const c = ARM_GATES.find((x) => x.label.startsWith(`${id} (`));
+      const r = evidence(docs, armRun(c.name, edit));
+      assert.strictEqual(r.code, 1, r.out);
+      assert.ok(r.out.split('\n').includes(`BLOCKER: ${text(c)}`), r.out);
+    }
+  }
+});
+
+test('EV-8 fork mode: a full run passes, one failed arm64 cell blocks', () => {
+  const at = { event: 'pull_request' };
+  const green = evidence(docs, fullRun({ ...docs, ...at }), FORK);
+  assert.strictEqual(green.code, 0, green.out + green.err);
+  const { name } = ARM_GATES[ARM_GATES.length - 1];
+  const red = evidence(docs, armRun(name, conclude('failure'), at), FORK);
+  assert.strictEqual(red.code, 1);
+  assert.ok(red.out.includes(`BLOCKER: ${name} failure`), red.out);
 });
 
 test('RR-15 130 jobs over several pages: the last one counts', () => {
@@ -374,4 +430,29 @@ test('runKind: full, scope-skip, and everything else incomplete', () => {
     assert.strictEqual(kind(FULL, edit), 'incomplete', edit.toString());
   }
   assert.strictEqual(kind([]), 'incomplete');
+});
+
+test('SF-2, SF-3, SF-6 the skip fixture is a skip only with every arm64 job skipped', () => {
+  const { manifest } = load('scope-skip-run.json');
+  assert.deepStrictEqual([manifest.cache, manifest.cache_builds, manifest.full_proof],
+    ['unknown', { build: 'unknown', 'build-arm64': 'unknown' }, null]);
+  assert.strictEqual(runKind(SKIP, REGISTRY), 'scope-skip');
+  const arm = SKIP.filter((j) => jobId(j.name).endsWith('-arm64'));
+  assert.strictEqual(arm.length, 11);
+  for (const job of arm) {
+    const others = SKIP.filter((j) => j !== job);
+    assert.strictEqual(runKind(others, REGISTRY), 'incomplete', job.name);
+    for (const conclusion of ['success', 'cancelled']) {
+      assert.strictEqual(runKind([...others, { ...job, conclusion }], REGISTRY), 'incomplete', `${job.name} ${conclusion}`);
+    }
+  }
+});
+
+test('SF-5 a full run needs every arm64 gate, not arm64 latency', () => {
+  for (const { mode, name } of ARM_CELLS) {
+    const want = mode === 'gating' ? 'incomplete' : 'full';
+    for (const edit of [(l, i) => { l.splice(i, 1); }, conclude('skipped'), conclude('failure')]) {
+      assert.strictEqual(runKind(armRun(name, edit).jobs, REGISTRY), want, `${name} ${edit}`);
+    }
+  }
 });

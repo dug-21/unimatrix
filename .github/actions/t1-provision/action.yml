@@ -70,7 +70,13 @@ runs:
       with:
         shared-key: ${{ inputs.cache-class }}
         key: ${{ env.RUSTUP_TOOLCHAIN }}
-        save-if: 'true'
+        # nan-032 ADR-003 #6234. T1 uses pull_request for fork PRs only.
+        save-if: ${{ !startsWith(github.ref_name, 'canary/') && github.event_name != 'pull_request' && (runner.arch != 'ARM64' || inputs.cache-class == 't1-release') }}
+    # ort-install needs python3 with pip, which the arm64 image does not guarantee.
+    - if: inputs.ort == 'true' && runner.arch == 'ARM64'
+      uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
+      with:
+        python-version: '3.11'
     - if: inputs.ort == 'true'
       shell: bash
       run: just ort-install
@@ -93,7 +99,7 @@ runs:
     - if: inputs.binary == 'true'
       uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
       with:
-        name: t1-server-linux-x64
+        name: t1-server-linux-${{ runner.arch }}
         path: ${{ github.workspace }}/target/t1-server
     - if: inputs.binary == 'true'
       shell: bash

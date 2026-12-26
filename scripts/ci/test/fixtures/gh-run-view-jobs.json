@@ -1,5 +1,5 @@
 {
- "synthetic": "run 51502558225 edited by hand (nan-032): the six node-hook-client and node-package jobs on Node 18 and 20 removed, the two node-wiring-e2e jobs on Node 20 renamed to node=22",
+ "synthetic": "run 51502558225 edited by hand (nan-032): the six node-hook-client and node-package jobs on Node 18 and 20 removed, the two node-wiring-e2e jobs on Node 20 renamed to node=22; the 15 linux-arm64 jobs (ids 900000000001 to 900000000015) added as copies of their x64 jobs",
  "jobs": [
   {
    "completed_at": "2026-12-24T03:41:46Z",
@@ -289,6 +289,156 @@
    "name": "t1 / negative-proof",
    "run_attempt": 1,
    "started_at": "2026-12-24T03:44:45Z",
+   "status": "completed"
+  },
+  {
+   "completed_at": "2026-12-24T03:44:38Z",
+   "conclusion": "success",
+   "html_url": "https://github.com/dug-21/unimatrix/actions/runs/51502558225/job/900000000001",
+   "id": 900000000001,
+   "name": "t1 / build-arm64",
+   "run_attempt": 1,
+   "started_at": "2026-12-24T03:41:52Z",
+   "status": "completed"
+  },
+  {
+   "completed_at": "2026-12-24T03:48:51Z",
+   "conclusion": "success",
+   "html_url": "https://github.com/dug-21/unimatrix/actions/runs/51502558225/job/900000000002",
+   "id": 900000000002,
+   "name": "t1 / rust-test-arm64",
+   "run_attempt": 1,
+   "started_at": "2026-12-24T03:42:09Z",
+   "status": "completed"
+  },
+  {
+   "completed_at": "2026-12-24T03:49:45Z",
+   "conclusion": "success",
+   "html_url": "https://github.com/dug-21/unimatrix/actions/runs/51502558225/job/900000000003",
+   "id": 900000000003,
+   "name": "t1 / infra-smoke-arm64",
+   "run_attempt": 1,
+   "started_at": "2026-12-24T03:44:46Z",
+   "status": "completed"
+  },
+  {
+   "completed_at": "2026-12-24T03:45:04Z",
+   "conclusion": "success",
+   "html_url": "https://github.com/dug-21/unimatrix/actions/runs/51502558225/job/900000000004",
+   "id": 900000000004,
+   "name": "t1 / init-temp-home-arm64",
+   "run_attempt": 1,
+   "started_at": "2026-12-24T03:44:45Z",
+   "status": "completed"
+  },
+  {
+   "completed_at": "2026-12-24T03:45:13Z",
+   "conclusion": "success",
+   "html_url": "https://github.com/dug-21/unimatrix/actions/runs/51502558225/job/900000000005",
+   "id": 900000000005,
+   "name": "t1 / node-wiring-local-arm64",
+   "run_attempt": 1,
+   "started_at": "2026-12-24T03:44:46Z",
+   "status": "completed"
+  },
+  {
+   "completed_at": "2026-12-24T03:45:14Z",
+   "conclusion": "success",
+   "html_url": "https://github.com/dug-21/unimatrix/actions/runs/51502558225/job/900000000006",
+   "id": 900000000006,
+   "name": "t1 / parity-layer2-arm64",
+   "run_attempt": 1,
+   "started_at": "2026-12-24T03:44:45Z",
+   "status": "completed"
+  },
+  {
+   "completed_at": "2026-12-24T03:45:04Z",
+   "conclusion": "success",
+   "html_url": "https://github.com/dug-21/unimatrix/actions/runs/51502558225/job/900000000007",
+   "id": 900000000007,
+   "name": "t1 / contract-arm64",
+   "run_attempt": 1,
+   "started_at": "2026-12-24T03:44:45Z",
+   "status": "completed"
+  },
+  {
+   "completed_at": "2026-12-24T03:54:05Z",
+   "conclusion": "success",
+   "html_url": "https://github.com/dug-21/unimatrix/actions/runs/51502558225/job/900000000008",
+   "id": 900000000008,
+   "name": "t1 / negative-proof-arm64",
+   "run_attempt": 1,
+   "started_at": "2026-12-24T03:44:45Z",
+   "status": "completed"
+  },
+  {
+   "completed_at": "2026-12-24T03:42:48Z",
+   "conclusion": "success",
+   "html_url": "https://github.com/dug-21/unimatrix/actions/runs/51502558225/job/900000000009",
+   "id": 900000000009,
+   "name": "t1 / node-hook-client-arm64 (os=ubuntu-22.04-arm, node=22)",
+   "run_attempt": 1,
+   "started_at": "2026-12-24T03:41:54Z",
+   "status": "completed"
+  },
+  {
+   "completed_at": "2026-12-24T03:42:47Z",
+   "conclusion": "success",
+   "html_url": "https://github.com/dug-21/unimatrix/actions/runs/51502558225/job/900000000010",
+   "id": 900000000010,
+   "name": "t1 / node-hook-client-arm64 (os=ubuntu-22.04-arm, node=24)",
+   "run_attempt": 1,
+   "started_at": "2026-12-24T03:41:52Z",
+   "status": "completed"
+  },
+  {
+   "completed_at": "2026-12-24T03:42:59Z",
+   "conclusion": "success",
+   "html_url": "https://github.com/dug-21/unimatrix/actions/runs/51502558225/job/900000000011",
+   "id": 900000000011,
+   "name": "t1 / node-package-arm64 (os=ubuntu-22.04-arm, node=22)",
+   "run_attempt": 1,
+   "started_at": "2026-12-24T03:41:54Z",
+   "status": "completed"
+  },
+  {
+   "completed_at": "2026-12-24T03:42:48Z",
+   "conclusion": "success",
+   "html_url": "https://github.com/dug-21/unimatrix/actions/runs/51502558225/job/900000000012",
+   "id": 900000000012,
+   "name": "t1 / node-package-arm64 (os=ubuntu-22.04-arm, node=24)",
+   "run_attempt": 1,
+   "started_at": "2026-12-24T03:41:53Z",
+   "status": "completed"
+  },
+  {
+   "completed_at": "2026-12-24T03:43:02Z",
+   "conclusion": "success",
+   "html_url": "https://github.com/dug-21/unimatrix/actions/runs/51502558225/job/900000000013",
+   "id": 900000000013,
+   "name": "t1 / node-wiring-e2e-arm64 (os=ubuntu-22.04-arm, node=22)",
+   "run_attempt": 1,
+   "started_at": "2026-12-24T03:42:39Z",
+   "status": "completed"
+  },
+  {
+   "completed_at": "2026-12-24T03:42:26Z",
+   "conclusion": "success",
+   "html_url": "https://github.com/dug-21/unimatrix/actions/runs/51502558225/job/900000000014",
+   "id": 900000000014,
+   "name": "t1 / node-wiring-e2e-arm64 (os=ubuntu-22.04-arm, node=24)",
+   "run_attempt": 1,
+   "started_at": "2026-12-24T03:42:02Z",
+   "status": "completed"
+  },
+  {
+   "completed_at": "2026-12-24T03:42:35Z",
+   "conclusion": "success",
+   "html_url": "https://github.com/dug-21/unimatrix/actions/runs/51502558225/job/900000000015",
+   "id": 900000000015,
+   "name": "t1 / latency (os=ubuntu-22.04-arm, node=22)",
+   "run_attempt": 1,
+   "started_at": "2026-12-24T03:42:01Z",
    "status": "completed"
   },
   {
