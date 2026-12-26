@@ -361,24 +361,20 @@ Agent(uni-architect, "
 
 ## Phase 3: Worktree Cleanup
 
-Worktrees under `.claude/worktrees/` (worker worktrees from `isolation: "worktree"`, and the session's own worktree, e.g. `.claude/worktrees/bugfix-{N}/`) each contain a full `target/` build directory (~1-2GB). Clean up after merge — **including the session's own worktree**, as the last step, once retro artifacts are pushed.
+Worker agents spawned with `isolation: "worktree"` create directories under `.claude/worktrees/`. Each contains a full `target/` build directory (~1-2GB). Clean up after merge.
 
 ```bash
-MAIN=$(git rev-parse --path-format=absolute --git-common-dir)/..   # main checkout
+# List worktrees to find stale agent-created ones
+git worktree list
 
-# List worktrees
-git -C "$MAIN" worktree list
+# Remove each stale worktree (safe — feature is merged)
+git worktree remove .claude/worktrees/{agent-id}/ 2>/dev/null
 
-# Remove worker worktrees, then the session worktree (safe — feature is merged)
-git -C "$MAIN" worktree remove .claude/worktrees/{agent-id}/
-git -C "$MAIN" worktree remove .claude/worktrees/{session-worktree}/
-
-# Delete the merged local branch, prune stale entries
-git -C "$MAIN" branch -D {session-branch}
-git -C "$MAIN" worktree prune
+# Prune stale entries
+git worktree prune
 ```
 
-Run the removal from the main checkout (`git -C "$MAIN"`), not from inside the worktree being removed. If a worktree has uncommitted changes or unpushed commits, warn the human — do NOT force-remove.
+If a worktree has uncommitted changes, warn the human — do NOT force-remove.
 
 ---
 
