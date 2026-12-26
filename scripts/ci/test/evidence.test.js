@@ -20,7 +20,7 @@ function runEvidence({ runs, jobs, attempt = 1, ...stub }) {
 
 const blockers = (v) => classifyJobs(v.jobs, REGISTRY).blockers;
 
-test('E-1 fixture: every registry cell maps to exactly one job; exit 0', () => {
+test('E-1, SF-1 fixture: every registry cell maps to exactly one job; exit 0', () => {
   const cells = REGISTRY.jobs.reduce((n, j) => n + j.cells.length, 0);
   assert.strictEqual(view().jobs.length, cells, 'fixture must hold every cell (gh run view truncates at 30)');
   assert.deepStrictEqual(blockers(view()), []);

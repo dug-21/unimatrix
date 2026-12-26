@@ -1,9 +1,11 @@
 name: t1-jobs
 
-# T1 job graph (ADR-004 #6082). Called by t1.yml (push) and t1-pr.yml (fork PR) under caller
-# job id `t1`, so every check is `t1 / <id>`. Each job: checkout, t1-provision, then only
-# `run: just <recipe>`. Job ids/modes/cells mirror scripts/ci/t1-registry.json; t1-verdict
+# T1 job graph for Linux x64, Linux arm64 and Windows (ADR-004 #6232). Called by t1.yml (push) and
+# t1-pr.yml (fork PR) under caller job id `t1`, so every check is `t1 / <id>`. Each job: checkout,
+# t1-provision, then only `run: just <recipe>`. Job ids/modes/cells mirror scripts/ci/t1-registry.json; t1-verdict
 # enforces needs == registry scope+gating+warn jobs (ADR-010 #6078). macOS: t1-macos.yml.
+# An `<id>-arm64` job runs the steps of `<id>` through a YAML alias of the whole list (nan-032
+# ADR-001 #6221). What differs by architecture uses runner.arch or lives in t1-provision.
 on:
   workflow_call:
 
@@ -12,6 +14,7 @@ permissions:
 
 env:
   CARGO_TERM_COLOR: always
+  T1_GRAPH: 'true' # tools-check: every job here must be in the registry
 
 jobs:
   # ---------------------------------------------------------------- scope (nan-031 ADR-002 #6101)
@@ -56,7 +59,7 @@ jobs:
       gate: build
       mode: gating
       cache-hit: ${{ steps.provision.outputs.rust-cache-hit }}
-    steps:
+    steps: &build-steps
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
@@ -69,12 +72,24 @@ jobs:
       - run: just build-release
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          name: t1-server-linux-x64
+          name: t1-server-linux-${{ runner.arch }}
           path: |
             target/release/unimatrix
             target/release/build-info.json
           retention-days: 3
           if-no-files-found: error
+
+  build-arm64:
+    name: build-arm64
+    needs: [scope]
+    if: needs.scope.outputs.code == 'true'
+    runs-on: ubuntu-22.04-arm
+    timeout-minutes: 15
+    outputs:
+      gate: build-arm64
+      mode: gating
+      cache-hit: ${{ steps.provision.outputs.rust-cache-hit }}
+    steps: *build-steps
 
   # ---------------------------------------------------------------- Rust (Linux only, D-011)
   rust-fmt:
@@ -125,7 +140,7 @@ jobs:
     outputs:
       gate: rust-test
       mode: gating
-    steps:
+    steps: &rust-test-steps
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
@@ -140,9 +155,20 @@ jobs:
       - if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          name: t1-rust-test-junit
+          name: t1-rust-test-junit-${{ runner.arch }}
           path: target/nextest/ci/junit.xml
           if-no-files-found: warn
+
+  rust-test-arm64:
+    name: rust-test-arm64
+    needs: [scope]
+    if: needs.scope.outputs.code == 'true'
+    runs-on: ubuntu-22.04-arm
+    timeout-minutes: 20
+    outputs:
+      gate: rust-test-arm64
+      mode: gating
+    steps: *rust-test-steps
 
   deny:
     name: deny
@@ -164,7 +190,7 @@ jobs:
           cache-class: t1-dev
       - run: just deny
 
-  # ---------------------------------------------------------------- build consumers (ubuntu-22.04)
+  # ---------------------------------------------------------------- build consumers (ubuntu-22.04; arm64 on ubuntu-22.04-arm)
   infra-smoke:
     name: infra-smoke
     needs: [scope, build]
@@ -174,7 +200,7 @@ jobs:
     outputs:
       gate: infra-smoke
       mode: gating
-    steps:
+    steps: &infra-smoke-steps
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
@@ -188,9 +214,20 @@ jobs:
       - if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          name: t1-infra-smoke
+          name: t1-infra-smoke-${{ runner.arch }}
           path: target/t1-out/smoke-*.json
           if-no-files-found: warn
+
+  infra-smoke-arm64:
+    name: infra-smoke-arm64
+    needs: [scope, build-arm64]
+    if: needs.scope.outputs.code == 'true'
+    runs-on: ubuntu-22.04-arm
+    timeout-minutes: 12
+    outputs:
+      gate: infra-smoke-arm64
+      mode: gating
+    steps: *infra-smoke-steps
 
   init-temp-home:
     name: init-temp-home
@@ -201,7 +238,7 @@ jobs:
     outputs:
       gate: init-temp-home
       mode: gating
-    steps:
+    steps: &init-temp-home-steps
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
@@ -213,6 +250,17 @@ jobs:
           binary: 'true'
       - run: just init-temp-home
 
+  init-temp-home-arm64:
+    name: init-temp-home-arm64
+    needs: [scope, build-arm64]
+    if: needs.scope.outputs.code == 'true'
+    runs-on: ubuntu-22.04-arm
+    timeout-minutes: 8
+    outputs:
+      gate: init-temp-home-arm64
+      mode: gating
+    steps: *init-temp-home-steps
+
   node-wiring-local:
     name: node-wiring-local
     needs: [scope, build]
@@ -222,7 +270,7 @@ jobs:
     outputs:
       gate: node-wiring-local
       mode: gating
-    steps:
+    steps: &node-wiring-local-steps
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
@@ -234,6 +282,17 @@ jobs:
           binary: 'true'
       - run: just node-wiring-local
 
+  node-wiring-local-arm64:
+    name: node-wiring-local-arm64
+    needs: [scope, build-arm64]
+    if: needs.scope.outputs.code == 'true'
+    runs-on: ubuntu-22.04-arm
+    timeout-minutes: 8
+    outputs:
+      gate: node-wiring-local-arm64
+      mode: gating
+    steps: *node-wiring-local-steps
+
   parity-layer2:
     name: parity-layer2
     needs: [scope, build]
@@ -243,7 +302,7 @@ jobs:
     outputs:
       gate: parity-layer2
       mode: gating
-    steps:
+    steps: &parity-layer2-steps
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
@@ -255,6 +314,17 @@ jobs:
           binary: 'true'
       - run: just parity-layer2
 
+  parity-layer2-arm64:
+    name: parity-layer2-arm64
+    needs: [scope, build-arm64]
+    if: needs.scope.outputs.code == 'true'
+    runs-on: ubuntu-22.04-arm
+    timeout-minutes: 8
+    outputs:
+      gate: parity-layer2-arm64
+      mode: gating
+    steps: *parity-layer2-steps
+
   contract:
     name: contract
     needs: [scope, build]
@@ -264,7 +334,7 @@ jobs:
     outputs:
       gate: contract
       mode: gating
-    steps:
+    steps: &contract-steps
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
@@ -273,6 +343,17 @@ jobs:
           ort: 'true'
           binary: 'true'
       - run: just contract
+
+  contract-arm64:
+    name: contract-arm64
+    needs: [scope, build-arm64]
+    if: needs.scope.outputs.code == 'true'
+    runs-on: ubuntu-22.04-arm
+    timeout-minutes: 5
+    outputs:
+      gate: contract-arm64
+      mode: gating
+    steps: *contract-steps
 
   negative-proof:
     name: negative-proof
@@ -284,7 +365,7 @@ jobs:
       gate: negative-proof
       mode: gating
       full-proof: ${{ steps.scope.outputs.run }}
-    steps:
+    steps: &negative-proof-steps
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
@@ -307,6 +388,18 @@ jobs:
           binary: 'true'
       - if: steps.scope.outputs.run == 'true'
         run: just negative-proof
+
+  negative-proof-arm64:
+    name: negative-proof-arm64
+    needs: [scope, build-arm64]
+    if: needs.scope.outputs.code == 'true'
+    runs-on: ubuntu-22.04-arm
+    timeout-minutes: 20
+    outputs:
+      gate: negative-proof-arm64
+      mode: gating
+      full-proof: ${{ steps.scope.outputs.run }}
+    steps: *negative-proof-steps
 
   # ---------------------------------------------------------------- static checks
   inference-sites:
@@ -396,7 +489,7 @@ jobs:
     outputs:
       gate: node-hook-client
       mode: gating
-    steps:
+    steps: &node-hook-client-steps
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
@@ -405,6 +498,22 @@ jobs:
           node: 'true'
           node-version: ${{ matrix.node }}
       - run: just node-hook-client
+
+  node-hook-client-arm64:
+    name: node-hook-client-arm64 (os=${{ matrix.os }}, node=${{ matrix.node }})
+    needs: [scope]
+    if: needs.scope.outputs.code == 'true'
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 8
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-22.04-arm]
+        node: ['22', '24']
+    outputs:
+      gate: node-hook-client-arm64
+      mode: gating
+    steps: *node-hook-client-steps
 
   node-package:
     name: node-package (os=${{ matrix.os }}, node=${{ matrix.node }})
@@ -420,7 +529,7 @@ jobs:
     outputs:
       gate: node-package
       mode: gating
-    steps:
+    steps: &node-package-steps
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
@@ -429,6 +538,22 @@ jobs:
           node: 'true'
           node-version: ${{ matrix.node }}
       - run: just node-package
+
+  node-package-arm64:
+    name: node-package-arm64 (os=${{ matrix.os }}, node=${{ matrix.node }})
+    needs: [scope]
+    if: needs.scope.outputs.code == 'true'
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 8
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-22.04-arm]
+        node: ['22', '24']
+    outputs:
+      gate: node-package-arm64
+      mode: gating
+    steps: *node-package-steps
 
   node-audit:
     name: node-audit
@@ -466,7 +591,7 @@ jobs:
     outputs:
       gate: node-wiring-e2e
       mode: gating
-    steps:
+    steps: &node-wiring-e2e-steps
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
@@ -477,6 +602,22 @@ jobs:
       - shell: bash
         run: just e2e-cert "$RUNNER_TEMP/e2e-cert"
       - run: just node-wiring-e2e
+
+  node-wiring-e2e-arm64:
+    name: node-wiring-e2e-arm64 (os=${{ matrix.os }}, node=${{ matrix.node }})
+    needs: [scope]
+    if: needs.scope.outputs.code == 'true'
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 8
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-22.04-arm]
+        node: ['22', '24']
+    outputs:
+      gate: node-wiring-e2e-arm64
+      mode: gating
+    steps: *node-wiring-e2e-steps
 
   # D-096 (nan-024): report-only; the only job with continue-on-error; not in t1-verdict needs.
   latency:
@@ -489,7 +630,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest]
+        os: [ubuntu-latest, windows-latest, ubuntu-22.04-arm]
         node: ['22']
     outputs:
       gate: latency
@@ -520,24 +661,35 @@ jobs:
     needs:
       - scope
       - build
+      - build-arm64
       - rust-fmt
       - rust-clippy
       - rust-test
+      - rust-test-arm64
       - infra-smoke
+      - infra-smoke-arm64
       - init-temp-home
+      - init-temp-home-arm64
       - node-wiring-local
+      - node-wiring-local-arm64
       - parity-layer2
+      - parity-layer2-arm64
       - contract
+      - contract-arm64
       - negative-proof
+      - negative-proof-arm64
       - inference-sites
       - toolchain-guard
       - size-ratchet
       - deny
       - ci-selftest
       - node-hook-client
+      - node-hook-client-arm64
       - node-package
+      - node-package-arm64
       - node-audit
       - node-wiring-e2e
+      - node-wiring-e2e-arm64
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
