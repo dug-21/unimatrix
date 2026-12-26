@@ -1,6 +1,6 @@
 # Agent Report: 1121-agent-1-fix (bugfix-1121)
 
-Covers #1121, #1122, #1123, #1131, #1113 (with D-H11 to D-H15). The D-H14 and D-H15 changes are not committed.
+Covers #1121, #1122, #1123, #1131, #1113 (with D-H11 to D-H15). The rework for findings 2 and 3 is not committed.
 
 ## Implemented
 - **#1121**: `projects/slug_lock.rs`. `claim_for_process` locks every declared slug (shared flock, inode check, one retry), returns the slugs that have a store, and forgets the handles before the first `build_project_server`. Purge takes the lock exclusively before it reads or changes anything.
@@ -69,8 +69,30 @@ Not covered:
 - The copy-back test changes the file's owner with `sudo` instead of running `docker cp`. It and the root cases skip themselves without passwordless sudo.
 - The import test was not run against a build without the umask change.
 
+## Rework 1: security review of PR #1153 (D-H16 to D-H18)
+- **Finding 1** (`d8964ffa`): a hub file is installed only if it resolves to a regular file inside the hub repo directory. A repo directory that is a symlink is refused.
+- **Finding 2**: mode changes no longer follow a symlink at the path (`cache_perms.rs`, `state_dirs.rs`). The mode is set through a handle that is compared with the checked file. A symlinked `~/.unimatrix`, project directory or `vector/` still works; if others can write to the target, it gets a WARN instead of a change.
+- **Finding 3**: tightened, with a WARN per file, at server boot and when `register` re-attaches a store. Covers the files in `{slug}/` and `{slug}/vector/`. A WARN alone would leave them editable by any local user. `{slug}/config.toml` is left alone: the server checks its mode when it loads it.
+- **Hard links**: accepted, no code.
+
+| Check | Result |
+|---|---|
+| `cargo test -p unimatrix-server --no-fail-fast` | 5113 passed, 0 failed, 3 ignored |
+| `cargo test -p unimatrix-engine` / `-p unimatrix-embed` | 522 passed, 1 ignored / 116 passed, 27 ignored |
+| infra-001 `test_purge_safety.py` + `test_headless_access.py` | 29 passed, none skipped |
+| New tests with each fix disabled | fail, as they should |
+| `just rust-fmt`, `just rust-clippy` | pass |
+
+New tests: `test_mode_changes_do_not_follow_symlinks`, `test_deny_others_write_does_not_follow_symlinks`, `test_ensure_data_directory_works_behind_a_symlink`, `test_writable_store_files_are_tightened_at_boot_and_on_reattach`, `test_boot_changes_no_mode_through_a_symlink`. `test_server_corrects_writable_directories_at_boot` now covers files too.
+
+Limits:
+- Behind a symlink nothing is corrected, only reported. CLI commands have no log output, so for `~/.unimatrix` the report comes at server boot.
+- Only a symlink at the path itself is refused. If `~/.unimatrix` is a symlink, the real directories inside it are still corrected.
+- `ensure_data_directory` still sets the `{hash}` data directory to 0700 through a symlink. It did so before this branch and is not in finding 2. Not changed.
+- The files of de-registered projects are corrected only when they are registered again.
+
 ## For the PR body (CHANGELOG has no unreleased section)
-- Group and other write access is removed from `~/.unimatrix`, project directories and `vector/`. Setups that relied on it lose it.
+- Group and other write access is removed from `~/.unimatrix`, project directories and `vector/`. Setups that relied on it lose it. The same goes for files in a project store, except `config.toml`; behind a symlink the server only warns.
 - A store registered as root by an older version keeps the server from starting; `docs/client-setup.md` has the repair.
 - `project delete --purge` is refused while a server is serving the project. In a container: `project delete <slug>`, restart, then purge.
 - Restart every server after the upgrade and before any purge: older versions are not detected.
@@ -86,4 +108,4 @@ Unimatrix entries consulted: #6165, #6166, #6020, #6204, #6187, #6218, #6219, #6
 
 ## Knowledge Stewardship
 - Queried: mcp__unimatrix__context_briefing, context_get, context_lookup, context_search -- the entries above
-- Stored: lesson "Umask 0000 fixes: run the whole command under umask 0 and check every path it creates, directories included"
+- Stored: entry #6236, lesson "Umask 0000 fixes: run the whole command under umask 0 and check every path it creates, directories included"

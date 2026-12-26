@@ -132,9 +132,13 @@ def test_server_corrects_writable_directories_at_boot(lifecycle_http_server):
     loose = (base, slug, slug / "vector", srv.token_path.parent / "vector")
     for path in loose:
         path.chmod(0o777)
+    files = [slug / "unimatrix.db", *(p for p in (slug / "vector").iterdir() if p.is_file())]
+    assert len(files) > 1, "the shutdown wrote index files"
+    for path in files:  # D-H17: left by an older `import --slug`
+        path.chmod(0o666)
     srv.boot()
     assert _writable_by_others(srv) == []
-    assert "could have replaced files in it" in srv.log_text()
+    assert "or replaced files in it" in srv.log_text()
 
 
 def test_server_can_use_a_store_registered_as_root(lifecycle_http_server):

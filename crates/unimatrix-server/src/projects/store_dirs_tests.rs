@@ -61,7 +61,7 @@ fn test_boot_tightens_directories_of_registered_projects() {
         super::super::claim_for_process(&fx.base_dir, &[slug]).unwrap()
     };
     claim();
-    assert!(!logs_contain("could have replaced files"));
+    assert!(!logs_contain("or replaced files"));
     for dir in &all {
         chmod(dir, 0o777);
     }
@@ -69,7 +69,72 @@ fn test_boot_tightens_directories_of_registered_projects() {
     for dir in &all {
         assert_eq!(mode(dir), 0o755, "{}", dir.display());
     }
-    assert!(logs_contain("could have replaced files"));
+    assert!(logs_contain("or replaced files"));
+}
+
+fn claim(fx: &Fixture) {
+    let slug = ProjectSlug::try_from("alpha").unwrap();
+    super::super::claim_for_process(&fx.base_dir, &[slug]).unwrap();
+}
+
+/// D-H17: an older `import --slug` under umask 0000 left index files 0666.
+#[traced_test]
+#[test]
+fn test_writable_store_files_are_tightened_at_boot_and_on_reattach() {
+    let fx = Fixture::new();
+    fx.registry().register("alpha").unwrap();
+    let [dir, vector] = store_dirs(&fx, "alpha");
+    let files = [fx.slug_db("alpha"), vector.join("unimatrix.hnsw.data")];
+    std::fs::write(&files[1], "index").unwrap();
+    let config = dir.join(PROJECT_CONFIG_NAME);
+    let loosen = || files.iter().for_each(|f| chmod(f, 0o666));
+    let assert_tight = || files.iter().for_each(|f| assert_eq!(mode(f), 0o644));
+
+    loosen();
+    chmod(&config, 0o664);
+    claim(&fx);
+    assert_tight();
+    for file in &files {
+        assert!(logs_contain(&file.display().to_string()));
+    }
+    assert_eq!(mode(&config), 0o664, "the owner's file, checked at load");
+    std::fs::write(&config, "# edited by hand\n").unwrap();
+
+    loosen();
+    fx.registry().delete("alpha", false, None).unwrap();
+    fx.registry().register("alpha").unwrap();
+    assert_tight();
+}
+
+/// A symlink could lead to a file outside the store; a project directory moved to
+/// another disk must still be served.
+#[traced_test]
+#[test]
+fn test_boot_changes_no_mode_through_a_symlink() {
+    let fx = Fixture::new();
+    fx.registry().register("alpha").unwrap();
+    let [dir, vector] = store_dirs(&fx, "alpha");
+    let outside = fx.base_dir.join("outside");
+    std::fs::write(&outside, "x").unwrap();
+    chmod(&outside, 0o666);
+    symlink(&outside, vector.join("planted")).unwrap();
+    claim(&fx);
+    assert_eq!(mode(&outside), 0o666);
+
+    let moved = fx.base_dir.join("moved");
+    std::fs::rename(&dir, &moved).unwrap();
+    symlink(&moved, &dir).unwrap();
+    let loose = [
+        moved.clone(),
+        moved.join(PROJECT_VECTOR_DIR),
+        moved.join(PROJECT_DB_NAME),
+    ];
+    loose.iter().for_each(|p| chmod(p, 0o777));
+    claim(&fx);
+    for path in &loose {
+        assert_eq!(mode(path), 0o777, "{}", path.display());
+    }
+    assert!(logs_contain("leads through a symlink"));
 }
 
 #[test]

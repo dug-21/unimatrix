@@ -12,7 +12,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 #[cfg(unix)]
 mod sys {
-    use std::fs::{DirBuilder, Metadata, OpenOptions, Permissions};
+    use std::fs::{DirBuilder, File, Metadata, OpenOptions, Permissions};
     use std::io;
     use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt, PermissionsExt, lchown};
     use std::path::Path;
@@ -46,15 +46,27 @@ mod sys {
         !meta.is_symlink() && mode & OTHERS_WRITE != 0 && !(meta.is_dir() && mode & 0o1000 != 0)
     }
 
+    /// Change the mode of what `meta` describes. A symlink is not followed: it
+    /// could lead out of the cache. The handle covers a path replaced by one.
+    fn chmod(path: &Path, meta: &Metadata, mode: u32) -> io::Result<()> {
+        if meta.is_symlink() {
+            return Err(io::Error::other("it is a symlink"));
+        }
+        let file = File::open(path)?;
+        if !same_file(meta, &file.metadata()?) {
+            return Err(io::Error::other("it was replaced during the check"));
+        }
+        file.set_permissions(Permissions::from_mode(mode))
+    }
+
     pub(super) fn deny_others(path: &Path) -> io::Result<()> {
-        std::fs::set_permissions(path, Permissions::from_mode(0o700))
+        chmod(path, &std::fs::symlink_metadata(path)?, 0o700)
     }
 
     pub(super) fn deny_others_write(path: &Path, meta: &Metadata) -> io::Result<()> {
         let mode = meta.permissions().mode();
         if !meta.is_symlink() && mode & OTHERS_WRITE != 0 {
-            let mode = mode & 0o7777 & !OTHERS_WRITE;
-            std::fs::set_permissions(path, Permissions::from_mode(mode))?;
+            chmod(path, meta, mode & 0o7777 & !OTHERS_WRITE)?;
         }
         Ok(())
     }
@@ -232,14 +244,15 @@ pub(crate) fn warn_if_exposed(model_dir: &Path, hub_dir: &Path) {
     }
 }
 
-/// Set an existing directory to 0700. Best-effort, like [`secure_tree`].
+/// Set an existing directory to 0700. Symlinks are not followed. Best-effort, like [`secure_tree`].
 pub(crate) fn make_private(dir: &Path) {
     warn_on_error(dir, sys::deny_others(dir));
 }
 
-/// Remove group and other write access from `dir` alone. Best-effort.
+/// Remove group and other write access from `dir` alone. A symlink is left as it is:
+/// [`warn_if_exposed`] has reported a target that others can write to. Best-effort.
 pub(crate) fn secure_dir(dir: &Path) {
-    let result = fs::metadata(dir).and_then(|meta| sys::deny_others_write(dir, &meta));
+    let result = fs::symlink_metadata(dir).and_then(|meta| sys::deny_others_write(dir, &meta));
     warn_on_error(dir, result);
 }
 
