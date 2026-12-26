@@ -276,7 +276,7 @@ describe("size-gate header", function () {
     // #4780 round-number trim. Human-approved, recorded on #840. Keep these
     // meta-assertions in lockstep with the PRIMARY_LIMIT / BACKSTOP_LIMIT
     // constants in check-hook-client-size.js.
-    assert.strictEqual(PRIMARY_LIMIT, 115012); // human decision D-092, nan-024 #1023, baseline reset
-    assert.strictEqual(BACKSTOP_LIMIT, 203058);
+    assert.strictEqual(PRIMARY_LIMIT, 115500); // human decision D-006, #1081
+    assert.strictEqual(BACKSTOP_LIMIT, 203700);
   });
 });

@@ -216,13 +216,12 @@ describe("dispatch (R-04)", () => {
     const out = await dispatchResponse({ status: 500, contentType: "application/json", res: bodyStream(Buffer.from("{\"id\":4}")) });
     assert.strictEqual(out.length, 1);
     assert.ok(out[0].error);
-    assert.strictEqual(out[0].id, 4);
+    assert.strictEqual(out[0].id, null, "never derived from the body; the lifecycle sets the request id (#1081)");
   });
 
   it("test_dispatch_unexpectedContentType_jsonRpcError_noCrash", async () => {
     const out = await dispatchResponse({ status: 200, contentType: "text/plain", res: bodyStream(Buffer.from("hi")) });
-    assert.ok(out[0].error);
-    assert.match(out[0].error.message, /unexpected content-type/);
+    assert.strictEqual(out[0].error.message, "unexpected content-type", "fixed text, no server string (#1081)");
   });
 
   it("test_dispatch_idCorrelation", () => {
@@ -368,6 +367,48 @@ describe("lifecycle (R-17)", () => {
     assert.strictEqual(sess.protocolVersion, "2025-06-18");
   });
 
+  it("test_lifecycle_uncorrelatedReply_errorsWithRequestId (#1081)", async () => {
+    for (const stray of [{ jsonrpc: "2.0", method: "notifications/message", params: {} }, { jsonrpc: "2.0", id: 99, result: {} }]) {
+      const lc = new Lifecycle({ request: () => Promise.resolve({ status: 200, contentType: "application/json",
+        res: bodyStream(Buffer.from(JSON.stringify(stray))) }) }, { errOut: () => {} });
+      const out = await lc.handle({ jsonrpc: "2.0", id: 5, method: "tools/list" });
+      assert.strictEqual(out.id, 5);
+      assert.ok(out.error, "a message for something else is not this request's reply");
+    }
+  });
+
+  it("test_lifecycle_failureLine_oncePerClass_rearmedBySuccess (#1081)", async () => {
+    const errs = [];
+    const plan = [401, 401, 503, "ECONNREFUSED", "ECONNREFUSED", 200, 401];
+    const lc = new Lifecycle({ request: () => {
+      const s = plan.shift();
+      if (typeof s === "string") return Promise.reject(Object.assign(new Error("connect 10.1.2.3:443"), { code: s }));
+      return Promise.resolve({ status: s, contentType: "application/json", res: bodyStream(Buffer.from('{"result":{}}')) });
+    } }, { errOut: (m) => errs.push(m) });
+    for (let id = 1; plan.length; id++) {
+      assert.strictEqual((await lc.handle({ jsonrpc: "2.0", id, method: "tools/list" })).id, id);
+    }
+    assert.deepStrictEqual(errs, [
+      "mcp-bridge: auth 401: token invalid or revoked\n",
+      "mcp-bridge: MCP endpoint returned HTTP 503\n",
+      "mcp-bridge: MCP endpoint unreachable (ECONNREFUSED)\n",
+      "mcp-bridge: auth 401: token invalid or revoked\n",
+    ]);
+  });
+
+  it("test_lifecycle_healthyTraffic_noFailureLine (#1081)", async () => {
+    const errs = [];
+    const plan = [[202, "", ""], [200, "application/json", '{"id":2,"error":{"code":-32602,"message":"SERVER_TEXT"}}']];
+    const lc = new Lifecycle({ request: () => {
+      const [status, contentType, body] = plan.shift();
+      return Promise.resolve({ status, contentType, res: bodyStream(Buffer.from(body)) });
+    } }, { errOut: (m) => errs.push(m) });
+    assert.strictEqual(await lc.handle({ jsonrpc: "2.0", method: "notifications/initialized" }), null);
+    const out = await lc.handle({ jsonrpc: "2.0", id: 2, method: "tools/call" });
+    assert.strictEqual(out.error.message, "SERVER_TEXT", "a tool error is proxied to the client");
+    assert.deepStrictEqual(errs, [], "a bodyless 202 and a JSON-RPC error are not bridge failures");
+  });
+
   it("test_lifecycle_transportError_surfacedAsJsonRpcError", async () => {
     const sess = { request: () => Promise.reject(Object.assign(new Error("boom"), { code: "ECONNREFUSED" })) };
     const lc = new Lifecycle(sess);
@@ -390,7 +431,7 @@ describe("session self-heal on 404 (#830)", () => {
     const out = await dispatchResponse({ status: 404, contentType: "application/json",
       res: bodyStream(Buffer.from(JSON.stringify({ id: 7, error: "Session not found" }))) });
     assert.strictEqual(out[0].error.code, SESSION_NOT_FOUND);
-    assert.strictEqual(out[0].id, 7);
+    assert.strictEqual(out[0].id, null);
   });
 
   // Build a fake session whose responder is wired to the eviction scenario.
@@ -526,6 +567,7 @@ describe("session self-heal on 404 (#830)", () => {
     assert.strictEqual(sess.initCount, 1, "no re-init triggered for a 404 on initialize");
     assert.ok(out.error);
     assert.notStrictEqual(out.error.code, SESSION_NOT_FOUND);
+    assert.strictEqual(out.id, 1);
   });
 });
 
@@ -1088,7 +1130,8 @@ describe("bridge run loop (#1021)", () => {
         return new Promise((resolve) => setTimeout(() => {
           if (opts && opts.isInitialize) this.sessionId = "sid-1";
           resolve({ status: 200, contentType: "application/json",
-            res: lateBody(Buffer.from(JSON.stringify({ jsonrpc: "2.0", id: body.id, result: {} }))) });
+            res: lateBody(Buffer.from(JSON.stringify({ jsonrpc: "2.0", id: body.id,
+              result: body.method === "initialize" ? { protocolVersion: "2025-06-18" } : {} }))) });
         }, delayMs));
       },
       teardown() { tornDown = true; return Promise.resolve(); },

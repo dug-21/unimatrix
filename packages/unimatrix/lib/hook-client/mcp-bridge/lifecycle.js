@@ -14,7 +14,7 @@
 // call EXACTLY ONCE. Single-flight: concurrent 404s share one re-init. Any other
 // error, a failed re-init, or a second 404 propagates — no storms, no loops.
 
-const { dispatchResponse, jsonRpcError, correlateById, INTERNAL_ERROR, SESSION_NOT_FOUND, TRANSPORT_TIMEOUT } = require("./dispatch.js");
+const { dispatchResponse, jsonRpcError, correlateById, INTERNAL_ERROR, BAD_BODY, SESSION_NOT_FOUND, TRANSPORT_TIMEOUT } = require("./dispatch.js");
 
 const CLIENT_INFO_NAME = "unimatrix-mcp-bridge"; // STABLE, fixed (FR-03a/AC-12)
 // Exhausted-heal normalization: an internal sentinel never reaches the client.
@@ -38,6 +38,7 @@ class Lifecycle {
     this.reinitInFlight = null; // single-flight guard for concurrent 404s (C2)
     this.errOut = (deps && deps.errOut) || ((s) => process.stderr.write(s));
     this.now = (deps && deps.now) || (() => Date.now()); // injectable clock (#872)
+    this.lastFail = null; // last failure class on stderr; success re-arms
     this.staleMs = (deps && deps.staleMs) || resolveStaleMs();
     // F1: seed to NOW (not 0/epoch) so the first healthy cold-start call does not
     // see now-0 and fire a spurious proactive re-init on the hot path.
@@ -50,6 +51,12 @@ class Lifecycle {
   _touch() {
     this.lastActivityMs = this.now();
     this.session.lastActivityMs = this.lastActivityMs;
+  }
+
+  // One stderr line per failure class; a success (falsy text) re-arms (#1081).
+  _note(text) {
+    if (text && text !== this.lastFail) try { this.errOut("mcp-bridge: " + text + "\n"); } catch (_e) {}
+    this.lastFail = text;
   }
 
   // handle(msg) -> Promise<jsonRpcMessage | null>  (null for notifications)
@@ -84,9 +91,11 @@ class Lifecycle {
     }
 
     if (!msg || msg.id == null) return null; // notification — no response
-    const m = correlateById(out, msg.id) || out[0] || jsonRpcError(msg.id, INTERNAL_ERROR, "empty response");
+    // The reply id is ALWAYS the request's; upstream error bodies carry none.
+    const m = correlateById(out, msg.id) || out.find((o) => o && o.error) || jsonRpcError(msg.id, INTERNAL_ERROR, "empty response");
+    m.id = msg.id;
     // A leaked sentinel (heal exhausted) is normalized — never reaches a client.
-    const why = SENTINEL_TEXT[m && m.error && m.error.code];
+    const why = SENTINEL_TEXT[m.error && m.error.code];
     return why ? jsonRpcError(msg.id, INTERNAL_ERROR, why) : m;
   }
 
@@ -98,17 +107,21 @@ class Lifecycle {
     try {
       const resp = await this.session.request(msg, { isInitialize: isInit });
       // N1 (#839): dispatchResponse reads the body; an idle-read stall mid-stream
-      // (SSE or JSON) rejects ETIMEDOUT. Keep it INSIDE the try so the mid-stream
-      // timeout routes into the SAME TRANSPORT_TIMEOUT self-heal as the connect
-      // path — the SSE branch reaches parity with the connect/request branch.
+      // (SSE or JSON) rejects ETIMEDOUT. Keep it INSIDE the try so it routes into
+      // the SAME TRANSPORT_TIMEOUT self-heal as the connect path.
       out = await dispatchResponse(resp, this.session.idleMs);
+      // Log local texts only, never a 200's own JSON-RPC error.
+      let e = out[0] && out[0].error;
+      if (e && resp.status < 400 && !BAD_BODY.includes(e.message)) e = null;
+      // A 404 about to self-heal is neither a failure line nor a success.
+      if (!e || !(e.code in SENTINEL_TEXT)) this._note(e && e.message);
       this._touch(); // successful server round-trip → reset the dormancy clock (#872)
     } catch (err) {
-      const id = msg && msg.id != null ? msg.id : null;
       // A transport TIMEOUT gets a distinct sentinel so handle() can self-heal it
       // like a 404 (#839 F2); any other transport fault is a terminal error.
-      if (err && err.code === "ETIMEDOUT") return [jsonRpcError(id, TRANSPORT_TIMEOUT, "MCP endpoint timed out")];
-      return [jsonRpcError(id, INTERNAL_ERROR, "MCP endpoint unreachable")];
+      if (err && err.code === "ETIMEDOUT") return [jsonRpcError(null, TRANSPORT_TIMEOUT, "MCP endpoint timed out")];
+      this._note("MCP endpoint unreachable (" + ((err && err.code) || "error") + ")");
+      return [jsonRpcError(null, INTERNAL_ERROR, "MCP endpoint unreachable")];
     }
     if (isInit) {
       // Capture the negotiated protocolVersion for the MCP-Protocol-Version echo.
