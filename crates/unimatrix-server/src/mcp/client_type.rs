@@ -8,26 +8,41 @@ use rmcp::model::InitializeRequestParams;
 /// Longest client name recorded, in Unicode scalar values (NFR-02).
 const MAX_CLIENT_NAME_CHARS: usize = 256;
 
-/// The session's client name, capped at 256 chars. `None` when absent or empty.
+/// The session's client name: control characters stripped (including `\n` and
+/// `\t`), then capped at 256 chars. `None` when absent or nothing is left.
 ///
-/// `peer_info` holds the raw client-supplied name, so the cap applies on every
-/// read, from the borrowed value: never clone the raw name.
+/// `peer_info` holds the raw client-supplied name, so both apply on every read,
+/// from the borrowed value: never clone the raw name.
 pub(crate) fn client_type_from(info: Option<&InitializeRequestParams>) -> Option<String> {
-    let name = info?.client_info.name.as_str();
-    (!name.is_empty()).then(|| name.chars().take(MAX_CLIENT_NAME_CHARS).collect())
+    let name: String = info?
+        .client_info
+        .name
+        .chars()
+        .filter(|c| !c.is_control())
+        .take(MAX_CLIENT_NAME_CHARS)
+        .collect();
+    (!name.is_empty()).then_some(name)
 }
 
-/// Log a client name that will be recorded blank or truncated.
+/// Log a client name that will be recorded blank, stripped or truncated.
+/// Logs counts only, never the raw name.
 pub(crate) fn warn_on_client_name(name: &str) {
-    if name.is_empty() {
+    let stripped = name.chars().filter(|c| c.is_control()).count();
+    if stripped > 0 {
+        tracing::warn!(stripped, "control characters stripped from clientInfo.name");
+    }
+    let kept = name.chars().count() - stripped;
+    if kept == 0 {
         tracing::warn!(
             "clientInfo.name empty on initialize — agent_attribution will be blank for this session"
         );
         return;
     }
-    let original_len = name.chars().count();
-    if original_len > MAX_CLIENT_NAME_CHARS {
-        tracing::warn!(original_len, "clientInfo.name truncated to 256 chars");
+    if kept > MAX_CLIENT_NAME_CHARS {
+        tracing::warn!(
+            original_len = kept,
+            "clientInfo.name truncated to 256 chars"
+        );
     }
 }
 
@@ -102,6 +117,25 @@ pub(crate) mod tests {
     #[test]
     fn test_client_type_from_257_chars_capped() {
         assert_eq!(resolve(&"x".repeat(257)), Some("x".repeat(256)));
+    }
+
+    #[test]
+    fn test_client_type_from_control_chars_stripped() {
+        assert_eq!(
+            resolve("co\ndex\t\r\u{1b}[31m\0\u{7f}\u{85}-cli").as_deref(),
+            Some("codex[31m-cli")
+        );
+    }
+
+    #[test]
+    fn test_client_type_from_only_control_chars_returns_none() {
+        assert_eq!(resolve("\n\t\0\u{1b}\u{9f}"), None);
+    }
+
+    #[test]
+    fn test_client_type_from_cap_applies_after_strip() {
+        let name = format!("{}{}", "\n".repeat(300), "x".repeat(257));
+        assert_eq!(resolve(&name), Some("x".repeat(256)));
     }
 
     #[test]

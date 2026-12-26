@@ -25,7 +25,7 @@ pub(crate) struct ToolContext {
     /// Typed caller identity for rate limiting.
     pub caller_id: CallerId,
     /// Client name declared at MCP `initialize` and fixed for the session; a tool
-    /// parameter cannot change it. Not authenticated (ADR-007 vnc-014, #6198).
+    /// parameter cannot change it. Not authenticated (ADR-007 vnc-014, #6239).
     ///
     /// Read from the session's rmcp `peer_info()`, capped at 256 chars.
     /// `None` when the client declared no name.

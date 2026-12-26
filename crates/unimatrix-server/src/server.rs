@@ -553,7 +553,7 @@ impl UnimatrixServer {
 
         // 4. Client name declared at `initialize`, fixed for the session. Unlike
         //    `agent_id` no tool parameter can change it, but it is not authenticated:
-        //    attribution only, never authorization (ADR-007 vnc-014, #6198).
+        //    attribution only, never authorization (ADR-007 vnc-014, #6239).
         let client_type =
             crate::mcp::client_type::client_type_from(request_context.peer.peer_info());
 
@@ -1231,8 +1231,8 @@ impl rmcp::ServerHandler for UnimatrixServer {
         self.server_info.clone()
     }
 
-    /// Warn once per session about an empty or over-long clientInfo.name
-    /// (ADR-002 vnc-014, #6197). Otherwise identical to the rmcp default body;
+    /// Warn about a clientInfo.name that is empty, over-long or has control chars stripped
+    /// (ADR-002 vnc-014, #6240). Otherwise identical to the rmcp default body;
     /// re-compare the two on every rmcp upgrade.
     ///
     /// Attribution does not depend on this override: the name is read from
