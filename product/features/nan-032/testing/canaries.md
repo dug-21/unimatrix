@@ -105,3 +105,38 @@ Run 51973608307 cancelled at 16:42:14Z; verdict job 160704747559.
 AC-24, repeated for K4 before the seed: 0 entries on each of the five canary refs and on `refs/pull/1149/merge`; 11 entries in total, as before.
 
 Stopped 2026-12-26T16:43:47Z before the seed because of deviation 2. Open: AC-26 and clean-up.
+
+D-043: deviation 2 is accepted. The expected line was wrong for a cancelled run; the code matches ARCH 6.3. Follow-up #1151.
+
+## AC-26, expected, written 2026-12-26T16:44:32Z before the push
+
+Seed commit b2bbb596 on `canary/nan-032-k4` adds `canary-cache-seed.yml`. Its push run saves one entry on `refs/heads/canary/nan-032-k4`, its pull_request run one on `refs/pull/1149/merge`. After the base is changed to `canary/nan-032-main` (71abf1e1) and the PR closed: `pr-cache-clean` runs, checks out the base branch and prints `T1-GATE ci-cache-pr-close PASS pr=1149 deleted=2 bytes=<sum>`; only these two ids are gone.
+
+### AC-26, observed: as expected
+
+- Seed runs 51977342580 (push) and 51977348290 (pull_request), both success. T1 run 51977342674 and macOS run 51977342512 of the seed commit cancelled and finished before the list. Seed entries: 12789442416 on `refs/heads/canary/nan-032-k4`, 12789441718 on `refs/pull/1149/merge`, 1244 bytes each.
+- Base changed to `canary/nan-032-main`; the PR was mergeable. List A 16:45:41Z: 13 entries. PR closed 16:45:42Z.
+- `pr-cache-clean` run [51977483425](https://github.com/dug-21/unimatrix/actions/runs/51977483425), created 16:45:44Z, success. It checked out `canary/nan-032-main` at 71abf1e1, the base commit, and printed `T1-GATE ci-cache-pr-close PASS pr=1149 deleted=2 bytes=2488`.
+- List B 16:46:25Z: 11 entries. A minus B is exactly the two seed ids; nothing else was deleted or added.
+- T1 run 51976966622 on `feature/nan-032` (892d904e) was in progress during this; it changed no entry between the lists.
+
+### Clean-up, 2026-12-26T16:47:10Z
+
+- PR #1149 is closed, `mergedAt` null.
+- Each of the five refs had 0 caches before its branch was deleted (with `gh api`). `git ls-remote --heads origin 'canary/*'` is empty. Local branches and the five worktrees are removed. The stand-in commit is not an ancestor of the feature HEAD.
+- `just ci-cache-usage`: 11 entries, 3397164459 bytes, the same as before the first push. Used: five branches and one draft PR.
+
+### Freshness
+
+`git diff --name-only d85ab137 a3e0e921 -- scripts/ci .github justfile` lists only `scripts/ci/test/fixtures/scope-skip-run.json`, the allowed exception. No canary needs repeating. Check again on the merge candidate.
+
+### Summary
+
+| AC | Result |
+|---|---|
+| AC-07 | Shown by K1 and K2 |
+| AC-10 | Shown by K5 |
+| AC-24 | Shown on K1, K2, K4 and both K5 branches. The first K4 list before the seed is the proof; the seed entries are not Rust caches |
+| AC-26 | Shown for a PR closed without merging. The merged case is first seen when this feature's PR merges |
+
+Deviations: D-042 (extra x64 `negative-proof` red, #1150) and D-043 (consumer line on a cancelled run, #1151). The #1150 failure was not seen in any other completed canary run.
