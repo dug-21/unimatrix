@@ -48,7 +48,7 @@ pub(crate) fn write_table(dir: &Path, rows: &[FixtureRow<'_>]) {
     write_raw(dir, &render(rows));
 }
 
-fn tok(b: u8) -> [u8; 32] {
+pub(crate) fn tok(b: u8) -> [u8; 32] {
     [b; 32]
 }
 

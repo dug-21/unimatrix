@@ -1,10 +1,10 @@
 //! C1 write side (vnc-050 ADR-001): mint, tombstone revoke, listing.
 //!
-//! Only the `client-bundle` CLI (C7) writes; the server never does. Every
-//! mutation runs under an exclusive `flock` on `{data_dir}/tokens.lock` and
-//! lands via `StateWriter::replace` (0600 tmp + owner + fsync + rename), so
-//! readers see either the old or the new file, never a partial one. Error paths never
-//! write, leaving the file byte-identical.
+//! Only the CLI writes (`client-bundle` C7, `project delete --purge` #1089);
+//! the server never does. Every mutation runs under an exclusive `flock` on
+//! `{data_dir}/tokens.lock` and lands via `StateWriter::replace` (0600 tmp +
+//! owner + fsync + rename), so readers see either the old or the new file, never
+//! a partial one. Error paths never write, leaving the file byte-identical.
 
 use std::io;
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -28,6 +28,28 @@ pub(crate) struct EntryView {
     pub(crate) allowed_slugs: Vec<ProjectSlug>,
     pub(crate) created_at: u64,
     pub(crate) revoked_at: Option<u64>,
+}
+
+impl From<TokenRecord> for EntryView {
+    fn from(r: TokenRecord) -> Self {
+        EntryView {
+            label: r.label,
+            mode: r.mode.into(),
+            allowed_slugs: r
+                .allowed_slugs
+                .iter()
+                .filter_map(|s| ProjectSlug::try_from(s.as_str()).ok())
+                .collect(),
+            created_at: r.created_at,
+            revoked_at: r.revoked_at,
+        }
+    }
+}
+
+impl TokenRecord {
+    fn is_for(&self, slug: &ProjectSlug) -> bool {
+        self.allowed_slugs.iter().any(|s| s == slug.as_str())
+    }
 }
 
 fn io_err(what: &str, e: io::Error) -> ServerError {
@@ -137,7 +159,7 @@ impl TokenTable {
                 .iter_mut()
                 .find(|r| r.label == label)
                 .ok_or_else(|| invalid("no token with that label"))?;
-            if !rec.allowed_slugs.iter().any(|s| s == slug.as_str()) {
+            if !rec.is_for(slug) {
                 return Err(invalid("no token with that label for this project"));
             }
             if rec.revoked_at.is_some() {
@@ -148,31 +170,35 @@ impl TokenTable {
         })
     }
 
+    /// Tombstone-revoke every active token bound to `slug` in one write; a
+    /// token bound to other slugs too loses them all. Returns the revoked
+    /// tokens. Nothing is written when none match.
+    pub(crate) fn revoke_all_for(&self, slug: &ProjectSlug) -> Result<Vec<EntryView>, ServerError> {
+        self.with_lock(|mut file| {
+            let now = now_secs();
+            let mut revoked = Vec::new();
+            for rec in &mut file.tokens {
+                if rec.revoked_at.is_none() && rec.is_for(slug) {
+                    rec.revoked_at = Some(now);
+                    revoked.push(EntryView::from(rec.clone()));
+                }
+            }
+            Ok(((!revoked.is_empty()).then_some(file), revoked))
+        })
+    }
+
     /// Tokens bound to `slug` (revoked included). Corrupt file -> `Err`.
     pub(crate) fn list_for_checked(
         &self,
         slug: &ProjectSlug,
     ) -> Result<Vec<EntryView>, ServerError> {
         let file = read_current(self)?;
-        let mut out = Vec::new();
-        for r in file.tokens {
-            if !r.allowed_slugs.iter().any(|s| s == slug.as_str()) {
-                continue;
-            }
-            let allowed_slugs = r
-                .allowed_slugs
-                .iter()
-                .filter_map(|s| ProjectSlug::try_from(s.as_str()).ok())
-                .collect();
-            out.push(EntryView {
-                label: r.label,
-                mode: r.mode.into(),
-                allowed_slugs,
-                created_at: r.created_at,
-                revoked_at: r.revoked_at,
-            });
-        }
-        Ok(out)
+        Ok(file
+            .tokens
+            .into_iter()
+            .filter(|r| r.is_for(slug))
+            .map(EntryView::from)
+            .collect())
     }
 
     /// Infallible listing; a corrupt file yields empty (logged). Test-only:
