@@ -212,12 +212,22 @@ pub(super) async fn open(addr: SocketAddr, token: &[u8; 32]) -> String {
 
 /// initialize + notifications/initialized on `slug`; returns the session id.
 pub(super) async fn open_at(addr: SocketAddr, slug: &str, token: &[u8; 32]) -> String {
+    open_as(addr, slug, token, "cap-ceiling").await
+}
+
+/// `open_at` declaring `client_name` as `clientInfo.name`.
+pub(super) async fn open_as(
+    addr: SocketAddr,
+    slug: &str,
+    token: &[u8; 32],
+    client_name: &str,
+) -> String {
     let init = serde_json::json!({
         "jsonrpc": "2.0", "id": 1, "method": "initialize",
         "params": {
             "protocolVersion": "2025-06-18",
             "capabilities": {},
-            "clientInfo": {"name": "cap-ceiling", "version": "0"}
+            "clientInfo": {"name": client_name, "version": "0"}
         }
     });
     let (head, body) = post_at(addr, slug, token, None, &init).await;

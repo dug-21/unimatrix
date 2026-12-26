@@ -166,10 +166,6 @@ impl StoreService {
         {
             // Audit duplicate detection
             self.gateway.emit_audit(AuditEvent {
-                event_id: 0,
-                timestamp: 0,
-                session_id: audit_ctx.session_id.clone().unwrap_or_default(),
-                agent_id: audit_ctx.caller_id.clone(),
                 operation: "context_store".to_string(),
                 target_ids: vec![existing.id],
                 outcome: Outcome::Success,
@@ -177,7 +173,7 @@ impl StoreService {
                     "near-duplicate detected: entry #{} at {:.2} similarity",
                     existing.id, top.similarity
                 ),
-                ..AuditEvent::default()
+                ..audit_ctx.event_base()
             });
             return Ok(InsertResult {
                 entry: existing,
@@ -189,15 +185,11 @@ impl StoreService {
 
         // Step 4: Atomic insert with audit
         let audit_event = AuditEvent {
-            event_id: 0,
-            timestamp: 0,
-            session_id: audit_ctx.session_id.clone().unwrap_or_default(),
-            agent_id: audit_ctx.caller_id.clone(),
             operation: "context_store".to_string(),
             target_ids: vec![],
             outcome: Outcome::Success,
             detail: format!("stored entry: {}", entry.title),
-            ..AuditEvent::default()
+            ..audit_ctx.event_base()
         };
 
         let data_id = self.vector_index.allocate_data_id();

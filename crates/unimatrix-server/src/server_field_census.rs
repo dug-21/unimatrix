@@ -67,7 +67,6 @@ fn field_census(server: UnimatrixServer) {
         tick_metadata,
         tool_router,
         server_info,
-        client_type_map,
         // NO `..` — a NEW field is a COMPILE ERROR until classified above (SR-02).
     } = server;
 
@@ -96,5 +95,5 @@ fn field_census(server: UnimatrixServer) {
         categories,
     );
     let _correctly_global = (embed_service,);
-    let _correctly_per_instance = (tick_metadata, tool_router, server_info, client_type_map);
+    let _correctly_per_instance = (tick_metadata, tool_router, server_info);
 }

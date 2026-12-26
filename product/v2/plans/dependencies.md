@@ -10,7 +10,7 @@
 
 | Dependency | Current | Note |
 |---|---|---|
-| `rmcp` / `rmcp-macros` | `=1.7.0` | → 3.x (#1024, ass-107). **Before V1 cut.** Couples with G14 `client_type_map` (R17) |
+| `rmcp` / `rmcp-macros` | `=1.7.0` | → 3.x (#1024, ass-107). **Before V1 cut.** Couples with G14 client attribution via `peer_info()` (R17) |
 | `ort` / `ort-sys` | `=2.0.0-rc.9` | Pre-release pin; runtime from hash-pinned wheel (#1049). Affects R14 determinism |
 | `sqlx` | 0.8 | Store layer; 413 store-crate SQL sites |
 | `tokenizers` | 0.21 | Embedding pipeline |

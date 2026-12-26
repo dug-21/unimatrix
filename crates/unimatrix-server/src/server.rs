@@ -277,15 +277,6 @@ pub struct UnimatrixServer {
     /// tests → `signal_class_counts_json == "{}"`); overwritten from `main.rs`
     /// with the startup-validated config (daemon/stdio paths).
     pub transcript_signal_class_names: Arc<Vec<String>>,
-    /// Maps rmcp session ID → clientInfo.name (vnc-014, ADR-001).
-    ///
-    /// Key: Mcp-Session-Id UUID string (HTTP) or "" (stdio singleton).
-    /// Value: clientInfo.name truncated to 256 Unicode scalar values.
-    ///
-    /// Arc satisfies rmcp's Clone requirement on UnimatrixServer.
-    /// Mutex is poison-recovered via unwrap_or_else(|e| e.into_inner())
-    /// at every lock site (NFR-01, SEC-03).
-    pub client_type_map: Arc<Mutex<HashMap<String, String>>>,
 }
 
 /// crt-057 (R-06 / C-5): the exhaustive `TranscriptRetention` gate re-homed from
@@ -441,8 +432,6 @@ impl UnimatrixServer {
             // main.rs daemon/stdio paths.
             retention_config: Arc::new(RetentionConfig::default()),
             transcript_signal_class_names: Arc::new(Vec::new()),
-            // vnc-014 (ADR-001): empty map; populated by ServerHandler::initialize override.
-            client_type_map: Arc::new(Mutex::new(HashMap::new())),
         }
     }
 
@@ -509,7 +498,7 @@ impl UnimatrixServer {
     /// Resolve identity, parse format, and build audit context for an MCP tool call.
     ///
     /// Seam 2 overload (vnc-014, ADR-003): accepts `RequestContext<RoleServer>` to extract
-    /// the rmcp session key and look up `client_type` from `client_type_map`.
+    /// `client_type` from the session's rmcp `peer_info()` (ADR-001 vnc-014, #6196).
     /// Accepts `Option<&ResolvedIdentity>` for the W2-3 bearer-auth path (always `None`
     /// in vnc-014 — the W2-3 activation wires a bearer-validated identity here).
     ///
@@ -518,8 +507,8 @@ impl UnimatrixServer {
     ///
     /// SESSION ID NAMESPACE (Unimatrix #4388): `AuditEvent.session_id` MUST come from
     /// `ctx.audit_ctx.session_id` (the agent-declared raw parameter — no `mcp::` prefix).
-    /// The `Mcp-Session-Id` UUID is the `client_type_map` lookup key only — it must
-    /// never surface in audit records. Raw storage enables direct equality join to
+    /// The `Mcp-Session-Id` UUID is not used here and must never surface in audit
+    /// records. Raw storage enables direct equality join to
     /// `sessions.session_id` (GH #582 Defect 3).
     ///
     /// Uses `spawn_blocking` internally to keep Store mutex off the async runtime (#176).
@@ -562,39 +551,25 @@ impl UnimatrixServer {
             None
         };
 
-        // 4. Build AuditContext.
+        // 4. Client name declared at `initialize`, fixed for the session. Unlike
+        //    `agent_id` no tool parameter can change it, but it is not authenticated:
+        //    attribution only, never authorization (ADR-007 vnc-014, #6239).
+        let client_type =
+            crate::mcp::client_type::client_type_from(request_context.peer.peer_info());
+
+        // 5. Build AuditContext.
         //    CRITICAL: session_id here is the agent-declared parameter (raw, no prefix).
         //    It is NOT the Mcp-Session-Id UUID. See Unimatrix #4363.
         let audit_ctx = AuditContext {
             source: AuditSource::Mcp {
                 agent_id: identity.agent_id.clone(),
                 trust_level: identity.trust_level,
+                client_type: client_type.clone(),
             },
             caller_id: identity.agent_id.clone(),
             session_id: raw_session,
             feature_cycle: None,
         };
-
-        // 5. Extract rmcp session key for client_type lookup.
-        //    HTTP: Mcp-Session-Id header value.
-        //    Stdio or absent/non-UTF-8 header: "" (empty string sentinel).
-        let rmcp_session_key: &str = request_context
-            .extensions
-            .get::<http::request::Parts>()
-            .and_then(|p| p.headers.get("mcp-session-id"))
-            .and_then(|v| v.to_str().ok())
-            .unwrap_or("");
-
-        // 6. Look up client_type from client_type_map with poison recovery.
-        //    Returns None when no entry exists — zero regression for tool calls
-        //    without session context (NFR-03).
-        let client_type: Option<String> = {
-            let map = self
-                .client_type_map
-                .lock()
-                .unwrap_or_else(|e| e.into_inner());
-            map.get(rmcp_session_key).cloned()
-        }; // lock released here
 
         let caller_id = CallerId::Agent(identity.agent_id.clone());
 
@@ -1256,13 +1231,12 @@ impl rmcp::ServerHandler for UnimatrixServer {
         self.server_info.clone()
     }
 
-    /// Capture clientInfo.name at MCP initialize time (vnc-014, ADR-002).
+    /// Warn about a clientInfo.name that is empty, over-long or has control chars stripped
+    /// (ADR-002 vnc-014, #6240). Otherwise identical to the rmcp default body;
+    /// re-compare the two on every rmcp upgrade.
     ///
-    /// Extracts `request.client_info.name` directly from the protocol handshake
-    /// parameters, truncates to 256 Unicode scalar values (NFR-02), and stores it
-    /// in `client_type_map` keyed on the rmcp session ID.
-    ///
-    /// Returns the same result as the default implementation — `Ok(self.get_info())`.
+    /// Attribution does not depend on this override: the name is read from
+    /// `peer_info()` at tool-call time.
     ///
     /// The return type uses `std::future::ready(...)` rather than an `async fn`
     /// body to match the rmcp `ServerHandler` trait signature (C-01).
@@ -1273,56 +1247,10 @@ impl rmcp::ServerHandler for UnimatrixServer {
     ) -> impl std::future::Future<Output = Result<rmcp::model::InitializeResult, rmcp::ErrorData>>
     + Send
     + '_ {
-        let client_name_raw = request.client_info.name.clone();
-
-        if !client_name_raw.is_empty() {
-            // Truncate to 256 Unicode scalar values (chars, not bytes) (NFR-02).
-            let truncated: String = if client_name_raw.chars().count() > 256 {
-                let t = client_name_raw.chars().take(256).collect::<String>();
-                tracing::warn!(
-                    original_len = client_name_raw.chars().count(),
-                    "clientInfo.name truncated to 256 chars"
-                );
-                t
-            } else {
-                client_name_raw
-            };
-
-            // Extract the rmcp session key from request context extensions.
-            // HTTP: Mcp-Session-Id header value.
-            // Stdio or absent/non-UTF-8 header: "" (empty string sentinel).
-            let session_key: String = context
-                .extensions
-                .get::<http::request::Parts>()
-                .and_then(|p| p.headers.get("mcp-session-id"))
-                .and_then(|v| v.to_str().ok())
-                .unwrap_or("")
-                .to_string();
-
-            // Insert into client_type_map with poison recovery.
-            let mut map = self
-                .client_type_map
-                .lock()
-                .unwrap_or_else(|e| e.into_inner());
-
-            // If stdio key "" is being overwritten, emit a warn log (FR-02, C-02, R-10).
-            if session_key.is_empty() && map.contains_key("") {
-                tracing::warn!(
-                    existing = map.get("").map(String::as_str).unwrap_or(""),
-                    new = %truncated,
-                    "stdio client_type_map entry overwritten (reconnect or second initialize)"
-                );
-            }
-
-            map.insert(session_key, truncated);
-            drop(map); // release lock immediately
-        } else {
-            tracing::warn!(
-                "clientInfo.name empty on initialize — agent_attribution will be blank for this session"
-            );
+        crate::mcp::client_type::warn_on_client_name(&request.client_info.name);
+        if context.peer.peer_info().is_none() {
+            context.peer.set_peer_info(request);
         }
-
-        // Return identical result to default implementation (NFR-07).
         std::future::ready(Ok(self.get_info()))
     }
 }
@@ -3914,219 +3842,6 @@ pub(crate) mod tests {
             }
             Err(other) => panic!("901: unexpected transport/service error: {other:?}"),
         }
-    }
-
-    // -- vnc-014: client_type_map and initialize override tests --
-
-    /// Helper: run MCP initialize handshake over in-memory duplex transport.
-    ///
-    /// Returns the server `client_type_map` after the handshake completes.
-    /// `client_name` is sent as `clientInfo.name` from the client side.
-    async fn run_initialize_handshake(
-        server: UnimatrixServer,
-        client_name: &str,
-    ) -> Arc<Mutex<HashMap<String, String>>> {
-        use rmcp::model::{ClientCapabilities, Implementation, ProtocolVersion};
-        use rmcp::service::ServiceExt;
-        use tokio::io::duplex;
-
-        let map = Arc::clone(&server.client_type_map);
-        let (server_transport, client_transport) = duplex(4096);
-
-        // Build a ClientInfo (implements ClientHandler) with the given name.
-        let client_info = rmcp::model::ClientInfo::new(
-            ClientCapabilities::default(),
-            Implementation::new(client_name, "0.0.1"),
-        )
-        .with_protocol_version(ProtocolVersion::LATEST);
-
-        // Run server and client concurrently; both resolve once initialize completes.
-        let server_task = tokio::spawn(async move {
-            let _ = server.serve(server_transport).await;
-        });
-        let client_task = tokio::spawn(async move {
-            let _ = rmcp::serve_client(client_info, client_transport).await;
-        });
-
-        // Give handshake time to complete then cancel.
-        tokio::time::sleep(tokio::time::Duration::from_millis(50)).await;
-        server_task.abort();
-        client_task.abort();
-
-        map
-    }
-
-    /// SRV-U-01: client_type_map starts empty on construction.
-    #[tokio::test(flavor = "multi_thread")]
-    async fn test_srv_u01_client_type_map_initialized_empty() {
-        let server = make_server().await;
-        let len = server
-            .client_type_map
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .len();
-        assert_eq!(
-            len, 0,
-            "SRV-U-01: client_type_map must be empty on construction"
-        );
-    }
-
-    /// SRV-U-02 / SRV-U-04: initialize inserts clientInfo.name under stdio key "".
-    ///
-    /// The stdio transport never injects http::request::Parts into Extensions, so
-    /// the session key falls back to "".
-    #[tokio::test(flavor = "multi_thread")]
-    async fn test_srv_u02_initialize_inserts_name_under_stdio_key() {
-        let server = make_server().await;
-        let map = run_initialize_handshake(server, "codex-mcp-client").await;
-        let guard = map.lock().unwrap_or_else(|e| e.into_inner());
-        assert_eq!(
-            guard.get("").map(String::as_str),
-            Some("codex-mcp-client"),
-            "SRV-U-02: client_type_map[\"\"] must be \"codex-mcp-client\" after stdio initialize"
-        );
-    }
-
-    /// SRV-U-03: initialize does NOT insert when clientInfo.name is empty.
-    #[tokio::test(flavor = "multi_thread")]
-    async fn test_srv_u03_initialize_skips_empty_name() {
-        let server = make_server().await;
-        let map = run_initialize_handshake(server, "").await;
-        let guard = map.lock().unwrap_or_else(|e| e.into_inner());
-        assert!(
-            guard.is_empty(),
-            "SRV-U-03: client_type_map must be empty when clientInfo.name is empty"
-        );
-    }
-
-    /// SRV-U-05: clientInfo.name truncated at 257 chars with WARN log.
-    #[tokio::test(flavor = "multi_thread")]
-    async fn test_srv_u05_initialize_truncates_at_256_chars() {
-        let name_300: String = "x".repeat(300);
-        let server = make_server().await;
-        let map = run_initialize_handshake(server, &name_300).await;
-        let guard = map.lock().unwrap_or_else(|e| e.into_inner());
-        let stored = guard.get("").expect("SRV-U-05: entry must exist");
-        assert_eq!(
-            stored.chars().count(),
-            256,
-            "SRV-U-05: stored name must be exactly 256 chars after truncation"
-        );
-    }
-
-    /// SRV-U-06: clientInfo.name of exactly 256 chars is NOT truncated.
-    #[tokio::test(flavor = "multi_thread")]
-    async fn test_srv_u06_initialize_does_not_truncate_exact_256() {
-        let name_256: String = "a".repeat(256);
-        let server = make_server().await;
-        let map = run_initialize_handshake(server, &name_256).await;
-        let guard = map.lock().unwrap_or_else(|e| e.into_inner());
-        let stored = guard.get("").expect("SRV-U-06: entry must exist");
-        assert_eq!(
-            stored.chars().count(),
-            256,
-            "SRV-U-06: name of exactly 256 chars must not be truncated"
-        );
-        assert_eq!(
-            stored, &name_256,
-            "SRV-U-06: value must equal input exactly"
-        );
-    }
-
-    /// SRV-U-15: multi-byte Unicode name truncated at char boundary, not byte boundary.
-    #[tokio::test(flavor = "multi_thread")]
-    async fn test_srv_u15_initialize_truncates_at_char_boundary() {
-        // 255 ASCII chars + one 4-byte Unicode codepoint = 256 chars total, 259 bytes.
-        let mut name = "b".repeat(255);
-        name.push('\u{1F600}'); // GRINNING FACE (U+1F600), 4 bytes in UTF-8
-        assert_eq!(name.chars().count(), 256, "test setup: input is 256 chars");
-        assert_eq!(name.len(), 259, "test setup: input is 259 bytes");
-
-        let server = make_server().await;
-        let map = run_initialize_handshake(server, &name).await;
-        let guard = map.lock().unwrap_or_else(|e| e.into_inner());
-        let stored = guard.get("").expect("SRV-U-15: entry must exist");
-        assert_eq!(
-            stored.chars().count(),
-            256,
-            "SRV-U-15: stored name must be 256 chars"
-        );
-        assert!(
-            stored.ends_with('\u{1F600}'),
-            "SRV-U-15: 4-byte char must not be split at truncation boundary"
-        );
-    }
-
-    /// SRV-U-09 (map variant): client_type_map.get() returns None for an absent key.
-    ///
-    /// This tests the critical contract that `build_context_with_external_identity`
-    /// returns `client_type = None` when the session key is not in the map (NFR-03).
-    /// The exact behaviour is covered by the session-key extraction path, which
-    /// falls through to `map.get(key).cloned()` — returning None when absent.
-    #[test]
-    fn test_srv_u09_map_get_missing_key_returns_none() {
-        let map: Arc<Mutex<HashMap<String, String>>> = Arc::new(Mutex::new(HashMap::new()));
-        // Insert a different key to ensure the map is not empty.
-        map.lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .insert("other-session".to_string(), "some-client".to_string());
-
-        // Looking up a key that was never inserted returns None.
-        let client_type = map
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .get("missing-key")
-            .cloned();
-        assert!(
-            client_type.is_none(),
-            "SRV-U-09: missing session key must return None from client_type_map"
-        );
-    }
-
-    /// SRV-U-01b: Clone of UnimatrixServer shares the same client_type_map Arc.
-    #[tokio::test(flavor = "multi_thread")]
-    async fn test_srv_u01b_clone_shares_client_type_map_arc() {
-        let server = make_server().await;
-        let clone = server.clone();
-        // Insert via original; read via clone — confirms shared Arc.
-        server
-            .client_type_map
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .insert("test-key".to_string(), "test-value".to_string());
-        let val = clone
-            .client_type_map
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .get("test-key")
-            .cloned();
-        assert_eq!(
-            val.as_deref(),
-            Some("test-value"),
-            "SRV-U-01b: clone must share the same client_type_map Arc"
-        );
-    }
-
-    /// SRV-U-12: Mutex poison recovery — map is accessible after a poisoned lock.
-    #[test]
-    fn test_srv_u12_client_type_map_poison_recovery() {
-        let map: Arc<Mutex<HashMap<String, String>>> = Arc::new(Mutex::new(HashMap::new()));
-        let map_clone = Arc::clone(&map);
-
-        // Poison the mutex by panicking while holding the lock.
-        let _ = std::panic::catch_unwind(move || {
-            let _guard = map_clone.lock().unwrap();
-            panic!("intentional poison");
-        });
-
-        // Verify that unwrap_or_else(|e| e.into_inner()) recovers from the poison.
-        let mut guard = map.lock().unwrap_or_else(|e| e.into_inner());
-        guard.insert("after-poison".to_string(), "recovered".to_string());
-        assert_eq!(
-            guard.get("after-poison").map(String::as_str),
-            Some("recovered"),
-            "SRV-U-12: poison recovery must allow map access after panic"
-        );
     }
 
     /// SRV-U-14 (compile check): build_context is removed — no symbol exists.

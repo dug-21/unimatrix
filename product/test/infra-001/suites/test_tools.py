@@ -3213,9 +3213,9 @@ def test_status_json_no_freshness_fields(server):
 
 
 def test_initialize_client_info_name_stored(tmp_path):
-    """vnc-014 AC-01, AC-08: initialize with clientInfo.name stores name in client_type_map.
+    """vnc-014 AC-01, AC-08: initialize with clientInfo.name, then a tool call.
 
-    Server initialized with clientInfo.name="codex-mcp-client" (stdio, key="").
+    Server initialized with clientInfo.name="codex-mcp-client" (stdio).
     A subsequent tool call succeeds — server does not crash on attribution path.
     Verifies the server binary handles clientInfo.name without error.
     """
@@ -3243,8 +3243,9 @@ def test_single_session_attribution_roundtrip(tmp_path):
     a tool call. The server must handle the attribution without error.
     Verifies the full server path: initialize → store → audit attribution.
 
-    Note: concurrent session isolation (two HTTP sessions) is tested at
-    the unit level (SRV-U-02, server::tests::test_srv_u02*). stdio mode
+    Note: persisted attribution and concurrent session isolation (HTTP, UDS) are
+    asserted in the server crate (mcp/client_type_http_tests.rs,
+    uds/mcp_attribution_tests.rs). stdio mode
     supports one session per server instance; this test verifies single-session
     correctness.
     """

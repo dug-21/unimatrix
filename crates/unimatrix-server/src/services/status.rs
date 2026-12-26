@@ -2426,7 +2426,7 @@ mod maintenance_snapshot_tests {
 // ---------------------------------------------------------------------------
 
 #[cfg(test)]
-mod bugfix_444_tests {
+pub(crate) mod bugfix_444_tests {
     use std::sync::{Arc, Mutex};
 
     use unimatrix_adapt::AdaptationService;
@@ -2496,7 +2496,7 @@ mod bugfix_444_tests {
     /// Mirrors the eval `DeterministicProvider` pattern; `unimatrix-embed`'s
     /// `MockProvider` is behind a `test-support` feature this crate does not
     /// enable, so the provider is defined inline (the established convention).
-    struct HealTestProvider;
+    pub(crate) struct HealTestProvider;
 
     impl unimatrix_embed::EmbeddingProvider for HealTestProvider {
         fn embed(&self, text: &str) -> unimatrix_embed::Result<Vec<f32>> {

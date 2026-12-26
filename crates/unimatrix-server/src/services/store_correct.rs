@@ -84,15 +84,11 @@ impl StoreService {
         // Audit event (after transaction commits) — fire-and-forget.
         // GH #302: same write-pool starvation fix as store_ops.rs insert().
         let audit_event_with_ids = AuditEvent {
-            event_id: 0,
-            timestamp: 0,
-            session_id: audit_ctx.session_id.clone().unwrap_or_default(),
-            agent_id: audit_ctx.caller_id.clone(),
             operation: "context_correct".to_string(),
             target_ids: vec![original_id, new_correction.id],
             outcome: Outcome::Success,
             detail: format!("corrected entry #{original_id}"),
-            ..AuditEvent::default()
+            ..audit_ctx.event_base()
         };
         {
             let audit = Arc::clone(&self.audit);
