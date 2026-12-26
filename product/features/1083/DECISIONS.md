@@ -19,3 +19,4 @@
 | D-015 | pr-review | Branch 4 behind main | Update branch in same push as D-010/D-014 | uni-zero-bugfix | D-001 | single T1 rerun |
 | D-016 | pr-review | Validator gate not rerun after D-010 code change (H8) | Rerun validator gate on head cc9b779c before merge | human | — | code changes require validation |
 | D-017 | pr-review | Bidi overrides / zero-width / U+2028-2029 pass the client-name filter (H4) | File issue; resolve before any audit viewer ships | human | — | needs ADR change; out of #1083 scope |
+| D-018 | pr-review | Gate warning: warn_on_client_name has no direct test (H4) | Add direct test in this PR | human | — | no untested gap shipped |

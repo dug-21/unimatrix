@@ -144,4 +144,61 @@ pub(crate) mod tests {
         assert_eq!(resolve(&kept), Some(kept.clone()));
         assert_eq!(resolve(&format!("{kept}\u{1F600}")), Some(kept));
     }
+
+    const BLANK: &str = "clientInfo.name empty on initialize";
+    const STRIPPED: &str = "control characters stripped from clientInfo.name";
+    const TRUNCATED: &str = "clientInfo.name truncated to 256 chars";
+
+    /// Exactly the `expected` warnings were logged, in order.
+    fn check_logs(lines: &[&str], expected: &[&str]) -> Result<(), String> {
+        let matches = lines.len() == expected.len()
+            && lines
+                .iter()
+                .zip(expected)
+                .all(|(line, want)| line.contains("WARN") && line.contains(want));
+        matches
+            .then_some(())
+            .ok_or_else(|| format!("expected {expected:?}, got {lines:?}"))
+    }
+
+    #[tracing_test::traced_test]
+    #[test]
+    fn test_warn_on_client_name_clean_logs_nothing() {
+        warn_on_client_name("codex-mcp-client");
+        warn_on_client_name(&"\u{1F600}".repeat(256));
+        logs_assert(|lines| check_logs(lines, &[]));
+    }
+
+    #[tracing_test::traced_test]
+    #[test]
+    fn test_warn_on_client_name_empty_warns_blank() {
+        warn_on_client_name("");
+        logs_assert(|lines| check_logs(lines, &[BLANK]));
+    }
+
+    #[tracing_test::traced_test]
+    #[test]
+    fn test_warn_on_client_name_over_256_chars_warns_truncated() {
+        warn_on_client_name(&"x".repeat(257));
+        logs_assert(|lines| check_logs(lines, &[TRUNCATED]));
+        assert!(logs_contain("original_len=257"));
+        assert!(!logs_contain("xxx"), "raw name must not be logged");
+    }
+
+    #[tracing_test::traced_test]
+    #[test]
+    fn test_warn_on_client_name_control_chars_warns_stripped() {
+        warn_on_client_name("forged\nline\t");
+        logs_assert(|lines| check_logs(lines, &[STRIPPED]));
+        assert!(logs_contain("stripped=2"));
+        assert!(!logs_contain("forged"), "raw name must not be logged");
+    }
+
+    #[tracing_test::traced_test]
+    #[test]
+    fn test_warn_on_client_name_combined_conditions_warn_for_each() {
+        warn_on_client_name("\n\t");
+        warn_on_client_name(&format!("\n{}", "x".repeat(257)));
+        logs_assert(|lines| check_logs(lines, &[STRIPPED, BLANK, STRIPPED, TRUNCATED]));
+    }
 }
