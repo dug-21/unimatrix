@@ -9,9 +9,9 @@ use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
 use std::path::Path;
 
 use nix::libc::{O_NOFOLLOW, O_NONBLOCK};
-use unimatrix_engine::state_dirs;
+use unimatrix_engine::state_dirs::{self, OthersWrite};
 
-use super::{PROJECT_DB_NAME, PROJECT_VECTOR_DIR};
+use super::{PROJECT_CONFIG_NAME, PROJECT_DB_NAME, PROJECT_VECTOR_DIR};
 use crate::error::ServerError;
 use crate::http::state_owner::{StateOwner, give};
 
@@ -20,34 +20,92 @@ fn failed(what: &str, path: &Path, e: &io::Error) -> ServerError {
 }
 
 /// Create `{slug}/` and `{slug}/vector/` where missing, and remove group and
-/// other write access from both.
+/// other write access from both and from the files in them.
 pub(super) fn ensure(dir: &Path) -> Result<(), ServerError> {
+    let report = |message: String| eprintln!("WARNING: {message}");
     for dir in [dir, &dir.join(PROJECT_VECTOR_DIR)] {
         state_dirs::create(dir).map_err(|e| failed("create data dir", dir, &e))?;
-        state_dirs::deny_others_write(dir)
+        deny_others(dir, false, &report)
             .map_err(|e| failed("remove other users' write access to", dir, &e))?;
+    }
+    secure_files(dir, &report);
+    Ok(())
+}
+
+/// Remove group and other write access from the directory of all projects at
+/// boot. Never stops the boot.
+pub(super) fn secure_base_at_boot(base: &Path) {
+    warn_on_error(base, deny_others(base, false, &log), &log);
+}
+
+/// The same for a project's directories and the files in them. Older versions
+/// could leave it, and `register` stops early for a project that is already
+/// registered. Must run before the store is opened.
+pub(super) fn secure_store_at_boot(dir: &Path) {
+    let vector = dir.join(PROJECT_VECTOR_DIR);
+    warn_on_error(dir, deny_others(dir, false, &log), &log);
+    warn_on_error(&vector, deny_others(&vector, dir.is_symlink(), &log), &log);
+    secure_files(dir, &log);
+}
+
+type Report<'a> = &'a dyn Fn(String);
+
+fn log(message: String) {
+    tracing::warn!("{message}");
+}
+
+/// The files of the store. `config.toml` is left to its owner: the server checks
+/// its mode when it loads it, and refuses a file others could have changed.
+fn secure_files(dir: &Path, report: Report) {
+    let mut linked = false;
+    for dir in [dir, &dir.join(PROJECT_VECTOR_DIR)] {
+        linked |= dir.is_symlink();
+        let entries = match std::fs::read_dir(dir) {
+            Err(e) => {
+                warn_on_error(dir, Err(e), report);
+                continue;
+            }
+            Ok(entries) => entries,
+        };
+        for path in entries.flatten().map(|entry| entry.path()) {
+            if path.is_file() && !path.ends_with(PROJECT_CONFIG_NAME) {
+                warn_on_error(&path, deny_others(&path, linked, report), report);
+            }
+        }
+    }
+}
+
+/// Remove group and other write access from `path` and report it. Behind a
+/// symlink (`path` itself, or `linked` for a directory above it) it is only
+/// reported.
+fn deny_others(path: &Path, linked: bool, report: Report) -> io::Result<()> {
+    let found = match linked {
+        true if state_dirs::others_can_write(path)? => OthersWrite::BehindLink,
+        true => OthersWrite::Denied,
+        false => state_dirs::deny_others_write(path)?,
+    };
+    let path = path.display();
+    match found {
+        OthersWrite::Denied => {}
+        OthersWrite::Removed => report(format!(
+            "removed group and other write access from {path}; other users could have \
+             changed it or replaced files in it until now"
+        )),
+        OthersWrite::BehindLink => report(format!(
+            "other users can write to {path}. Its mode was not changed, because the path \
+             leads through a symlink. Run `chmod go-w` on the target"
+        )),
     }
     Ok(())
 }
 
-/// Remove group and other write access from an existing directory at boot. Older
-/// versions could leave it, and `register` stops early for a project that is
-/// already registered. Never stops the boot.
-pub(super) fn secure_at_boot(dir: &Path) {
-    match state_dirs::deny_others_write(dir) {
-        Ok(false) => {}
-        Err(e) if e.kind() == ErrorKind::NotFound => {}
-        Ok(true) => tracing::warn!(
-            path = %dir.display(),
-            "removed group and other write access from this directory; \
-             other users could have replaced files in it until now"
-        ),
-        Err(e) => tracing::warn!(
-            path = %dir.display(),
-            error = %e,
-            "other users can write to this directory and replace files in it, \
-             and the server cannot change that"
-        ),
+fn warn_on_error(path: &Path, result: io::Result<()>, report: Report) {
+    match result {
+        Err(e) if e.kind() != ErrorKind::NotFound => report(format!(
+            "cannot check or remove other users' write access to {}: {e}",
+            path.display()
+        )),
+        _ => {}
     }
 }
 

@@ -75,6 +75,22 @@ fn test_secure_tree_strips_write_and_does_not_follow_symlinks() {
 }
 
 #[test]
+fn test_mode_changes_do_not_follow_symlinks() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (outside, link) = (tmp.path().join("outside"), tmp.path().join("link"));
+    fs::create_dir(&outside).unwrap();
+    chmod(&outside, 0o777);
+    symlink(&outside, &link).unwrap();
+    secure_dir(&link);
+    make_private(&link);
+    assert_eq!(mode(&outside), 0o777);
+    secure_dir(&outside);
+    assert_eq!(mode(&outside), 0o755);
+    make_private(&outside);
+    assert_eq!(mode(&outside), 0o700);
+}
+
+#[test]
 #[tracing_test::traced_test]
 fn test_warn_if_exposed_covers_model_cache_and_hub_copy() {
     let tmp = tempfile::tempdir().unwrap();
