@@ -6,7 +6,10 @@ throwaway HOME, slugs {arch-a, iso-b}.
 
 from __future__ import annotations
 
+import shutil
+import time
 import uuid
+from pathlib import Path
 
 import pytest
 
@@ -95,8 +98,10 @@ def test_delete_restart_purge_on_a_running_server_under_umask_0000(lifecycle_htt
     srv.boot()
     assert srv.mcp_open(A, token)[0] == 404
     assert srv.mcp_open("third", srv.issue_client_token("third"))[0] == 200
-    r = _purge(srv, A)
+    r = srv.cli("project", "delete", A, "--purge", "--confirm", A, umask=0)
     assert r.returncode == 0, r.stderr
+    for private in (srv.config_path, srv.token_path.parent / "tokens.json"):
+        assert private.stat().st_mode & 0o777 == 0o600, private
     assert not srv.slug_dir(A).exists()
     assert srv.mcp_open(B, srv.issue_client_token(B))[0] == 200
 
@@ -128,3 +133,42 @@ def test_boot_fails_when_no_declared_project_has_a_store(lifecycle_http_server):
         srv.slug_dir(slug).rename(srv.slug_dir(f"{slug}-away"))
     with pytest.raises(RuntimeError, match="daemon exited early"):
         srv.boot()
+
+
+def test_server_warns_when_it_loads_a_writable_model_cache(lifecycle_http_server, tmp_path):
+    """D-H12 (#1113): the running server reports a cache others could have changed,
+    and still loads the model. Permissions are checked at load, not only at download."""
+    srv = lifecycle_http_server
+    warning = "model cache is writable by other users"
+    srv.halt()
+    cache = tmp_path / "models"
+    shutil.copytree(Path(srv._env["UNIMATRIX_MODEL_CACHE"]), cache)
+    for path in (tmp_path, cache, *cache.rglob("*")):
+        path.chmod(0o755 if path.is_dir() else 0o644)
+    srv._env["UNIMATRIX_MODEL_CACHE"] = str(cache)
+
+    def boot_and_store() -> str:
+        """Log of one boot, read after a store has needed the embedding model."""
+        srv.boot()
+        token = srv.issue_client_token(A)
+        deadline = time.monotonic() + 30
+        while True:
+            try:
+                _store_entry(srv, token)
+                break
+            except AssertionError:  # the model is still loading
+                if time.monotonic() > deadline:
+                    raise
+                time.sleep(0.5)
+        return srv.log_text()
+
+    assert warning not in boot_and_store(), "control: private cache"
+    srv.halt()
+
+    model = next(cache.glob("sentence-transformers_*/model.onnx"))
+    model.chmod(0o666)
+    log = boot_and_store()
+    assert warning in log
+    assert str(model) in log
+    assert "changing the permissions is not enough" in log
+    assert model.stat().st_mode & 0o777 == 0o666, "reported, not silently corrected"
