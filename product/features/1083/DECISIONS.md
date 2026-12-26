@@ -17,3 +17,5 @@
 | D-013 | pr-review | context_edge may write no audit row | Verify, then file issue if confirmed | human | — | unverified reviewer claim |
 | D-014 | pr-review | README.md:788 credential_type sentence; product/v2/plans/dependencies.md:13 stale client_type_map | Fix in this PR | uni-zero-bugfix | D-010 | doc correctness, no contract change |
 | D-015 | pr-review | Branch 4 behind main | Update branch in same push as D-010/D-014 | uni-zero-bugfix | D-001 | single T1 rerun |
+| D-016 | pr-review | Validator gate not rerun after D-010 code change (H8) | Rerun validator gate on head cc9b779c before merge | human | — | code changes require validation |
+| D-017 | pr-review | Bidi overrides / zero-width / U+2028-2029 pass the client-name filter (H4) | File issue; resolve before any audit viewer ships | human | — | needs ADR change; out of #1083 scope |
