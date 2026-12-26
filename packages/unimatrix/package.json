@@ -33,7 +33,7 @@
   },
   "homepage": "https://github.com/dug-21/unimatrix#readme",
   "engines": {
-    "node": ">=18"
+    "node": ">=22"
   },
   "publishConfig": {
     "access": "public"

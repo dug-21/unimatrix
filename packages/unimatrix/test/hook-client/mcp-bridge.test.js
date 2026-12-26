@@ -789,7 +789,7 @@ describe("transport timeout self-heal (#839)", () => {
   // source. We must NOT add a competing keepalive timer here: a ref'd race timer
   // would itself hold the loop open and mask an unref'd deadline. We bound the
   // wall-clock with Date.now() instead. If either setTimeout is .unref()'d, the
-  // loop drains before the deadline on Node 18/20/22 and the awaited promise never
+  // loop drains before the deadline on Node 22 and the awaited promise never
   // settles -> the runner reports it unresolved (deterministic failure). REF'd, it
   // fires and rejects within the tiny idle budget.
   it("test_f6_sseCollect_idleDeadline_refd_settlesWithNoOtherHandle", async () => {

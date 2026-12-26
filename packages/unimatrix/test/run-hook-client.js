@@ -2,8 +2,8 @@
 
 // Portable Node test runner (vnc-026 AC-12; per-file runs and suite modes: nan-031).
 //
-// Why this exists: `node --test <directory>` discovery needs Node >= 21, and CI covers
-// Node 18/20/22/24. An explicit file list works the same on every version and OS.
+// Why this exists: `node --test <directory>` fails on Node 22 and 24 (MODULE_NOT_FOUND). An
+// explicit file list works the same on every supported version and OS.
 //
 // Each file runs in its own `node --test <file>` process, so a hang can be killed and
 // named (nan-031 ADR-007): 180 s per file, plus an optional end time for the whole run in

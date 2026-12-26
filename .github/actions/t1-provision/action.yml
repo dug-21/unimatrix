@@ -30,7 +30,7 @@ inputs:
     default: 't1-dev'
   node-version:
     description: Node.js version for setup-node
-    default: '20'
+    default: '24'
   prune-noncode:
     description: delete allowlisted non-code files before the gate (nan-031 ADR-003 #6099)
     default: 'true'

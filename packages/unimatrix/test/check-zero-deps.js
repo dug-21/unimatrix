@@ -33,7 +33,7 @@ if (depNames.length > 0) {
 console.log("OK: package.json has no runtime dependencies");
 
 // ── Check 2: require-graph resolves only built-ins / relative paths ──────────
-// Node >= 18 builtinModules; also accept the `node:` prefix form.
+// builtinModules; also accept the `node:` prefix form.
 const builtins = new Set(Module.builtinModules);
 function isBuiltin(spec) {
   if (spec.startsWith("node:")) return true;
