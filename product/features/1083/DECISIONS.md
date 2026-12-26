@@ -20,3 +20,5 @@
 | D-016 | pr-review | Validator gate not rerun after D-010 code change (H8) | Rerun validator gate on head cc9b779c before merge | human | — | code changes require validation |
 | D-017 | pr-review | Bidi overrides / zero-width / U+2028-2029 pass the client-name filter (H4) | File issue; resolve before any audit viewer ships | human | — | needs ADR change; out of #1083 scope |
 | D-018 | pr-review | Gate warning: warn_on_client_name has no direct test (H4) | Add direct test in this PR | human | — | no untested gap shipped |
+| D-019 | pr-review | Rerun validator gate after test-only commit 2835fcc0 (H8) | Not needed | human | — | test-only change; T1 green |
+| D-020 | merge | Merge PR #1141 (H6) | Approved, squash | human | — | all gates/reviews pass |
