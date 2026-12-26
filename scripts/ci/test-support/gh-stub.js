@@ -4,7 +4,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { spawnSync } = require('child_process');
-const { CI_DIR, cleanEnv } = require('./git-fixture.js');
+const { CI_DIR, T1_MAIN, cleanEnv } = require('./git-fixture.js');
 
 const FIXTURES = path.join(CI_DIR, 'test', 'fixtures');
 const load = (name) => JSON.parse(fs.readFileSync(path.join(FIXTURES, name), 'utf8'));
@@ -32,17 +32,58 @@ function fullRun({ sha, id = 1, ...run }) {
   };
 }
 
+// Cache, open PR and repository requests of the stub. The state between calls is state.json.
+const CACHE_STUB = `const fs=require('fs'),p=require('path'),file=p.join(__dirname,'state.json');
+module.exports=(d,a,url)=>{
+  const s=fs.existsSync(file)?JSON.parse(fs.readFileSync(file,'utf8')):{deleted:[],lists:{}};
+  const save=()=>fs.writeFileSync(file,JSON.stringify(s));
+  const die=(text)=>{console.error('gh: '+text);process.exit(1);};
+  const q=new URL(url,'http://x/').searchParams,size=Number(q.get('per_page')||30);
+  const print=(rows)=>{for(const r of rows)process.stdout.write(JSON.stringify(r)+'\\n');};
+  const page=(rows)=>print(a.includes('--paginate')?rows:rows.slice(0,size));
+  const id=/caches\\/(\\d+)$/.exec(url);
+  const check=q.get('per_page')==='1';
+  const what=id?'delete':/caches/.test(url)?'caches':check?'check':/pulls/.test(url)?'pulls':'repo';
+  if(d.failOn===what||(d.failOn==='relist'&&what==='caches'&&s.deleted.length))die('Server Error (HTTP 500)');
+  if(d.raw[what]!==undefined)return process.stdout.write(d.raw[what]);
+  if(what==='delete'){
+    const n=Number(id[1]);
+    if(a[a.indexOf('-X')+1]!=='DELETE')die('Not a DELETE (HTTP 500)');
+    if(!d.sticky.includes(n)){s.deleted.push(n);save();}
+    if(d.gone.includes(n))die('Not Found (HTTP 404)');
+    return;
+  }
+  if(what==='repo')return print([d.repoInfo]);
+  if(what==='check')return print(d.openPrs.slice(Number(q.get('page'))-1).slice(0,1));
+  if(what==='pulls')return page(d.openPrs.slice(0,d.truncatePrs));
+  const ref=q.get('ref'),seen=s.lists[ref]||0;
+  s.lists[ref]=seen+1;save();
+  page([...d.caches,...(d.appear&&seen?[d.appear]:[])].filter((c)=>!s.deleted.includes(c.id)&&(!ref||d.ignoreRef||c.ref===ref)));
+};
+`;
+
 // Installs `gh` in a new directory and returns it. `records` are {run, info, jobs, manifest}; a manifest
 // may be a string (served as is) or undefined (no such artifact). Lists print one object per line,
 // like --jq. Without --paginate only 30 jobs are served. fail: a step name that errors.
 // macos: 'none' (no run), 'error' or 'hang'.
-function stubGh({ records = [], auth = 0, fail = '', macos = 'none', rawRuns }) {
+// Cache clean-up: `caches`, `openPrs` and `repoInfo` are served as the rows --jq would print, one page
+// unless --paginate. failOn: 'caches' | 'pulls' | 'check' | 'repo' | 'delete' answers HTTP 500, and
+// 'relist' fails the cache lists after a delete. gone: ids whose DELETE is a 404. sticky: ids that
+// survive it. appear: an entry that exists from the second unfiltered or same-ref list on.
+// truncatePrs: rows in the PR list, not in the check request. ignoreRef: the ref filter has no effect.
+// raw: {caches|pulls|repo: text} served as is.
+function stubGh({ records = [], auth = 0, fail = '', macos = 'none', rawRuns, repoInfo, ...cache }) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'gh-stub-'));
-  fs.writeFileSync(path.join(dir, 'data.json'), JSON.stringify({ records, auth, fail, macos, rawRuns }));
+  fs.writeFileSync(path.join(dir, 'data.json'), JSON.stringify({
+    records, auth, fail, macos, rawRuns, caches: [], openPrs: [], failOn: '', gone: [], sticky: [], raw: {}, ...cache,
+    repoInfo: { full_name: 'o/r', default_branch: T1_MAIN, ...repoInfo },
+  }));
+  fs.writeFileSync(path.join(dir, 'cache.js'), CACHE_STUB);
   fs.writeFileSync(path.join(dir, 'gh.js'), `const fs=require('fs'),p=require('path'),a=process.argv.slice(2);
 const d=JSON.parse(fs.readFileSync(p.join(__dirname,'data.json'),'utf8'));
 fs.appendFileSync(p.join(__dirname,'calls'),JSON.stringify(a)+'\\n');
 const url=a[0]==='api'?a.find((x)=>x.startsWith('repos/')):'';
+if(/\\/actions\\/caches|\\/pulls\\?|^repos\\/\\{owner\\}\\/\\{repo\\}$/.test(url))return require('./cache.js')(d,a,url);
 const step=a[0]==='auth'?'auth':a[0]==='run'?a[1]:/head_sha=/.test(url)?'macos':/\\/jobs\\?/.test(url)?'jobs':'info';
 if(step==='auth')process.exit(d.auth);
 if(step==='macos'){
@@ -72,11 +113,11 @@ if(step==='macos'){
 }
 
 // Runs a reader with the stub first on PATH. `ciDir` is the scripts/ci copy to run; viaJust names the
-// recipe to run in its repository instead.
-function runReader(name, stub, { ciDir = CI_DIR, env = {}, viaJust } = {}) {
+// recipe to run in its repository instead; `args` follow either.
+function runReader(name, stub, { ciDir = CI_DIR, env = {}, viaJust, args: extra = [] } = {}) {
   const dir = stubGh(stub);
   try {
-    const [cmd, args] = viaJust ? ['just', [viaJust]] : [process.execPath, [path.join(ciDir, name)]];
+    const [cmd, args] = viaJust ? ['just', [viaJust, ...extra]] : [process.execPath, [path.join(ciDir, name), ...extra]];
     const r = spawnSync(cmd, args, {
       cwd: path.resolve(ciDir, '..', '..'), encoding: 'utf8', env: cleanEnv({ PATH: `${dir}${path.delimiter}${process.env.PATH}`, ...env }),
     });
