@@ -11,3 +11,9 @@
 | D-007 | diagnosis | Bridge clientInfo.name = unimatrix-mcp-bridge | Out of scope; file separate issue | human | — | AC met without it |
 | D-008 | pre-fix | Rebase check (D-001) | origin/main moved to d4f80545 (#1130); no changes to affected server files; base fix branch on d4f80545 | uni-zero-bugfix | D-001 | only size-baseline file overlap |
 | D-009 | testing | Size-ratchet warn main.rs 2420 vs 2405 baseline (H8) | Pre-existing; not addressed in this fix | human | — | file untouched by #1083 |
+| D-010 | pr-review | Control chars in client names (security finding, H1) | Fix in this PR: strip control chars (incl. \n, \t) in client_type_from before 256 cap; all-control → None; warn on strip; 2-3 unit tests; note in ADR #6198 | human | — | single choke point; reject would change handshake behavior |
+| D-011 | pr-review | Intermittent tests distill 4mib timing, import slug live pid, infra-001 test_base_score_active (H8) | Pre-existing; file one issue each | human | — | untouched by #1083 |
+| D-012 | pr-review | MCP session not bound to opening token (H1) | Separate issue | human | — | no privilege gain; out of #1083 scope |
+| D-013 | pr-review | context_edge may write no audit row | Verify, then file issue if confirmed | human | — | unverified reviewer claim |
+| D-014 | pr-review | README.md:788 credential_type sentence; product/v2/plans/dependencies.md:13 stale client_type_map | Fix in this PR | uni-zero-bugfix | D-010 | doc correctness, no contract change |
+| D-015 | pr-review | Branch 4 behind main | Update branch in same push as D-010/D-014 | uni-zero-bugfix | D-001 | single T1 rerun |
