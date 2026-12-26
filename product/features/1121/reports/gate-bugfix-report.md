@@ -2,10 +2,70 @@
 
 > Gate: Bug Fix Validation
 > Date: 2026-12-26
-> HEAD: 3ec162733d5dc20d8147f25bf8998fdfd406b50b (re-gate; earlier PASS on e10beabe)
-> Result: PASS
+> HEAD: 3c7770159d093ea3b57b54b19160ea67cb3c60f9 (rebased onto 47427756, nan-032)
+> Result: PASS. First local `just ci-pr` exit 1 (`node-package`); control run with `codex` off PATH exit 0. Both kept below. T1 and macOS pass on this HEAD.
 
-## Re-gate on 3ec16273
+## Re-gate on 3c777015
+
+### Rebase
+- `git range-diff 37413850..4cf1f03a origin/main..HEAD`: all 11 earlier commits `=`; one added DECISIONS.md commit.
+- Files changed by both sides: `README.md`, `docs/client-setup.md`. The branch's own added and removed lines in both are identical before and after the rebase; no conflict markers.
+- nan-032 changes under `crates/` are test files only.
+- The branch adds no Node 18/20 requirement to product files or docs; it changes nothing under `packages/`.
+
+### `just ci-pr` run 1: exit 1
+PATH: session venv, then `/usr/local/share/nvm/versions/node/v24.18.1/bin` (nothing installed). No other ci-pr was running. `dirty=false`.
+
+| Gate | Result |
+|------|--------|
+| node-package | **FAIL** |
+| tools-check, t1-scope, toolchain, toolchain-guard, rust-fmt, rust-clippy, build-release, rust-test (quarantined=3), infra-smoke (48/48) | PASS |
+| init-temp-home, node-wiring-local, parity-layer2, contract, node-hook-client, node-zero-deps, node-size, node-audit-suites, node-test-count, node-wiring-e2e | PASS |
+| inference-sites, deny-bans, ci-selftest, one-method-guard, negative-proof | PASS |
+| size-ratchet | WARN (7 findings) |
+| deny-advisories / deny-licenses | WARN (27 / 6 findings) |
+
+The failure: 47 test files ran, 1 failed.
+
+```
+test at test/wire.test.js:157:3
+test_wire_codex_not_detected_yields_skipped_leg
+  actual 'created', expected 'skipped-not-detected'   (wire.test.js:162)
+FAILED wire.test.js (exit 1 signal null)
+```
+
+Log: `/var/tmp/claude-1000/s/296617137491/scratchpad/node-package-3c777015.log`
+
+Facts for triage, not a classification:
+- `codex-install.js` detects Codex by looking for `codex` on PATH (or a `.codex` directory).
+- The v24.18.1 `bin` directory placed on PATH contains a `codex` executable; the v18.20.8 `bin` directory has none.
+- All four T1 `node-package` cells on this HEAD passed (x64 and arm64, Node 22 and 24).
+- The link between the PATH content and the failure is not confirmed by a rerun.
+
+### T1 and macOS on 3c777015
+- `T1-GATE t1-evidence PASS run=52019198693 attempt=1 sha=3c7770159d093ea3b57b54b19160ea67cb3c60f9 ci_machinery=unchanged`
+- `CI machinery unchanged`
+- `T1-GATE t1-macos-status PASS run=52019198674 attempt=1 sha=3c7770159d093ea3b57b54b19160ea67cb3c60f9`
+- All listed cells success, including every arm64 job and `t1-verdict`. No reruns.
+- T1 duration: `15.6 min (limit 20, full negative-proof), cache cold (build warm, build-arm64 cold), attempt 1`.
+
+### `just ci-pr` run 2 (control): exit 0
+Requested by the Bugfix Leader, who states that the PATH given for run 1 was their error: it added the whole v24.18.1 `bin` directory, including `codex`.
+
+One variable changed: instead of the whole v24.18.1 `bin` directory, PATH had a new directory with symlinks to only `node`, `npm` and `npx` from it. `command -v codex` returned nothing under that PATH. Same HEAD, same session venv, idle host, no code change, nothing installed. (The tree was `dirty=true` because this report was modified and uncommitted; run 1 was `dirty=false`.)
+
+| Gate | Result |
+|------|--------|
+| node-package | PASS (47 test files, 0 failed; `test_wire_codex_not_detected_yields_skipped_leg` passed) |
+| rust-test | PASS (7382 passed, 34 skipped; quarantined=3) |
+| infra-smoke | PASS (48/48) |
+| negative-proof and all other gating gates | PASS |
+| size-ratchet | WARN (7 findings) |
+| deny-advisories / deny-licenses | WARN (27 / 6 findings) |
+
+Log: `/var/tmp/claude-1000/s/296617137491/scratchpad/gate-cipr-3c777015-control.log`. The run 1 log is `gate-cipr-3c777015.log` in the same directory, with `node-package-3c777015.log`.
+
+## Earlier re-gate on 3ec16273 (PASS)
 
 | Item | Result |
 |------|--------|
@@ -23,13 +83,15 @@ Accepted limits, per DECISIONS.md: hard link in the hub cache (D-H18); no WARN w
 
 ## Summary
 
+CI rows below are for 3c777015; the other checks carry over (identical commits).
+
 | Check | Status | Notes |
 |-------|--------|-------|
 | Root cause coverage | PASS | All five issues addressed at the diagnosed cause |
 | Fix minimality | PASS | All changed files trace to the five issues or D-H11..D-H15 |
 | Tests would catch the bugs | PASS | Regression tests per issue; base and control runs reported |
-| CI: `just ci-pr` | PASS | exit 0 on 3ec16273; see CI evidence |
-| CI: `just t1-evidence` | PASS | run 52012446015 (3ec16273) |
+| CI: `just ci-pr` | PASS | control run exit 0; run 1 exit 1 (`node-package`), see above |
+| CI: `just t1-evidence` | PASS | run 52019198693 (3c777015) |
 | No unsafe / stubs / placeholders | PASS | None in added lines |
 | xfail hygiene | PASS | No xfail or ignore markers added |
 | Knowledge stewardship | PASS | All three blocks on #1121 (rust-dev: issuecomment-8101820086) |
@@ -54,7 +116,7 @@ Accepted limits, per DECISIONS.md: hard link in the hub cache (D-H18); no WARN w
 ### Unsafe / stubs (PASS)
 No `unsafe`, `todo!`, `unimplemented!`, `TODO`, `FIXME` or placeholder in added lines. `nix::libc` is imported for two constants only. Added `.unwrap()` calls are in test code.
 
-## CI evidence (3ec16273)
+## Earlier CI evidence (3ec16273)
 
 ### `just ci-pr` (run by this validator)
 exit 0, with the session's existing venv on PATH (nothing installed). `dirty=false`. Log: `/var/tmp/claude-1000/s/296617137491/scratchpad/gate-cipr-3ec16273.log`.
@@ -96,6 +158,7 @@ ci-pr is the Linux subset; it does not cover Windows or macOS.
 2. T1 Linux run 51984541463 took 15m23s (15.4 min) against the 15-minute budget. `t1-evidence` marks it `OVER` and exits 0. Nothing is waived.
 3. T1 run 52004967031 on 5a663f03: attempt 1 red (`node-wiring-e2e` windows-latest node 24, "init succeeds into a home containing a space and pings the stub"; `cannot reach 127.0.0.1:49831`; `t1-verdict` failed as a result). Attempt 2 (rerun of the failed job) fully green. Both results are kept. Log: `/var/tmp/claude-1000/s/296617137491/scratchpad/t1-5a663f03-win24.log`. The same cell passed on attempt 1 of run 52012446015 (3ec16273).
 4. Follow-up #1154 (D-H19), plus #1138, #1139.
+5. On 4cf1f03a: T1 run 52015063288 PASS; macOS run 52015063268 `macos-remote` cancelled unprovisioned (no runner, no steps) on both attempts.
 
 ## Knowledge Stewardship
 - Queried: context_briefing; context_get #4532, #6219, #6218, #6226, #6246, #6220, #6245
