@@ -1,5 +1,67 @@
 # Agent Report: 1121-agent-2-verify (bugfix-1121, Test Execution)
 
+## Re-verification on final HEAD `e10beabe` (D-H13, D-H14, D-H15; rebased on b4bcd9f2)
+
+**Result: every gate passes on `e10beabe`. Two items stay open: three tests failed in a local run on the pre-rebase commit and passed here without a fix, and T1 Linux exceeded its time budget.**
+
+### Evidence on `e10beabe`
+| Run | Result |
+|---|---|
+| `just ci-pr` | exit 0; started after the nan-032 ci-pr had finished |
+| rust-test | 7375 passed, 34 skipped, 3 quarantined |
+| infra-smoke | 48/48 |
+| size-ratchet, deny-advisories, deny-licenses | WARN (6, 27, 6 findings) |
+| Every other ci-pr gate | PASS |
+| `just size-ratchet-gate` | PASS |
+| `just infra-suite "purge_safety headless_access protocol tools security lifecycle edge_cases"` | 446 collected: 437 passed, 8 xfailed, 1 xpassed, 0 failed, 0 skipped |
+| `test_purge_safety.py` | 11 passed, none skipped |
+
+- `T1-GATE t1-evidence PASS run=51984541463 attempt=1 sha=e10beabe6bef5a12df081dfd79e7c68566bfbd57 ci_machinery=unchanged`
+- `CI machinery unchanged`
+- `T1-GATE t1-macos-status PASS run=51984541554 attempt=2 sha=e10beabe6bef5a12df081dfd79e7c68566bfbd57`. Attempt 1 was cancelled before it got a runner; the Leader reran it.
+- **T1 Linux over budget, not waived:** run 51984541463 took 15.4 min (15m23s) against the 15 min limit. `t1-evidence` marks it `OVER` and still exits 0.
+
+### Earlier run on `7da76d86` (before the rebase): `just ci-pr` exit 1
+T1 passed on that commit (run 51964155235). Local rust-test: 7360 passed, 3 failed.
+
+| Test | Failure | On `e10beabe` |
+|---|---|---|
+| `unimatrix-server http::token::tests::test_concurrent_creation_forced_interleave_converges` | `token file must contain exactly 64 hex characters, found 0` (`http/token/tests.rs:479`) | passed |
+| `unimatrix-observe distill::tests::test_select_4mib_under_50ms` | 4 MiB rule pass took 3.75 s (`distill/mod.rs:64`) | passed |
+| `unimatrix-server mcp::response::retrospective::tests::test_large_report_performance` | took 10 ms, expected under 5 ms (`retrospective.rs:2479`) | passed |
+
+- Log: `/var/tmp/claude-1000/s/296617137491/scratchpad/nextest-7da76d86-failed.log`. Passing run: `/var/tmp/claude-1000/s/296617137491/scratchpad/nextest3.log`.
+- Facts for triage; I have not classified them: this branch changes none of the files these tests exercise directly. All three depend on elapsed time; the token test's loser gives up after 50 ms (`LOAD_RETRY_CEILING_MS`). I did not record host load during the failing run, so load as the cause is unproven. One passing run does not show that they are fixed.
+- Nothing was xfailed or quarantined, and no GH issue was filed.
+
+### Checks asked for
+- **Import under umask 0000 fails without the umask change: confirmed.** Control: `7da76d86` with only the `deny_others_write()` call removed. `test_import_under_umask_0000_leaves_nothing_writable` failed; the other 10 tests in the file passed.
+  - That failure came from the export file (0666), before the import step. I removed that one assertion in the scratch copy and ran it again: the import left three writable index files in `vector/`, among them `unimatrix-vector.meta`. Both halves of the test therefore depend on the umask change.
+- **Hand-edit test exists and ran unskipped:** `test_server_user_can_edit_the_config_of_a_registered_project[server-user]` and `[root]`, and `test_server_reads_a_config_copied_back_by_another_user`, all PASSED locally on `e10beabe`. The root and copy-back cases need passwordless sudo and skip themselves without it. They carry no smoke marker, so T1 does not run them.
+- **The fix agent's unidentified lib-suite failure:** not identified. The three tests above are candidates, no more than that.
+
+### Hang in `bridge::tests::test_do_bridge_returns_ok_when_peer_closes`
+- My repeated lib-suite loop hung on it in its first run and the Leader stopped it, so there are no loop results.
+- Reproduced: with stdin held open by a pipe the test does not finish (stopped after 20 s); with stdin from `/dev/null` it passes. `do_bridge` reads the process's real stdin.
+- This branch does not change `bridge.rs`. The test passes under nextest, in ci-pr and T1.
+
+### Not run
+A real container; suites `volume`, `confidence`, `contradiction` and `adaptation` in full; the workspace link smoke on `e10beabe` (it passed on `7da76d86`).
+
+The finding in the first report below (0777 store directories, root-owned stores) is fixed by D-H13 and tested by `test_server_corrects_writable_directories_at_boot` and `test_server_can_use_a_store_registered_as_root`.
+
+No commits were made in this round. This report is uncommitted so that the evidence matches HEAD.
+
+Unimatrix entries consulted: #6246 (requested as #6243), #6226, #6219, #6218, #6220, #6224 (full).
+
+### Knowledge Stewardship
+- Queried: mcp__unimatrix__context_get -- ADR-004 bugfix-1121 (#6246)
+- Stored: nothing novel to store -- the open items are for triage first
+
+---
+
+# First verification, on `adb9c13c` (superseded)
+
 Commit verified: `adb9c13c` (fix `625ba399` plus the test commit below).
 
 **Result: all gates pass and no failure is caused by the fix. One finding needs a decision before #1113 is closed.**
