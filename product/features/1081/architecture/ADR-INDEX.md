@@ -15,4 +15,4 @@ Only uni-architect creates, corrects, or deprecates ADRs, or edits this file. If
 |-----|--------------|-------|---------------------|--------|
 | ADR-001 | 6172 | mcp-bridge failure contract | Reply id always from the request; status before content type; error body read only for 404, every other >= 400 replies at once unread; fixed disclosure-safe texts, `err.code` on stderr only; 15 s `initialize` deadline; one stderr line per failure class; exit 1 at EOF after a failed `initialize` (D-002, D-003, D-004). Corrected from 6152 after PR #1124 security finding 1 | active |
 
-Corrected prior ADR (topic `vnc-027`, not listed by the lookup above): vnc-027 ADR-005 hook-client size gate 5372→6153. Limits are now 115,500 stripped / 203,700 raw (D-006).
+Corrected prior ADR (topic `vnc-027`, not listed by the lookup above): vnc-027 ADR-005 hook-client size gate 5372→6153→6177. Limits are now 115,500 stripped / 203,700 raw (D-006).
