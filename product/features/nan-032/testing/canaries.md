@@ -28,3 +28,66 @@ Base run 51967738142 (D, 42ac974d) is **red**, so no canary was pushed, no PR op
 - Not shown: the real test failing locally, or an empty `cmdline` in the failed CI job.
 
 The prepared commits above are based on D. If D changes they are rebuilt, and the commit ids in the expected table change.
+
+## Second round: base d85ab137, written 2026-12-26T16:13:37Z, before any push
+
+New base B = d85ab137 (D plus the D-041 test fix and documents). Its T1 run 51971875914 is `success`. The five commits were rebased on it with the same changes. The expected results in the table above are unchanged except for the commits:
+
+| Canary | Commit | Parent |
+|---|---|---|
+| K1 `canary/nan-032-k1` | 05a807ce | d85ab137 |
+| K2 `canary/nan-032-k2` | 78722783 | d85ab137 |
+| K4 `canary/nan-032-k4` | f6de43c3 | d85ab137 |
+| K5 stand-in `canary/nan-032-main` | 71abf1e1 | d85ab137 |
+| K5 docs-only `canary/nan-032-docs` | 34e93b7c | 71abf1e1 (so expected `SCOPE-SKIP base=71abf1e1...`) |
+
+- Byte check: the diff B to stand-in lists `t1-macos.yml`, `t1.yml`, `change-base.sh`, `t1-runs.js`, `main-pin.test.js`; each equals B's version byte for byte after replacing the name back.
+- `just ci-selftest` on the stand-in and on K4: 433 of 433 pass (Node 18, local).
+
+### Runs (pushed 2026-12-26T16:13Z)
+
+| Canary | T1 run | macOS run (cancelled by hand) |
+|---|---|---|
+| K1 | 51973601374 | 51973601324 |
+| K2 | 51973604827 | 51973604737 |
+| K4 | 51973608307 | 51973608301 |
+| K5 stand-in | 51973612528 | 51973612470 |
+| K5 docs-only | 51973616330 | 51973616212 |
+
+### K5 docs-only, observed: as expected
+
+- Run 51973616330 (34e93b7c), `success`. 33 jobs listed: `scope` and `t1-verdict` success, 31 skipped, all 12 rows with an arm64 suite included (11 `-arm64` ids and the unexpanded `latency` matrix).
+- `T1-GATE t1-verdict SCOPE-SKIP base=71abf1e1e47b709345015dff38e1d2a05f306bb0 reason=all 1 path(s) allowlisted`.
+- `just t1-evidence` in that checkout: `CI machinery unchanged`, `T1-GATE t1-evidence SCOPE-SKIP run=51973616330 attempt=1 sha=34e93b7c... base=71abf1e1...`, exit 3.
+- Capture for commit E: same 33 job names, gate names and keys as the synthetic fixture, without its `synthetic` key. With the capture in place, `just ci-selftest` in the throwaway checkout passes 433 of 433.
+
+### K1, observed: as expected
+
+Run 51973601374: 43 of 45 cells success. `rust-test` success; `rust-test-arm64` (job 160694088230) failed on `unimatrix-core error::tests::test_canary_nan_032_k1_fails_on_aarch64` only (7314 of 7315 passed). `T1-GATE t1-verdict FAIL results failing: rust-test-arm64`. `just t1-evidence` exit 1, blockers: the run, `t1 / rust-test-arm64`, `t1 / t1-verdict`.
+
+### K2, observed: as expected
+
+Run 51973604827: 43 of 45 cells success. All four `node-hook-client` cells and `node-hook-client-arm64` node=24 success; node=22 (job 160693984898) failed with `CANARY nan-032 K2: deliberate failure on linux arm64 Node 22`. `T1-GATE t1-verdict FAIL results failing: node-hook-client-arm64`. `just t1-evidence` exit 1, blockers: the run, `t1 / node-hook-client-arm64 (os=ubuntu-22.04-arm, node=22)`, `t1 / t1-verdict`.
+
+### K5 stand-in, observed: as expected
+
+Run 51973612528: 45 of 45 cells success, `T1-GATE t1-verdict PASS 30 gates success`.
+
+### K4 queued, observed 2026-12-26T16:28Z: as expected except for one red x64 job
+
+Run 51973608307, draft PR #1149.
+
+- `build-arm64` queued since 16:14:01Z and shown as `pending` in the PR's check list. `t1 / t1-verdict` not reported: `gh pr checks 1149 --required` says `no required checks reported`. PR state `BLOCKED`; the branch protection asks for this one check and no approvals.
+- `just t1-evidence`: `BLOCKER: T1 still running on HEAD (run 51973608307)`, exit 1.
+- 36 cells success. The six consumers of `build-arm64` are not listed yet.
+- **Not expected: `negative-proof` (x64, job 160695242748) failed.** `T1-GATE negative-proof ERROR a control did not PASS (rc=1)`. The control is an unmodified `infra-smoke`: 42 passed, 1 failed, 1 error. `test_server_process_cleanup` and `test_cold_start_search_equivalence` both got no reply within the harness's 10 s while the server was starting.
+- The K4 change is one `runs-on` line of `build-arm64`; this job does not use it. In the same run the `infra-smoke` job passed the same suite with the same x64 binary, at the same time (16:18 to 16:23Z). `negative-proof` passed on K1, K2, the stand-in and B.
+- In the newest 100 T1 runs this is the only `negative-proof` failure (72 passes); `infra-smoke` has none (73 passes). Cause not found: the job uploads no report and prints only the last 40 lines of the control.
+
+### AC-24, cache list at 2026-12-26T16:34Z
+
+11 entries: `main` 7, `bugfix/1121-purge-safety` 3, `feature/nan-032` 1, the same as before the push. None on a `canary/*` ref or on `refs/pull/1149/merge`. Final for K1, K2 and both K5 branches. For K4 the list is repeated before the seed.
+
+### Stopped 2026-12-26T16:39:58Z
+
+K4 has not been cancelled: the cancelled verdict would also name `negative-proof`, against the expected "no x64 id". Open: K4 cancelled state, AC-26, clean-up. All five branches, the draft PR and the queued run are left as they are.
