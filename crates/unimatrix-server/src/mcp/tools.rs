@@ -12046,10 +12046,10 @@ mod vnc014_audit_field_tests {
     // TOOL-U-10: agent_attribution is NOT influenced by agent_id parameter
     #[test]
     fn test_tool_u10_agent_attribution_independent_of_agent_id() {
-        // Simulate: client_type=None (no transport-attested identity),
+        // Simulate: client_type=None (no client-declared name),
         // agent_id="attacker-injected" (agent-declared, spoofable)
-        // rationale: the literal `None` is the scenario under test (no transport-attested
-        // identity); the unwrap_or_default models the production attribution path exactly.
+        // rationale: the literal `None` is the scenario under test (no client-declared
+        // name); the unwrap_or_default models the production attribution path exactly.
         #[allow(clippy::unnecessary_literal_unwrap)]
         let client_type: Option<String> = None;
         let _agent_id = "attacker-injected".to_string();
@@ -12058,7 +12058,7 @@ mod vnc014_audit_field_tests {
         let agent_attribution = client_type.unwrap_or_default();
         assert_eq!(
             agent_attribution, "",
-            "agent_attribution must be empty when no transport-attested identity"
+            "agent_attribution must be empty when no client-declared name"
         );
         // agent_id is stored separately and does NOT flow to agent_attribution
     }

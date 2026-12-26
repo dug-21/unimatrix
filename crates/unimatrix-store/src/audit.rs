@@ -587,7 +587,7 @@ mod tests {
 
     #[test]
     fn test_audit_event_metadata_empty_client_type_gives_empty_object() {
-        // When client_type is None (no map entry), metadata construction uses "{}"
+        // When client_type is None (no name declared), metadata construction uses "{}"
         let client_type: Option<&str> = None;
         let metadata = match client_type.filter(|s| !s.is_empty()) {
             Some(ct) => serde_json::json!({"client_type": ct}).to_string(),

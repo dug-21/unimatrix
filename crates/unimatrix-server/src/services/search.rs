@@ -1435,15 +1435,11 @@ impl SearchService {
         // Step 12: S5 audit
         let target_ids: Vec<u64> = entries.iter().map(|e| e.entry.id).collect();
         self.gateway.emit_audit(AuditEvent {
-            event_id: 0,
-            timestamp: 0,
-            session_id: audit_ctx.session_id.clone().unwrap_or_default(),
-            agent_id: audit_ctx.caller_id.clone(),
             operation: "search_service".to_string(),
             target_ids,
             outcome: Outcome::Success,
             detail: format!("returned {} results", entries.len()),
-            ..AuditEvent::default()
+            ..audit_ctx.event_base()
         });
 
         Ok(SearchResults {

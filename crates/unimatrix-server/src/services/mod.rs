@@ -21,8 +21,8 @@ use crate::infra::config::InferenceConfig;
 use crate::infra::embed_handle::EmbedServiceHandle;
 use crate::infra::nli_handle::NliServiceHandle;
 use crate::infra::rayon_pool::RayonPool;
-use crate::infra::registry::TrustLevel;
 use crate::infra::usage_dedup::UsageDedup;
+pub(crate) mod audit_context;
 pub(crate) mod behavioral_signals;
 pub(crate) mod co_access_promotion_tick;
 pub(crate) mod confidence;
@@ -46,6 +46,7 @@ pub(crate) mod usage;
 #[cfg(test)]
 pub(crate) mod usage_test_hooks;
 
+pub(crate) use audit_context::{AuditContext, AuditSource};
 pub(crate) use confidence::ConfidenceService;
 pub use confidence::{ConfidenceState, ConfidenceStateHandle};
 pub use contradiction_cache::{
@@ -98,39 +99,6 @@ pub(crate) enum CallerId {
 #[allow(dead_code)]
 pub(crate) fn prefix_session_id(transport: &str, raw: &str) -> String {
     format!("{transport}::{raw}")
-}
-
-// ---------------------------------------------------------------------------
-// AuditContext
-// ---------------------------------------------------------------------------
-
-/// Transport-provided context for audit and retrospective compatibility.
-///
-/// Fields are part of the service contract; some are consumed by audit emission
-/// which will be fully migrated to services in a follow-up.
-#[allow(dead_code)]
-pub(crate) struct AuditContext {
-    pub source: AuditSource,
-    pub caller_id: String,
-    pub session_id: Option<String>,
-    pub feature_cycle: Option<String>,
-}
-
-/// Identifies the caller's transport origin.
-#[allow(dead_code)]
-pub(crate) enum AuditSource {
-    Mcp {
-        agent_id: String,
-        trust_level: TrustLevel,
-    },
-    Uds {
-        uid: u32,
-        pid: Option<u32>,
-        session_id: String,
-    },
-    Internal {
-        service: String,
-    },
 }
 
 // ---------------------------------------------------------------------------

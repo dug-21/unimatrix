@@ -382,7 +382,7 @@ pub struct AuditEvent {
     /// Capability gate evaluated for this tool call. Sentinel: "" (no gate).
     #[serde(default)]
     pub capability_used: String,
-    /// Transport-attested client identity (clientInfo.name). Non-spoofable. Sentinel: "".
+    /// Client-declared name (clientInfo.name), fixed per session; not authenticated. Sentinel: "".
     #[serde(default)]
     pub agent_attribution: String,
     /// JSON object with additional attribution context. Sentinel: "{}". Never empty string.

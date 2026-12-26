@@ -5,6 +5,7 @@
 
 pub(crate) mod activity_fold_handler;
 pub(crate) mod cap_ceiling;
+pub(crate) mod client_type;
 pub(crate) mod context;
 pub(crate) mod distill_handler;
 pub(crate) mod distill_scope;

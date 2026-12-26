@@ -24,14 +24,14 @@ pub(crate) struct ToolContext {
     pub audit_ctx: AuditContext,
     /// Typed caller identity for rate limiting.
     pub caller_id: CallerId,
-    /// Transport-attested client name from MCP initialize handshake.
+    /// Client name declared at MCP `initialize` and fixed for the session; a tool
+    /// parameter cannot change it. Not authenticated (ADR-007 vnc-014, #6198).
     ///
-    /// Populated from `client_type_map` keyed on the rmcp session ID.
-    /// `None` when no entry exists (no `initialize` called, or stdio with no
-    /// registered client name).
+    /// Read from the session's rmcp `peer_info()`, capped at 256 chars.
+    /// `None` when the client declared no name.
     ///
     /// Used to populate `AuditEvent.agent_attribution` and `AuditEvent.metadata`.
-    /// MUST NOT be confused with `agent_id` (which is agent-declared, spoofable).
+    /// MUST NOT be confused with `agent_id` (which is agent-declared per call).
     pub client_type: Option<String>,
     /// Token-mode capability ceiling (vnc-050 ADR-003). None = no ceiling
     /// (stdio, UDS, legacy token).

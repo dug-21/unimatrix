@@ -7,6 +7,8 @@ use crate::infra::registry::Capability;
 
 pub mod hook;
 pub mod listener;
+#[cfg(test)]
+mod mcp_attribution_tests;
 pub mod mcp_listener;
 pub mod transcript_block;
 

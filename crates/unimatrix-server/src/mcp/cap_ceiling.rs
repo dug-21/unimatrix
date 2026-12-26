@@ -91,6 +91,10 @@ mod learning_tests;
 mod legacy_http_tests;
 
 #[cfg(test)]
+#[path = "client_type_http_tests.rs"]
+mod client_type_http_tests;
+
+#[cfg(test)]
 mod tests {
     use super::*;
     use crate::http::router::ProjectSlug;

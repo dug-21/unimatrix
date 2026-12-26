@@ -2,8 +2,8 @@
 
 // lifecycle.js (C2 unit, R-17) — transparent JSON-RPC proxy over http-session.
 // Forwards the client's method/params verbatim; the ONLY synthesized field is a
-// STABLE clientInfo.name on initialize (server keys audit attribution on it +
-// the transport session id — vnc-014/#4708; AC-12). Captures the negotiated
+// STABLE clientInfo.name on initialize (the server records it per session as
+// the audit attribution — vnc-014/#6196; AC-12). Captures the negotiated
 // protocolVersion at initialize for the MCP-Protocol-Version echo (G1).
 //
 // Self-heal (#830, design-review B3/C1-C3): a cloud server evicts idle sessions

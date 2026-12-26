@@ -218,10 +218,6 @@ impl SecurityGateway {
 
                 // S5: Log the warning via audit
                 self.emit_audit(AuditEvent {
-                    event_id: 0,
-                    timestamp: 0,
-                    session_id: audit_ctx.session_id.clone().unwrap_or_default(),
-                    agent_id: audit_ctx.caller_id.clone(),
                     operation: "security_scan_warning".to_string(),
                     target_ids: vec![],
                     outcome: Outcome::Success,
@@ -229,7 +225,7 @@ impl SecurityGateway {
                         "search query scan warning: {} ({})",
                         warning.category, warning.description
                     ),
-                    ..AuditEvent::default()
+                    ..audit_ctx.event_base()
                 });
 
                 Ok(Some(warning))
@@ -371,6 +367,7 @@ mod tests {
             source: AuditSource::Mcp {
                 agent_id: "test-agent".to_string(),
                 trust_level: crate::infra::registry::TrustLevel::Internal,
+                client_type: None,
             },
             caller_id: "test-agent".to_string(),
             session_id: None,

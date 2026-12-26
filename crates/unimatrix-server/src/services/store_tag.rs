@@ -143,8 +143,7 @@ impl StoreTagService {
             },
         };
 
-        // Step 2: build the audit event. session_id captured HERE, before spawn (#4388/#4389).
-        let session_id = audit_ctx.session_id.clone().unwrap_or_default();
+        // Step 2: build the audit event HERE, before spawn (#4388/#4389).
         let metadata_str =
             match build_tag_metadata(action.as_str(), &namespace, &tag, &prior_value, &new_value) {
                 Ok(s) => s,
@@ -163,17 +162,15 @@ impl StoreTagService {
             };
 
         let event = AuditEvent {
-            event_id: 0, // assigned by the sink
-            timestamp: 0,
-            session_id,
-            agent_id: audit_ctx.caller_id.clone(),
             operation: "context_tag".to_string(),
             target_ids: vec![id],
             outcome: Outcome::Success,
             detail: format!("context_tag {} on #{id}", action.as_str()),
             capability_used: "write".to_string(), // == Capability::Write audit str
+            // Shape locked (ADR-009 vnc-045, #5610): the client name goes in
+            // agent_attribution only, never in this metadata.
             metadata: metadata_str,
-            ..AuditEvent::default() // credential_type "none", agent_attribution ""
+            ..audit_ctx.event_base()
         };
 
         // Step 3: fire-and-forget AFTER commit (mirror store_correct.rs:98-102). ONE event.
