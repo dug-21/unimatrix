@@ -2,7 +2,8 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use crate::cache_perms::{
-    create_dirs, hub_parents, install, make_private, secure_dir, secure_tree, warn_if_exposed,
+    create_dirs, hub_parents, install, make_private, refuse_symlink, secure_dir, secure_tree,
+    warn_if_exposed,
 };
 use crate::error::{EmbedError, Result};
 use crate::model::{EmbeddingModel, NliModel};
@@ -66,6 +67,7 @@ fn ensure_files(
     // so are its parents (`.cache/huggingface/hub`), where it could be replaced.
     create_dirs(&hub_dir, 0o700)?;
     hub_parents(&hub_dir).for_each(secure_dir);
+    refuse_symlink(&hub_dir)?;
     make_private(&hub_dir);
     secure_tree(&hub_dir);
 
@@ -74,8 +76,8 @@ fn ensure_files(
     let (downloaded_onnx, downloaded_tokenizer) = downloaded?;
 
     // Copy from hf-hub cache to our cache directory
-    install(&downloaded_onnx, &onnx_path)?;
-    install(&downloaded_tokenizer, &tokenizer_path)?;
+    install(&hub_dir, &downloaded_onnx, &onnx_path)?;
+    install(&hub_dir, &downloaded_tokenizer, &tokenizer_path)?;
     secure_tree(&model_dir);
 
     // Validate files exist and are non-empty
@@ -222,6 +224,99 @@ mod tests {
         assert_eq!(mode(&loose), 0o644);
         assert_eq!(mode(&repo), 0o700);
         assert_eq!(mode(&model_dir.join("m.onnx")) & 0o022, 0);
+    }
+
+    /// The embedding and the NLI model: id and ONNX path in the repo.
+    #[cfg(unix)]
+    fn both_models() -> [(&'static str, &'static str); 2] {
+        let (embed, nli) = (EmbeddingModel::AllMiniLmL6V2, NliModel::NliMiniLM2L6H768Q8);
+        [
+            (embed.model_id(), embed.onnx_repo_path()),
+            (nli.model_id(), nli.onnx_repo_path()),
+        ]
+    }
+
+    /// A hub cache with a model, linked as `hf-hub` does it. Returns the repo
+    /// directory and the snapshot.
+    #[cfg(unix)]
+    fn hub_copy(hub: &Path, id: &str, onnx: &str) -> (PathBuf, PathBuf) {
+        let repo = hub.join(hf_hub::Repo::model(id.to_string()).folder_name());
+        let snapshot = repo.join("snapshots/c0ffee");
+        for dir in ["refs", "blobs"] {
+            create_dirs(&repo.join(dir), 0o755).unwrap();
+        }
+        fs::write(repo.join("refs/main"), "c0ffee").unwrap();
+        for (file, blob) in [(onnx, "b1"), ("tokenizer.json", "b2")] {
+            fs::write(repo.join("blobs").join(blob), blob).unwrap();
+            let link = snapshot.join(file);
+            create_dirs(link.parent().unwrap(), 0o755).unwrap();
+            let up = "../".repeat(2 + Path::new(file).components().count() - 1);
+            std::os::unix::fs::symlink(format!("{up}blobs/{blob}"), link).unwrap();
+        }
+        (repo, snapshot)
+    }
+
+    /// The copy is readable by all, so a planted link must not choose its source.
+    #[test]
+    #[cfg(unix)]
+    fn test_hub_link_to_a_file_outside_the_repo_is_refused() {
+        use std::os::unix::fs::{PermissionsExt, symlink};
+        for (id, onnx) in both_models() {
+            let temp = tempfile::tempdir().unwrap();
+            let hub = temp.path().join("hub");
+            let (_, snapshot) = hub_copy(&hub, id, onnx);
+            let run = |to: &str| {
+                let dir = temp.path().join(to);
+                let cache = hf_hub::Cache::new(hub.clone());
+                ensure_files(cache, dir.clone(), id, onnx, "model.onnx").map(|_| dir)
+            };
+            let good = run("control").unwrap();
+            assert_eq!(fs::read_to_string(good.join("model.onnx")).unwrap(), "b1");
+            assert_eq!(
+                fs::read_to_string(good.join("tokenizer.json")).unwrap(),
+                "b2"
+            );
+
+            let secret = temp.path().join("token");
+            fs::write(&secret, "secret").unwrap();
+            fs::set_permissions(&secret, fs::Permissions::from_mode(0o600)).unwrap();
+            // The tokenizer first: the ONNX file is installed before it.
+            for (planted, installed) in [("tokenizer.json", "tokenizer.json"), (onnx, "model.onnx")]
+            {
+                fs::remove_file(snapshot.join(planted)).unwrap();
+                symlink(&secret, snapshot.join(planted)).unwrap();
+                let err = run(installed).unwrap_err().to_string();
+                assert!(err.contains("refusing to install"), "{err}");
+                for entry in fs::read_dir(temp.path().join(installed)).unwrap() {
+                    let content = fs::read_to_string(entry.unwrap().path()).unwrap();
+                    assert_ne!(content, "secret", "{id} {planted}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn test_hub_repo_that_is_a_symlink_is_refused() {
+        use std::os::unix::fs::{PermissionsExt, symlink};
+        for (id, onnx) in both_models() {
+            let temp = tempfile::tempdir().unwrap();
+            let hub = temp.path().join("hub");
+            let (repo, _) = hub_copy(&hub, id, onnx);
+            let elsewhere = temp.path().join("elsewhere");
+            fs::rename(&repo, &elsewhere).unwrap();
+            fs::set_permissions(&elsewhere, fs::Permissions::from_mode(0o755)).unwrap();
+            symlink(&elsewhere, &repo).unwrap();
+
+            let model_dir = temp.path().join("m");
+            let cache = hf_hub::Cache::new(hub);
+            let err = ensure_files(cache, model_dir.clone(), id, onnx, "model.onnx").unwrap_err();
+
+            assert!(err.to_string().contains("it is a symlink"), "{err}");
+            assert_eq!(fs::read_dir(&model_dir).unwrap().count(), 0);
+            let mode = fs::metadata(&elsewhere).unwrap().permissions().mode() & 0o777;
+            assert_eq!(mode, 0o755, "the target is not touched");
+        }
     }
 
     #[test]
