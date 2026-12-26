@@ -220,3 +220,7 @@ keep entries=7 bytes=2023416984
 delete entries=35 bytes=9527834223
 T1-GATE ci-cache-purge PASS deleted=35 bytes=9527834223 kept=7
 ```
+
+## Rebase after Gate 3c
+
+At PR time `main` required an up-to-date branch and had moved (#1141 and its retro, `9e07c1a5`), so `feature/nan-032` was rebased onto it, without conflicts. Commit ids cited in this feature's records before that point (for example `31012bbe`, `42ac974d`, `d85ab137`, `de4210a7`) are pre-rebase ids. Under `.github/`, `scripts/ci/` and `justfile`, the rebase brought in only `scripts/ci/rust-size-baseline.json`, so no canary was repeated (K1, K2, K4, K5 not re-run for that reason). T1 run 51985973471 on the rebased `08f9c593` succeeded. The warm runs and `just t1-evidence` for the final HEAD are posted on PR #1152.
