@@ -169,5 +169,10 @@ function main([command, mode = '', ...rest]) {
   return lib.error(gate, 'usage', 'ci-cache.js usage | purge [apply] | pr-close');
 }
 
-if (require.main === module) main(process.argv.slice(2));
+if (require.main === module) {
+  // Node writes to a pipe without blocking. If the reader falls behind, the rest is queued, and the
+  // process.exit in gate-lib drops it: list and marker cut off, exit code still 0.
+  process.stdout._handle?.setBlocking?.(true);
+  main(process.argv.slice(2));
+}
 module.exports = { planPrClose, planPurge };
