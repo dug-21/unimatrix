@@ -35,6 +35,10 @@ mod sys {
         Ok(())
     }
 
+    pub(super) fn same_file(a: &Metadata, b: &Metadata) -> bool {
+        (a.dev(), a.ino()) == (b.dev(), b.ino())
+    }
+
     /// Group or others can write. In a sticky directory they cannot replace
     /// what belongs to someone else.
     pub(super) fn others_can_write(meta: &Metadata) -> bool {
@@ -68,6 +72,10 @@ mod sys {
 
     pub(super) fn give(_: &Path, _: &Metadata, _: &Metadata) -> io::Result<()> {
         Ok(())
+    }
+
+    pub(super) fn same_file(_: &Metadata, _: &Metadata) -> bool {
+        true
     }
 
     pub(super) fn others_can_write(_: &Metadata) -> bool {
@@ -108,9 +116,46 @@ pub(crate) fn create_dirs(dir: &Path, mode: u32) -> io::Result<()> {
     sys::give(dir, &fs::symlink_metadata(dir)?, &fs::metadata(parent)?)
 }
 
-/// Copy `from` to `to` through a 0644 temp file and a rename, so that `to` is
+/// Refuse a repo directory that is a symlink: it would move the boundary that
+/// [`install`] checks, and mode changes would reach a directory outside the cache.
+pub(crate) fn refuse_symlink(repo: &Path) -> io::Result<()> {
+    if fs::symlink_metadata(repo)?.is_symlink() {
+        return Err(io::Error::other(format!(
+            "refusing to use {}: it is a symlink. Remove it and download the model again",
+            repo.display()
+        )));
+    }
+    Ok(())
+}
+
+/// Open `from` if it is a regular file inside `repo` once links are resolved. In a
+/// cache others could write to, a link may lead to a private file, and the copy is
+/// readable by all. The links `hf-hub` makes from `snapshots` to `blobs` are fine.
+fn open_inside(repo: &Path, from: &Path) -> io::Result<File> {
+    let refused = || {
+        io::Error::other(format!(
+            "refusing to install {}: it is not a regular file inside {}. \
+             Delete that directory and download the model again",
+            from.display(),
+            repo.display()
+        ))
+    };
+    let real = from.canonicalize()?;
+    let meta = fs::symlink_metadata(&real)?;
+    if !real.starts_with(repo.canonicalize()?) || !meta.is_file() {
+        return Err(refused());
+    }
+    let file = File::open(&real)?;
+    if !sys::same_file(&meta, &file.metadata()?) {
+        return Err(refused()); // replaced since the check
+    }
+    Ok(file)
+}
+
+/// Copy `from`, a file of the hub directory `repo`, to `to` through a 0644 temp file and a rename, so that `to` is
 /// never writable by others and never partial.
-pub(crate) fn install(from: &Path, to: &Path) -> io::Result<()> {
+pub(crate) fn install(repo: &Path, from: &Path, to: &Path) -> io::Result<()> {
+    let mut src = open_inside(repo, from)?;
     let nanos = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map(|d| d.as_nanos())
@@ -124,8 +169,7 @@ pub(crate) fn install(from: &Path, to: &Path) -> io::Result<()> {
     options.write(true).create_new(true);
     sys::file_mode(&mut options, 0o644);
     let mut out = options.open(&tmp)?;
-    let result = File::open(from)
-        .and_then(|mut src| io::copy(&mut src, &mut out))
+    let result = io::copy(&mut src, &mut out)
         .and_then(|_| out.sync_all())
         .and_then(|()| sys::give(&tmp, &out.metadata()?, &fs::metadata(parent_of(to))?))
         .and_then(|()| fs::rename(&tmp, to));

@@ -38,13 +38,13 @@ fn test_install_replaces_writable_target_without_leftovers() {
     fs::write(&to, "").unwrap();
     chmod(&to, 0o666);
 
-    install(&from, &to).unwrap();
+    install(tmp.path(), &from, &to).unwrap();
 
     assert_eq!(fs::read_to_string(&to).unwrap(), "new");
     assert_eq!(mode(&to) & 0o022, 0);
     assert_eq!(fs::read_dir(&dir).unwrap().count(), 1);
 
-    install(&tmp.path().join("absent"), &to).unwrap_err();
+    install(tmp.path(), &tmp.path().join("absent"), &to).unwrap_err();
     assert_eq!(fs::read_to_string(&to).unwrap(), "new");
     assert_eq!(fs::read_dir(&dir).unwrap().count(), 1);
 }
@@ -130,7 +130,7 @@ fn test_files_created_by_root_belong_to_the_parent_owner() {
     create_dirs(&dir, 0o755).unwrap();
     let from = tmp.path().join("blob");
     fs::write(&from, "x").unwrap();
-    install(&from, &dir.join("model.onnx")).unwrap();
+    install(tmp.path(), &from, &dir.join("model.onnx")).unwrap();
     for path in ["a", "a/b", "a/b/model.onnx"] {
         assert_eq!(fs::metadata(tmp.path().join(path)).unwrap().uid(), 65532);
     }
