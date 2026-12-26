@@ -15,7 +15,7 @@ use std::io::{self, ErrorKind};
 use std::os::unix::fs::MetadataExt;
 use std::path::Path;
 
-use super::{db_path, per_slug_data_dir};
+use super::{PROJECT_VECTOR_DIR, db_path, per_slug_data_dir, store_dirs};
 use crate::error::ServerError;
 use crate::http::ProjectSlug;
 
@@ -81,12 +81,13 @@ fn missing_store(slug: &ProjectSlug, db: &Path) -> String {
     )
 }
 
-/// Lock every declared slug and keep those whose store exists. The files hold
+/// Lock every declared slug, correct its directory modes (#1113), and keep those whose store exists. The files hold
 /// the locks. Fails when slugs are declared and none of them can be served.
 fn prepare(
     base: &Path,
     declared: &[ProjectSlug],
 ) -> Result<(Vec<ProjectSlug>, Vec<File>), ServerError> {
+    store_dirs::secure_at_boot(base);
     let mut served = Vec::new();
     let mut locks = Vec::new();
     let mut skipped = Vec::new();
@@ -107,6 +108,8 @@ fn prepare(
                 dir.display()
             ),
             claim @ (Claim::Held(_) | Claim::Unsupported) => {
+                store_dirs::secure_at_boot(&dir);
+                store_dirs::secure_at_boot(&dir.join(PROJECT_VECTOR_DIR));
                 if db.try_exists().map_err(fatal)? {
                     served.push(slug.clone());
                     if let Claim::Held(file) = claim {

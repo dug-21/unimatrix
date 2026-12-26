@@ -254,6 +254,17 @@ fn rotate_host_token_recovers_malformed_and_fails_when_missing() {
 /// #1113: `docker exec` can run with umask 0000. The server refuses a
 /// world-writable config and then starts without HTTP.
 #[test]
+fn first_command_under_umask_0000_creates_no_writable_directory() {
+    let env = Env::new();
+    fs::remove_dir_all(env.home.join(".unimatrix")).unwrap();
+    env.run_umask_0000(&["project", "register", "gamma"]);
+    let base = env.home.join(".unimatrix");
+    assert!(base.join("gamma/vector").is_dir());
+    assert!(env.data_dir.join("vector").is_dir());
+    assert_not_writable_by_others(&base);
+}
+
+#[test]
 fn register_and_delete_under_umask_0000_write_private_configs() {
     let env = Env::new();
     let assert_private = |path: PathBuf| {
@@ -263,6 +274,8 @@ fn register_and_delete_under_umask_0000_write_private_configs() {
     env.run_umask_0000(&["project", "register", "gamma"]);
     assert_private(env.data_dir.join("config.toml"));
     assert_private(env.home.join(".unimatrix/gamma/config.toml"));
+    // A writable directory would let others replace the private files in it.
+    assert_not_writable_by_others(&env.home.join(".unimatrix"));
     env.run_umask_0000(&["project", "delete", "gamma"]);
     assert_private(env.data_dir.join("config.toml"));
     decoded(&env.bundle(&["alpha"]));

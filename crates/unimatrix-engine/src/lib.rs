@@ -21,6 +21,7 @@ pub mod effectiveness;
 pub mod event_queue;
 pub mod graph;
 pub mod project;
+pub mod state_dirs;
 pub mod transport;
 pub mod wire;
 

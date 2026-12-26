@@ -38,7 +38,7 @@
 use std::path::{Path, PathBuf};
 
 use clap::Subcommand;
-use unimatrix_core::Store;
+use unimatrix_core::{CoreError, Store};
 use unimatrix_store::PoolConfig;
 
 use crate::error::ServerError;
@@ -55,6 +55,7 @@ mod slug_guard;
 mod slug_lock;
 pub(crate) mod slug_store; // vnc-048 slug-store funnel; export/import consume it (Wave B)
 mod slug_tokens;
+mod store_dirs;
 
 pub use slug_lock::claim_for_process;
 
@@ -158,6 +159,18 @@ where
         .build()
         .map_err(|e| ServerError::Config(format!("failed to build runtime: {e}")))?;
     rt.block_on(fut)
+}
+
+/// Open the store in `dir`, which creates or migrates it, and close it again.
+fn open_once(dir: &Path) -> Result<(), ServerError> {
+    let db = db_path(dir);
+    block_projects_sync(async move {
+        let store = Store::open(&db, PoolConfig::default())
+            .await
+            .map_err(CoreError::from)?;
+        store.close().await.map_err(CoreError::from)?;
+        Ok(())
+    })
 }
 
 /// Entry point for the `project` subcommand (sync, pre-tokio — C-10).
@@ -287,7 +300,7 @@ impl ProjectRegistry {
         let dir = per_slug_data_dir(&self.base_dir, &slug);
         slug_guard::ensure_slug_dir("register", &slug, &dir)?;
         // A user whose config write would be refused must not create a store first.
-        StateOwner::recipient(&self.config_data_dir)?;
+        let owner = StateOwner::recipient(&self.config_data_dir)?;
 
         // D6 two-state: the data dir and routing registration are INDEPENDENT
         // facts; branch on BOTH, never collapse to one message.
@@ -308,18 +321,13 @@ impl ProjectRegistry {
             // RESTORE path — RE-ATTACH to the preserved store/hash chain. OPEN the
             // existing store; NEVER initialize a fresh one over it (R-05, hash chain
             // sacred). Store-first, THEN write the routing intent (ordering invariant).
-            let db = db_path(&dir);
-            let slug_label = slug.to_string();
-            block_projects_sync(async move {
-                Store::open(&db, PoolConfig::default())
-                    .await
-                    .map(|_| ())
-                    .map_err(|e| {
-                        ServerError::Config(format!(
-                            "failed to re-attach preserved store for '{slug_label}': {e}"
-                        ))
-                    })
+            store_dirs::ensure(&dir)?;
+            open_once(&dir).map_err(|e| {
+                ServerError::Config(format!(
+                    "failed to re-attach preserved store for '{slug}': {e}"
+                ))
             })?;
+            store_dirs::give_store(&dir, owner)?;
             // ADR-007: WRITE the [[projects]] routing intent atomically (was an
             // eprintln! of hand-edit instructions). Idempotent; preserves all other
             // config. Restart applies via the unchanged boot read.
@@ -339,28 +347,11 @@ impl ProjectRegistry {
         // when !data_exists, so genesis can never run over preserved data (R-05).
         // #1089: an earlier project's tokens must not open the new one.
         slug_tokens::ensure_none_active(&self.base_dir, &self.config_data_dir, &slug, &dir)?;
-        std::fs::create_dir_all(&dir).map_err(|e| {
-            ServerError::Config(format!(
-                "failed to create data dir for '{slug}' at {}: {e}",
-                dir.display()
-            ))
+        store_dirs::ensure(&dir)?;
+        open_once(&dir).map_err(|e| {
+            ServerError::Config(format!("failed to initialize store for '{slug}': {e}"))
         })?;
-        std::fs::create_dir_all(dir.join(PROJECT_VECTOR_DIR)).map_err(|e| {
-            ServerError::Config(format!("failed to create vector dir for '{slug}': {e}"))
-        })?;
-
-        let db = db_path(&dir);
-        let slug_label = slug.to_string();
-        block_projects_sync(async move {
-            Store::open(&db, PoolConfig::default())
-                .await
-                .map(|_| ())
-                .map_err(|e| {
-                    ServerError::Config(format!(
-                        "failed to initialize store for '{slug_label}': {e}"
-                    ))
-                })
-        })?;
+        store_dirs::give_store(&dir, owner)?;
 
         // ADR-007: store-first, THEN write the routing intent atomically (was an
         // eprintln! of hand-edit instructions). Same command as State B / project N.
