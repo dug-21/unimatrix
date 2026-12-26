@@ -91,3 +91,17 @@ Run 51973608307, draft PR #1149.
 ### Stopped 2026-12-26T16:39:58Z
 
 K4 has not been cancelled: the cancelled verdict would also name `negative-proof`, against the expected "no x64 id". Open: K4 cancelled state, AC-26, clean-up. All five branches, the draft PR and the queued run are left as they are.
+
+### K4 cancelled, observed 2026-12-26T16:43Z: red as required, two deviations
+
+Run 51973608307 cancelled at 16:42:14Z; verdict job 160704747559.
+
+- `T1-GATE t1-verdict FAIL results failing: build-arm64,infra-smoke-arm64,init-temp-home-arm64,node-wiring-local-arm64,parity-layer2-arm64,contract-arm64,negative-proof,negative-proof-arm64`. `t1 / t1-verdict` is red on PR #1149.
+- `just t1-evidence` exit 1, 10 blockers: the run, `build-arm64`, its six consumers, `negative-proof`, `t1-verdict`.
+- Raw `needs`: `build-arm64` and its six consumers `cancelled`, `negative-proof` `failure`, every other gate `success`. Verdict: `cache unknown (build warm, build-arm64 unknown)`.
+- **Deviation 1 (D-042):** the verdict also names x64 `negative-proof`. Flake #1150.
+- **Deviation 2 (no register row yet):** expected `build-arm64 failed: consumers skipped:` with the six ids; printed `build-arm64 failed: consumers skipped: none`. When the run is cancelled GitHub reports the consumers as `cancelled`, and `t1-verdict.js` lists only gates with the result `skipped`. Selftest VA-6 sets `build-arm64` to `cancelled` but keeps its consumers `skipped`, so it does not cover this. The exit code and the marker are right; only this information line is wrong. The filter on `skipped` is also in `main`.
+
+AC-24, repeated for K4 before the seed: 0 entries on each of the five canary refs and on `refs/pull/1149/merge`; 11 entries in total, as before.
+
+Stopped 2026-12-26T16:43:47Z before the seed because of deviation 2. Open: AC-26 and clean-up.
