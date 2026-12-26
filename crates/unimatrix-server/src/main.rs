@@ -548,8 +548,8 @@ enum Command {
 /// 3. daemon_child flag handled THIRD — setsid() before any runtime init (C-01).
 /// 4. All async paths (serve --daemon child, serve --stdio, bridge) enter Tokio last.
 fn main() -> Result<(), Box<dyn std::error::Error>> {
-    // Install panic hook that logs to stderr before aborting (vnc-010).
-    // Without this, panics in background tasks are swallowed silently.
+    unimatrix_server::infra::umask::deny_others_write(); // #1113: before any thread or file
+    // Log panics to stderr: in background tasks they are otherwise swallowed (vnc-010).
     std::panic::set_hook(Box::new(|info| {
         let payload = if let Some(s) = info.payload().downcast_ref::<&str>() {
             (*s).to_string()
