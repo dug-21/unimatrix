@@ -297,6 +297,15 @@ class MultiSlugHttpServer:
             env=self._env, capture_output=True, text=True, timeout=60, umask=umask,
         )
 
+    def cli_as_root(self, *args: str) -> subprocess.CompletedProcess:
+        """`docker exec -u 0` with umask 0000. Needs passwordless sudo."""
+        env = [f"{k}={v}" for k, v in self._env.items()]
+        return subprocess.run(
+            ["sudo", "-n", "env", *env, "sh", "-c", 'umask 0000; exec "$@"', "sh",
+             self.binary, "--project-dir", str(self._proj), *args],
+            capture_output=True, text=True, timeout=60,
+        )
+
     @property
     def config_path(self) -> Path:
         """The `config.toml` that `project register` and `project delete` edit."""

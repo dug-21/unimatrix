@@ -90,6 +90,16 @@ Labels are unique across the whole server and can never be reused.
 
 Run the commands as shown, as the server's user or as root. Any other user is refused, because the server could not read the files it would create.
 
+On a new data volume, start the server once before you run any command as root. Until then nothing shows which user the server runs as, so everything the command creates stays owned by root and the server cannot use it.
+
+If `project register` was run as root with an older version, the store belongs to root and the server does not start: `failed to open store for slug '<slug>'` with `attempt to write a readonly database`. To repair it, register the project again as root. The data and the client tokens are kept:
+
+```bash
+docker run --rm -u 0 -v <volume>:/data <image> --project-dir /data project delete <slug>
+docker run --rm -u 0 -v <volume>:/data <image> --project-dir /data project register <slug>
+docker start <container>
+```
+
 ### Tokens and `project delete`
 
 | Command | Client tokens of the project |

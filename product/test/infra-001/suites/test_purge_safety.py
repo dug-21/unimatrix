@@ -6,7 +6,9 @@ throwaway HOME, slugs {arch-a, iso-b}.
 
 from __future__ import annotations
 
+import os
 import shutil
+import subprocess
 import time
 import uuid
 from pathlib import Path
@@ -104,6 +106,63 @@ def test_delete_restart_purge_on_a_running_server_under_umask_0000(lifecycle_htt
         assert private.stat().st_mode & 0o777 == 0o600, private
     assert not srv.slug_dir(A).exists()
     assert srv.mcp_open(B, srv.issue_client_token(B))[0] == 200
+
+
+def _writable_dirs(srv) -> list[Path]:
+    base = srv.slug_dir(A).parent
+    dirs = [base, *(p for p in base.rglob("*") if p.is_dir())]
+    return [d for d in dirs if d.stat().st_mode & 0o022]
+
+
+@pytest.mark.smoke
+def test_server_corrects_writable_directories_at_boot(lifecycle_http_server):
+    """D-H13 (#1113): a project registered by an older version under umask 0000."""
+    srv = lifecycle_http_server
+    srv.halt()
+    base, slug = srv.slug_dir(A).parent, srv.slug_dir(A)
+    loose = (base, slug, slug / "vector", srv.token_path.parent / "vector")
+    for path in loose:
+        path.chmod(0o777)
+    srv.boot()
+    assert _writable_dirs(srv) == []
+    assert "could have replaced files in it" in srv.log_text()
+
+
+def test_server_can_use_a_store_registered_as_root(lifecycle_http_server):
+    """D-H13 (#1113): `docker exec -u 0 ... project register`, then a server that
+    does not run as root. Covers a new store and one an older version left to root."""
+    if os.geteuid() == 0:
+        pytest.skip("the server would run as root as well")
+    if shutil.which("sudo") is None or subprocess.run(
+        ["sudo", "-n", "true"], capture_output=True, check=False
+    ).returncode:
+        pytest.skip("needs passwordless sudo")
+    srv = lifecycle_http_server
+    srv.halt()
+    store = srv.slug_dir(A)
+
+    def register_boot_and_store() -> str:
+        r = srv.cli_as_root("project", "register", A)
+        assert r.returncode == 0, r.stderr
+        foreign = [p for p in (store, *store.rglob("*")) if p.stat().st_uid != os.geteuid()]
+        assert foreign == []
+        assert _writable_dirs(srv) == []
+        srv.boot()
+        marker = _store_entry(srv, srv.issue_client_token(A))
+        assert _entries(srv, marker) == 1
+        for sidecar in store.glob("unimatrix.db-*"):
+            assert os.access(sidecar, os.W_OK), sidecar
+        srv.halt()
+        return marker
+
+    assert _purge(srv, A).returncode == 0
+    marker = register_boot_and_store()
+
+    assert srv.cli("project", "delete", A).returncode == 0
+    owned = [store, store / "vector", *store.glob("unimatrix.db*")]
+    subprocess.run(["sudo", "-n", "chown", "0:0", *map(str, owned)], check=True)
+    register_boot_and_store()
+    assert _entries(srv, marker) == 1, "the preserved entries are still there"
 
 
 @pytest.mark.smoke

@@ -35,8 +35,12 @@ impl VectorIndex {
     /// the bug this guards (GH-824, SIGKILL mid-dump) is fully covered by
     /// temp+rename alone.
     pub fn dump(&self, dir: &Path) -> Result<()> {
-        // Create directory if needed
-        std::fs::create_dir_all(dir).map_err(|e| {
+        // Create directory if needed, never writable by others whatever the umask (#1113)
+        let mut builder = std::fs::DirBuilder::new();
+        builder.recursive(true);
+        #[cfg(unix)]
+        std::os::unix::fs::DirBuilderExt::mode(&mut builder, 0o755);
+        builder.create(dir).map_err(|e| {
             VectorError::Persistence(format!("failed to create directory {}: {e}", dir.display()))
         })?;
 

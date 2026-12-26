@@ -104,8 +104,6 @@ pub fn reconstruct_embeddings(
     // Step 5: Persist HNSW index to disk
     eprintln!("  Persisting vector index to {}...", vector_dir.display());
 
-    std::fs::create_dir_all(vector_dir)?;
-
     vector_index
         .dump(vector_dir)
         .map_err(|e| format!("failed to persist vector index: {e}"))?;

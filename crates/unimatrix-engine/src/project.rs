@@ -8,6 +8,8 @@ use std::path::{Path, PathBuf};
 
 use sha2::{Digest, Sha256};
 
+use crate::state_dirs;
+
 /// Resolved project paths for data storage.
 #[derive(Debug, Clone)]
 pub struct ProjectPaths {
@@ -142,6 +144,8 @@ pub fn compute_project_hash(project_root: &Path) -> String {
 /// defaults to `~/.unimatrix/`. Pass a tempdir here in tests to avoid
 /// leaking directories into the real home directory.
 ///
+/// Existing directories lose group and other write access (#1113).
+///
 /// Returns `ProjectPaths` with all resolved paths.
 pub fn ensure_data_directory(
     override_dir: Option<&Path>,
@@ -168,10 +172,11 @@ pub fn ensure_data_directory(
     let mcp_socket_path = data_dir.join("unimatrix-mcp.sock");
     let log_path = data_dir.join("unimatrix.log");
 
-    fs::create_dir_all(&data_dir)?;
+    state_dirs::ensure(&unimatrix_base)?;
+    state_dirs::create(&data_dir)?;
     #[cfg(unix)]
     fs::set_permissions(&data_dir, fs::Permissions::from_mode(0o700))?;
-    fs::create_dir_all(&vector_dir)?;
+    state_dirs::ensure(&vector_dir)?;
 
     Ok(ProjectPaths {
         project_root,
