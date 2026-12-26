@@ -177,8 +177,8 @@ pub async fn build_project_server(
     if !db_path.exists() {
         return Err(ServerError::Config(format!(
             "slug '{slug}' in [[projects]] is not registered (no store at {}); \
-             run `unimatrix project register {slug}` first — routing never \
-             auto-creates a project store",
+             check that the data volume is mounted or restore a backup, or run \
+             `unimatrix project register {slug}` — a store is never auto-created",
             db_path.display()
         )));
     }

@@ -305,7 +305,7 @@ fn http_block_head() -> &'static str {
         .expect("HTTP gate anchor present in main.rs (guard would pass vacuously otherwise)");
     // Bound the head region at the per-slug loop anchor so we test the prologue
     // where C4 lives, not the whole HTTP body.
-    let loop_anchor = "for slug in &project_slugs {";
+    let loop_anchor = "for slug in &served {";
     let end = MAIN_RS[start..]
         .find(loop_anchor)
         .expect("per-slug loop anchor present in main.rs HTTP block")

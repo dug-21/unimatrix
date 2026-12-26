@@ -1,0 +1,17 @@
+# Decision Register — bugfix-1121 (bundles #1122, #1123, #1131)
+
+| ID | Phase | Question | Decision | Decided-by | Source | Rationale |
+|----|-------|----------|----------|------------|--------|-----------|
+| D-001 | kickoff | Session scope | One bugfix session for #1121, #1122, #1123, #1131 in worktree `.claude/worktrees/bugfix-1121`, branch `bugfix/1121-purge-safety` | human | — | Requested at kickoff |
+| D-H01 | diagnosis | Approve diagnosis + design (F1–F10, purge order) | Approved | human | — | H1/H2/H4 checkpoint |
+| D-H02 | diagnosis | Container purge procedure change (purge refused while served; delete→restart→purge) | Accept; document + release notes | human | — | — |
+| D-H03 | diagnosis | Boot with missing store | Skip with ERROR if ≥1 project loads; fail if none | human | — | — |
+| D-H04 | diagnosis | Plain delete removes stanza | Yes; message that slug is served until restart | human | — | — |
+| D-H05 | diagnosis | Refuse all 16-hex slugs | Yes, in register and purge only | human | — | — |
+| D-H06 | diagnosis | Close #1113 in this PR | Yes; umask test covers register and delete | human | — | — |
+| D-H07 | diagnosis | F10 (local reader can hold slug lock, blocking purge) | Accept | human | — | Requires existing local read access; blocks purge only |
+| D-H08 | diagnosis | Product-review additions 1–4 | Include all four | human | — | — |
+| D-H09 | diagnosis | Follow-ups | File /health skipped-slugs and register/import slug-lock issues; label goal:personal-cloud on #1121/#1122/#1123/#1131 | human | — | — |
+| D-H10 | diagnosis | Base | Rebase onto latest origin/main (37413850) before fixes; re-verify diagnosis against #1099 vector changes | human | — | — |
+| D-H11 | fix | #1113 owner comment: model dir `{data_dir}/.cache` world-writable under umask 0000 | Add model download permissions fix to this PR; close #1113 | human | #1113 issuecomment-8067479190 | Same root cause; model-swap risk |
+| D-H12 | fix | Pre-existing world-writable model cache (ensure_model/ensure_nli_model skip existing files) | (a) Detect at load and WARN naming remedy (delete cache, re-download; chmod alone insufficient); document in docs + release notes | human | D-H11 | Covers already-exposed hosts; contract change = one WARN line |
