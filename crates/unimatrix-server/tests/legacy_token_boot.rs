@@ -1,6 +1,6 @@
 //! vnc-050 C5 boot gate: an unrecognized `UNIMATRIX_LEGACY_TOKEN_ENABLED`
 //! value fails boot (non-zero exit naming the variable) instead of falling
-//! back to compiled defaults, which would re-enable the legacy token.
+//! back to compiled defaults.
 
 use std::process::{Command, Stdio};
 

@@ -7,7 +7,7 @@
 use rmcp::RoleServer;
 use rmcp::service::RequestContext;
 
-use crate::http::principal::BearerPrincipal;
+use crate::http::principal::{BearerPrincipal, TokenMode};
 use crate::infra::registry::Capability;
 
 /// Capability ceiling for one MCP request. Empty = deny all.
@@ -35,7 +35,9 @@ fn probe(r: ProbeRecord) {
 ///
 /// - No `Parts` (stdio/UDS) → `None` (no ceiling).
 /// - `Parts` without `BearerPrincipal` → empty ceiling (auth-bypass guard).
-/// - Legacy → `None`; Scoped → `mode.capabilities()` (single C4 table).
+/// - Legacy (host token) → the `read-write` ceiling: it reaches every project,
+///   so it never carries Admin (#1088 D-006).
+/// - Scoped → `mode.capabilities()` (single C4 table).
 #[allow(clippy::question_mark)] // the else arm carries a cfg(test) probe; `?` would drop it
 pub(crate) fn ceiling_from(rc: &RequestContext<RoleServer>) -> Option<CapCeiling> {
     let Some(parts) = rc.extensions.get::<http::request::Parts>() else {
@@ -54,7 +56,7 @@ fn principal_ceiling(p: Option<&BearerPrincipal>) -> Option<CapCeiling> {
     });
     match p {
         None => Some(CapCeiling(Vec::new())),
-        Some(BearerPrincipal::Legacy) => None,
+        Some(BearerPrincipal::Legacy) => Some(CapCeiling(TokenMode::ReadWrite.capabilities())),
         Some(BearerPrincipal::Scoped { mode, .. }) => Some(CapCeiling(mode.capabilities())),
     }
 }
@@ -91,7 +93,6 @@ mod legacy_http_tests;
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::http::principal::TokenMode;
     use crate::http::router::ProjectSlug;
 
     fn scoped(mode: TokenMode) -> BearerPrincipal {
@@ -103,8 +104,10 @@ mod tests {
     }
 
     #[test]
-    fn legacy_principal_has_no_ceiling() {
-        assert_eq!(principal_ceiling(Some(&BearerPrincipal::Legacy)), None);
+    fn legacy_principal_is_limited_to_read_write() {
+        let c = principal_ceiling(Some(&BearerPrincipal::Legacy)).expect("ceiling");
+        assert_eq!(c, CapCeiling(TokenMode::ReadWrite.capabilities()));
+        assert!(!permits(Some(&c), Capability::Admin));
     }
 
     #[test]
@@ -114,7 +117,7 @@ mod tests {
 
     #[test]
     fn scoped_ceiling_uses_mode_table() {
-        for m in [TokenMode::Read, TokenMode::ReadWrite] {
+        for m in [TokenMode::Read, TokenMode::ReadWrite, TokenMode::Admin] {
             assert_eq!(
                 principal_ceiling(Some(&scoped(m))),
                 Some(CapCeiling(m.capabilities()))
@@ -124,7 +127,7 @@ mod tests {
 
     #[test]
     fn observe_and_tool_ceiling_agree_per_mode() {
-        for m in [TokenMode::Read, TokenMode::ReadWrite] {
+        for m in [TokenMode::Read, TokenMode::ReadWrite, TokenMode::Admin] {
             let p = scoped(m);
             let id = crate::http::principal::auth_identity(&p);
             assert_eq!(
@@ -158,6 +161,10 @@ mod tests {
         }
         let rw = CapCeiling(TokenMode::ReadWrite.capabilities());
         assert!(!permits(Some(&rw), Capability::Admin));
+        let admin = CapCeiling(TokenMode::Admin.capabilities());
+        for c in all {
+            assert!(permits(Some(&admin), c));
+        }
     }
 
     #[test]

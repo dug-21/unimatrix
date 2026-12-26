@@ -74,7 +74,8 @@ function run(session, deps) {
     } catch (_err) {
       // best-effort
     }
-    try { stdout.write("", () => exit(0)); } catch (_e) { exit(0); }
+    const code = init && !session.protocolVersion ? 1 : 0;
+    try { stdout.write("", () => exit(code)); } catch (_e) { exit(code); }
   });
 }
 

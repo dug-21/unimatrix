@@ -4,6 +4,9 @@
 # Stop:  docker compose down
 #
 # Client attach:    docs/client-setup.md
+# Client bundles:   docker compose exec unimatrix unimatrix --project-dir /data \
+#                     client-bundle <slug> --label <client>-<slug>
+# Upgrade 0.12.x:   docs/client-setup.md  (back up tokens.json; re-issue every bundle)
 # Cert rotation:    docs/cert-rotation.md  (rotate cert -> client-bundle -> re-init clients)
 
 services:
@@ -18,7 +21,7 @@ services:
     restart: unless-stopped
     # Container serving posture (vnc-034 / ADR-007, C3). Both knobs are env vars
     # in this file — one mechanism, one place the operator edits. Secrets are NOT
-    # here: the bearer token and TLS cert/key stay as 0600 files on the /data
+    # here: the host token, client token hashes and TLS cert/key stay as 0600 files on the /data
     # volume (NFR-05/NFR-06); env carries only the non-sensitive boolean + URL.
     environment:
       # Flip the HTTP(S) serving posture on (ADR-007). The global binary default
@@ -57,7 +60,8 @@ services:
       # unimatrix-shared: ONNX models (re-downloadable, backup optional).
       # Config: per-project config.toml lives inside the data volume.
       # Written automatically on first run. Edit via:
-      #   docker run --rm -v unimatrix-data:/data busybox vi /data/.unimatrix/<hash>/config.toml
+      #   docker run --rm -v <mount>:/data busybox vi /data/.unimatrix/<hash>/config.toml
+      #   (<mount> = the /data volume name or host path; see docs/client-setup.md)
       #
       # Bind-mount note (vnc-034 / FR-A9, AC-W1-S8): if you replace the named
       # `unimatrix-data` volume with a host bind-mount, the host directory MUST be
@@ -71,7 +75,7 @@ volumes:
     # Integrity-critical data: databases, vector indexes, config, logs.
     # Persists across container restarts. Back up frequently.
     # Backup:
-    #   docker run --rm -v unimatrix-data:/data -v $(pwd):/backup \
+    #   docker run --rm -v <mount>:/data -v $(pwd):/backup \
     #     busybox tar czf /backup/unimatrix-backup.tar.gz /data
   unimatrix-shared:
     # Re-downloadable assets: ONNX models (~166 MB).

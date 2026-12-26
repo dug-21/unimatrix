@@ -135,7 +135,8 @@ class HttpSession {
       // REF'd on purpose (not unref'd): #872 recovery runs on an idle/dormant
       // loop where an unref'd deadline never fires (#847/#848). Every terminal
       // path routes through settle() -> clearCt(), so it never leaks a handle.
-      const ct = setTimeout(() => kill("connect"), this.connectMs);
+      let phase = "connect";
+      const ct = setTimeout(() => kill(phase), this.connectMs);
       const clearCt = () => clearTimeout(ct);
       const settle = (fn, v) => { if (settled) return; settled = true; clearCt(); fn(v); };
       req.on("timeout", () => kill("idle"));
@@ -147,7 +148,8 @@ class HttpSession {
           this.exit(1);
           settle(reject, err);
         },
-        clearCt
+        // initialize: the deadline runs on to the response headers (#1081).
+        () => { if (opts && opts.isInitialize) phase = "initialize"; else clearCt(); }
       );
       req.on("response", (res) => {
         if (opts && opts.isInitialize) {
@@ -157,9 +159,7 @@ class HttpSession {
         settle(resolve, { status: res.statusCode, contentType: res.headers["content-type"] || "", res });
       });
       req.on("error", (err) => {
-        // Swallow the post-pin-mismatch destroy (no body byte written), BUT never
-        // swallow a timeout reject — gate on the error code, not `flushed` (F3).
-        if (!flushed && this.pinnedFp && err.code !== "ETIMEDOUT") return;
+        // Always settle; a pin mismatch already has (no-op).
         // CA verify failure (pre-secureConnect, zero app bytes): loud, code only.
         if (!flushed && !this.pinnedFp && isTlsVerifyCode(err.code)) {
           try { this.errOut("mcp-bridge: TLS certificate verification failed (" + err.code + ")\n"); } catch (_e) {}

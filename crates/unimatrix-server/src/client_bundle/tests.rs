@@ -1,17 +1,25 @@
 //! Unit tests for the PRIVATE helpers in [`crate::client_bundle`] (output split,
-//! token reader, route-url composition, field validators).
+//! route-url composition, field validators).
 //!
 //! Public-API tests (encode/decode/guard ordering/schema) + the C1 golden oracle
 //! live in `tests/bundle_codec.rs` (integration), mirroring the FingerprintComputer
 //! oracle precedent (`tests/fingerprint_parity.rs`). Split into this sibling file
 //! (via `#[path]`) so `client_bundle.rs` stays under the 500-line cap (C-06).
 
+use super::emit::render_output;
 use super::*;
 
 const TEST_TOKEN: &str = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
 const TEST_FP: &str = "sha256:abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789";
 const TEST_MCP_URL: &str = "https://cloud.example:8443/v1/alpha";
 const TEST_OBSERVE_URL: &str = "https://cloud.example:8443/v1/alpha/observe";
+
+const CLIENT: Issued<'static> = Issued {
+    label: "laptop-alpha",
+    mode: TokenMode::Admin,
+    headless: false,
+    project_dir: None,
+};
 
 fn alpha() -> ProjectSlug {
     ProjectSlug::try_from("alpha").unwrap()
@@ -52,7 +60,7 @@ fn test_client_bundle_stdout_is_opaque_blob_only() {
         TEST_MCP_URL,
         TEST_OBSERVE_URL,
         Some(TEST_FP),
-        None,
+        &CLIENT,
         &alpha(),
     );
     // stdout is EXACTLY the blob — no prose, no extra lines, pipeable.
@@ -76,7 +84,7 @@ fn test_client_bundle_stderr_echoes_urls_and_fp_only() {
         TEST_MCP_URL,
         TEST_OBSERVE_URL,
         Some(TEST_FP),
-        None,
+        &CLIENT,
         &alpha(),
     );
     assert!(stderr.contains(TEST_MCP_URL), "stderr must echo mcp-url");
@@ -107,7 +115,7 @@ fn test_client_bundle_token_absent_from_stdout_and_stderr() {
         TEST_MCP_URL,
         TEST_OBSERVE_URL,
         Some(TEST_FP),
-        None,
+        &CLIENT,
         &alpha(),
     );
     assert!(
@@ -124,11 +132,27 @@ fn test_client_bundle_token_absent_from_stdout_and_stderr() {
 }
 
 #[test]
+fn test_revoke_command_repeats_project_dir() {
+    let cmd = |d: &'static str| {
+        Issued {
+            project_dir: Some(Path::new(d)),
+            ..CLIENT
+        }
+        .revoke_command(&alpha())
+    };
+    assert_eq!(
+        cmd("/data"),
+        "unimatrix --project-dir /data client-bundle alpha --revoke laptop-alpha"
+    );
+    assert!(cmd("/my data/x").contains("--project-dir '/my data/x' client-bundle"));
+}
+
+#[test]
 fn test_client_bundle_edit_me_placeholder_visible_on_stderr() {
     let mcp = "https://<EDIT-ME>:8443/v1/alpha";
     let obs = "https://<EDIT-ME>:8443/v1/alpha/observe";
     let blob = encode_bundle(BUNDLE_VERSION, mcp, obs, TEST_TOKEN, Some(TEST_FP)).unwrap();
-    let (_stdout, stderr) = render_output(&blob, mcp, obs, Some(TEST_FP), None, &alpha());
+    let (_stdout, stderr) = render_output(&blob, mcp, obs, Some(TEST_FP), &CLIENT, &alpha());
     assert!(
         stderr.contains("<EDIT-ME>"),
         "placeholder must be visible on stderr"
@@ -136,6 +160,11 @@ fn test_client_bundle_edit_me_placeholder_visible_on_stderr() {
     assert!(
         stderr.contains("WARNING"),
         "placeholder must carry a warning"
+    );
+    let warning = stderr.lines().find(|l| l.contains("WARNING")).unwrap();
+    assert!(
+        warning.contains("unimatrix client-bundle alpha --revoke laptop-alpha"),
+        "the warning says how to revoke the issued token: {warning}"
     );
 }
 
@@ -158,32 +187,6 @@ fn test_run_client_bundle_rejects_invalid_slug() {
         "error must name the slug problem: {msg}"
     );
     // The error path returns BEFORE any data-dir / token / cert read.
-}
-
-// --- read_token_hex (token file handling) ---
-
-#[test]
-fn test_read_token_hex_valid_lowercases_and_trims() {
-    let tmp = tempfile::TempDir::new().unwrap();
-    let upper = "AB".repeat(32); // 64 uppercase hex
-    std::fs::write(tmp.path().join("token"), format!("{upper}\n")).unwrap();
-    let got = read_token_hex(tmp.path()).unwrap();
-    assert_eq!(got, upper.to_ascii_lowercase());
-    assert!(is_token(&got));
-}
-
-#[test]
-fn test_read_token_hex_missing_file_errors() {
-    let tmp = tempfile::TempDir::new().unwrap();
-    let err = read_token_hex(tmp.path()).unwrap_err();
-    assert!(format!("{err}").contains("token"));
-}
-
-#[test]
-fn test_read_token_hex_wrong_length_errors() {
-    let tmp = tempfile::TempDir::new().unwrap();
-    std::fs::write(tmp.path().join("token"), "abc").unwrap();
-    assert!(read_token_hex(tmp.path()).is_err());
 }
 
 // --- field validators (is_token / is_fingerprint) ---
@@ -215,7 +218,12 @@ fn test_render_output_ca_trust_and_minted_echo() {
         TEST_MCP_URL,
         TEST_OBSERVE_URL,
         None,
-        Some(("ci-bot", TokenMode::Read)),
+        &Issued {
+            label: "ci-bot",
+            mode: TokenMode::Read,
+            headless: true,
+            project_dir: None,
+        },
         &alpha(),
     );
     assert_eq!(stdout, blob);

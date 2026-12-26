@@ -81,11 +81,14 @@ cleanup() {
 }
 trap cleanup EXIT
 
+# shellcheck source=product/test/infra-001/scripts/gate-credentials-lib.sh
+. "$(dirname "${BASH_SOURCE[0]}")/gate-credentials-lib.sh"
+
 # busybox is unpinned here; digest-pinning for all release-gate smoke sidecars (incl. this embed lane) is tracked by #793 (harden(nan-019)).
 # busybox sidecar with the SHARED volume mounted read-only — for distroless
 # filesystem inspection of the downloaded model files.
 shared() { docker run --rm -v "$SVOL:/shared:ro" busybox "$@"; }
-# busybox sidecar with the DATA volume mounted read-only — for token/cert pull.
+# busybox sidecar with the DATA volume mounted read-only — for the cert pull.
 data_ro() { docker run --rm -v "$DVOL:/data:ro" busybox "$@"; }
 
 # -- Parse the COMPOSE-DECLARED /shared mount mode (load-bearing) ------------
@@ -152,14 +155,13 @@ while ! docker logs "$CNAME" 2>&1 | grep -q "HTTP transport active"; do
 done
 log "HTTP transport active. PASS gate 1 (listener up — NOTE: this is liveness, NOT the embed assertion)"
 
-# -- Pull token + cert from the data volume for a cert-pinned, authed POST --
+# -- Cert from the data volume, token from client-bundle, for an authed POST --
 HASH_DIR="$(data_ro sh -c 'ls -d /data/.unimatrix/*/ 2>/dev/null | while read d; do [ -f "$d/token" ] && echo "$d"; done | head -1')"
 HASH_DIR="${HASH_DIR%/}"
 [ -n "$HASH_DIR" ] || fail "could not locate the path-hash data dir (no token found)"
 TMP="$(mktemp -d)"
-data_ro cat "$HASH_DIR/token" > "$TMP/token"
 data_ro cat "$HASH_DIR/tls/cert.pem" > "$TMP/cert.pem"
-TOKEN="$(tr -d '\r\n' < "$TMP/token")"
+TOKEN="$(issue_token "$SLUG" "smoke-$SLUG")" || fail "client-bundle failed in the running container"
 [ -n "$TOKEN" ] || fail "empty bearer token"
 [ -s "$TMP/cert.pem" ] || fail "empty TLS cert"
 

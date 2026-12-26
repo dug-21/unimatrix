@@ -21,7 +21,9 @@ use crate::http::principal::BearerPrincipal;
 use crate::infra::registry::{Capability, TrustLevel};
 use crate::mcp::identity::ResolvedIdentity;
 
+mod refusal;
 mod scoped;
+use refusal::RefusalLog;
 pub(crate) use scoped::TokenTableValidator;
 
 /// Credential type written to audit logs for HTTP bearer-token callers (ADR-006).
@@ -161,33 +163,32 @@ impl StaticTokenValidator {
 #[derive(Debug, Clone)]
 pub struct StaticTokenAuthLayer {
     validator: Arc<dyn BearerValidator>,
+    refusals: Arc<RefusalLog>,
 }
 
 impl StaticTokenAuthLayer {
     /// Create a new auth layer from raw 32-byte token.
     pub fn new(token_bytes: [u8; 32]) -> Self {
-        Self {
-            validator: Arc::new(StaticTokenValidator::new(token_bytes)),
-        }
+        Self::with_validator(Arc::new(StaticTokenValidator::new(token_bytes)))
     }
 
-    /// Boot constructor (vnc-050 C2): legacy token + `{data_dir}/tokens.json`
-    /// scoped table. `pub` because the binary crate cannot name the
+    /// Boot constructor (vnc-050 C2): `{data_dir}/token` (host token, refused
+    /// unless `legacy_enabled`) + `{data_dir}/tokens.json` scoped table. Both
+    /// files are re-read when they change. `pub` because the binary crate cannot name the
     /// crate-private `TokenTableValidator`/`TokenTable` types.
-    pub fn with_token_table(
-        legacy: [u8; 32],
-        data_dir: &std::path::Path,
-        legacy_enabled: bool,
-    ) -> Self {
-        let table = Arc::new(crate::http::token_table::TokenTable::open(data_dir));
-        Self::with_validator(Arc::new(
-            TokenTableValidator::new(Some(legacy), table).with_legacy_enabled(legacy_enabled),
-        ))
+    pub fn with_token_table(data_dir: &std::path::Path, legacy_enabled: bool) -> Self {
+        Self::with_validator(Arc::new(TokenTableValidator::open(
+            data_dir,
+            legacy_enabled,
+        )))
     }
 
     /// Create an auth layer over an arbitrary validator (vnc-050).
     pub(crate) fn with_validator(validator: Arc<dyn BearerValidator>) -> Self {
-        Self { validator }
+        Self {
+            validator,
+            refusals: Arc::default(),
+        }
     }
 }
 
@@ -198,6 +199,7 @@ impl<S> Layer<S> for StaticTokenAuthLayer {
         StaticTokenAuth {
             inner,
             validator: Arc::clone(&self.validator),
+            refusals: Arc::clone(&self.refusals),
         }
     }
 }
@@ -211,6 +213,7 @@ impl<S> Layer<S> for StaticTokenAuthLayer {
 pub struct StaticTokenAuth<S> {
     inner: S,
     validator: Arc<dyn BearerValidator>,
+    refusals: Arc<RefusalLog>,
 }
 
 impl<S, ReqBody> Service<Request<ReqBody>> for StaticTokenAuth<S>
@@ -277,6 +280,7 @@ where
 
         // --- VALIDATE TOKEN ---
         let validator = Arc::clone(&self.validator);
+        let refusals = Arc::clone(&self.refusals);
         // Clone inner service per tower convention (call consumes readiness).
         let mut inner = self.inner.clone();
         // Swap so self retains the clone and the moved `inner` is the ready one.
@@ -294,6 +298,7 @@ where
                     inner.call(request).await
                 }
                 Err(AuthError::LegacyDisabled) => {
+                    refusals.record(request.uri().path());
                     Ok(unauthorized_with(r#"{"error":"legacy token disabled"}"#))
                 }
                 Err(_) => {

@@ -38,7 +38,8 @@ use tempfile::TempDir;
 use unimatrix_server::client_bundle::{Bundle, decode_bundle};
 use unimatrix_server::http::{fingerprint_leaf_der, leaf_der_from_pem, load_or_generate_cert};
 
-/// 64 lowercase-hex synthetic bearer token (NOT a provider-shaped secret — lesson #4792).
+/// The host token the server generated at first boot; no bundle may carry it.
+/// 64 lowercase-hex synthetic (NOT a provider-shaped secret — lesson #4792).
 const SYNTH_TOKEN: &str = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
 
 const PUBLIC_URL: &str = "https://cloud.example:8443";
@@ -95,6 +96,11 @@ fn provision(home: &Path, project_root: &Path) -> (PathBuf, Vec<u8>) {
 
     // Token file: the http::token format (hex, optional trailing newline tolerated).
     fs::write(data_dir.join("token"), SYNTH_TOKEN).expect("write token");
+    fs::write(
+        data_dir.join("config.toml"),
+        format!("[[projects]]\nslug = \"{SLUG}\"\n"),
+    )
+    .expect("register project");
 
     // Served cert via the production provisioner (writes tls/{cert,key}.pem, key 0600).
     let (cert_pem, _key_pem) =
@@ -119,6 +125,8 @@ fn run_client_bundle(home: &Path, project_root: &Path) -> (String, String) {
         .env("UNIMATRIX_PUBLIC_URL", PUBLIC_URL)
         // Keep any developer RUST_LOG out of the captured stderr assertion surface.
         .env_remove("RUST_LOG")
+        .env_remove("UNIMATRIX_CONFIG")
+        .env_remove("UNIMATRIX_LEGACY_TOKEN_ENABLED")
         .output()
         .expect("spawn unimatrix client-bundle");
 
@@ -200,19 +208,16 @@ fn test_e2e_token_absent_from_stdout_and_stderr() {
 
     let (stdout, stderr) = run_client_bundle(tmp.path(), &project);
 
-    // The token NEVER appears verbatim in EITHER stream — it lives only inside the
-    // base64url blob (which is not the literal hex). Captured from the real fds.
-    assert!(
-        !stdout.contains(SYNTH_TOKEN),
-        "token hex must NOT appear verbatim in stdout"
-    );
-    assert!(
-        !stderr.contains(SYNTH_TOKEN),
-        "token hex must NOT appear in stderr"
-    );
-
     // stdout is the opaque blob ONLY (one line). stderr carries the URL + fp echo.
     let blob = blob_line(&stdout);
+    let bundle = decode_bundle(&blob).expect("decode blob");
+
+    // Neither the bundle's token nor the host token appears verbatim in EITHER
+    // stream — the former lives only inside the base64url blob. Real fds.
+    for token in [bundle.token.as_str(), SYNTH_TOKEN] {
+        assert!(!stdout.contains(token), "token hex verbatim in stdout");
+        assert!(!stderr.contains(token), "token hex in stderr");
+    }
     assert!(
         stderr.contains(&expected_mcp_url()),
         "stderr echoes the mcp-url"
@@ -222,11 +227,9 @@ fn test_e2e_token_absent_from_stdout_and_stderr() {
         "stderr echoes the observe-url"
     );
 
-    // The blob DOES encode the token (round-trip proves it is carried, just not leaked).
-    let bundle = decode_bundle(&blob).expect("decode blob");
-    assert_eq!(
+    assert_ne!(
         bundle.token, SYNTH_TOKEN,
-        "token round-trips inside the blob only"
+        "a bundle never carries the host token (#1088)"
     );
     assert!(
         stderr.contains(bundle.fp.as_deref().expect("pinned")),
@@ -252,7 +255,7 @@ fn test_e2e_emitted_blob_round_trips() {
     assert_eq!(bundle.v, 2);
     assert_eq!(bundle.mcp_url, expected_mcp_url());
     assert_eq!(bundle.observe_url, expected_observe_url());
-    assert_eq!(bundle.token, SYNTH_TOKEN);
+    assert_eq!(bundle.token.len(), 64);
     assert_eq!(bundle.fp, Some(fingerprint_leaf_der(&served_der)));
 }
 

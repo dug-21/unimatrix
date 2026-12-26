@@ -6,8 +6,6 @@
 //! that exists but does not parse fails closed — no last-good snapshot.
 
 use std::collections::HashSet;
-use std::io;
-use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 use std::sync::RwLock;
 
@@ -15,6 +13,7 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use subtle::{Choice, ConditionallySelectable, ConstantTimeEq};
 
+use crate::http::file_stamp::Stamp;
 use crate::http::principal::TokenMode;
 use crate::http::router::ProjectSlug;
 
@@ -44,6 +43,7 @@ pub(crate) struct TokenRecord {
 pub(crate) enum ModeWire {
     Read,
     ReadWrite,
+    Admin,
 }
 
 impl From<ModeWire> for TokenMode {
@@ -51,6 +51,7 @@ impl From<ModeWire> for TokenMode {
         match m {
             ModeWire::Read => TokenMode::Read,
             ModeWire::ReadWrite => TokenMode::ReadWrite,
+            ModeWire::Admin => TokenMode::Admin,
         }
     }
 }
@@ -80,13 +81,6 @@ impl std::fmt::Display for ParseError {
     }
 }
 
-#[derive(Debug, PartialEq, Eq, Clone, Copy)]
-struct Stamp {
-    mtime_ns: i128,
-    len: u64,
-    inode: u64,
-}
-
 #[derive(Debug)]
 enum SnapshotState {
     Missing,
@@ -98,6 +92,13 @@ enum SnapshotState {
 struct Snapshot {
     stamp: Option<Stamp>,
     state: SnapshotState,
+}
+
+impl Snapshot {
+    /// The last stat/read failed, as opposed to a file that did not parse.
+    fn is_io_failure(&self) -> bool {
+        self.stamp.is_none() && matches!(self.state, SnapshotState::Corrupt)
+    }
 }
 
 /// Label grammar `^[a-z0-9][a-z0-9-]{0,62}$` — identical to `ProjectSlug`.
@@ -181,72 +182,67 @@ impl TokenTable {
         self.data_dir.join(TOKENS_FILE)
     }
 
-    fn stat_stamp(&self) -> Result<Option<Stamp>, io::Error> {
-        match std::fs::metadata(self.path()) {
-            Ok(m) => Ok(Some(Stamp {
-                mtime_ns: i128::from(m.mtime()) * 1_000_000_000 + i128::from(m.mtime_nsec()),
-                len: m.len(),
-                inode: m.ino(),
-            })),
-            Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(None),
-            Err(e) => Err(e),
-        }
-    }
-
-    /// Reload the snapshot iff the file stamp changed.
+    /// Reload the snapshot iff the file stamp changed or the last stat/read
+    /// failed. The file is read under the write lock, so a slow reader can
+    /// never replace a newer snapshot with older content.
     fn refresh(&self) {
-        let stamp = match self.stat_stamp() {
-            Ok(s) => s,
-            Err(e) => {
-                let mut w = self.snap.write().unwrap_or_else(|p| p.into_inner());
-                let already = w.stamp.is_none() && matches!(w.state, SnapshotState::Corrupt);
-                *w = Snapshot {
-                    stamp: None,
-                    state: SnapshotState::Corrupt,
-                };
-                if !already {
-                    tracing::error!(error = %e, "tokens.json stat failed; scoped tokens fail closed");
-                }
-                return;
-            }
-        };
-        {
+        let stamp = Stamp::of(&self.path());
+        if let Ok(s) = &stamp {
             let r = self.snap.read().unwrap_or_else(|p| p.into_inner());
-            let stat_err_state = r.stamp.is_none() && matches!(r.state, SnapshotState::Corrupt);
-            if r.stamp == stamp && !stat_err_state {
+            if r.stamp == *s && !r.is_io_failure() {
                 return;
             }
         }
         let mut w = self.snap.write().unwrap_or_else(|p| p.into_inner());
-        let stat_err_state = w.stamp.is_none() && matches!(w.state, SnapshotState::Corrupt);
-        if w.stamp == stamp && !stat_err_state {
+        if let Ok(s) = &stamp
+            && w.stamp == *s
+            && !w.is_io_failure()
+        {
             return; // another thread reloaded
         }
-        *w = match stamp {
-            None => Snapshot {
+        let loaded = stamp.and_then(|s| match s {
+            None => Ok(None),
+            Some(st) => std::fs::read(self.path()).map(|b| Some((st, b))),
+        });
+        *w = match loaded {
+            Ok(None) => Snapshot {
                 stamp: None,
                 state: SnapshotState::Missing,
             },
-            Some(st) => {
-                let parsed = std::fs::read(self.path())
-                    .map_err(|e| ParseError(format!("read failed: {e}")))
-                    .and_then(|b| parse_file(&b));
-                match parsed {
-                    Ok(entries) => Snapshot {
-                        stamp: Some(st),
-                        state: SnapshotState::Loaded(entries),
-                    },
+            Ok(Some((st, bytes))) => Snapshot {
+                stamp: Some(st),
+                state: match parse_file(&bytes) {
+                    Ok(entries) => SnapshotState::Loaded(entries),
                     Err(e) => {
                         // Logged once per stamp: only reached on a stamp change.
                         tracing::error!(reason = %e, "tokens.json invalid; scoped tokens fail closed");
-                        Snapshot {
-                            stamp: Some(st),
-                            state: SnapshotState::Corrupt,
-                        }
+                        SnapshotState::Corrupt
                     }
+                },
+            },
+            Err(e) => {
+                // No stamp, so the next request retries: `chown`/`chmod` repair
+                // a file without changing its stamp. Logged once.
+                if !w.is_io_failure() {
+                    tracing::error!(error = %e, "tokens.json unreadable; scoped tokens fail closed");
+                }
+                Snapshot {
+                    stamp: None,
+                    state: SnapshotState::Corrupt,
                 }
             }
         };
+    }
+
+    /// Whether an active (not revoked) token is bound to `slug`.
+    pub(crate) fn has_active_token(&self, slug: &ProjectSlug) -> bool {
+        self.refresh();
+        match &self.snap.read().unwrap_or_else(|p| p.into_inner()).state {
+            SnapshotState::Loaded(e) => e
+                .iter()
+                .any(|pe| !pe.entry.revoked && pe.entry.allowed_slugs.contains(slug)),
+            SnapshotState::Missing | SnapshotState::Corrupt => false,
+        }
     }
 
     /// Single scan loop body: constant-time compare against EVERY entry,
@@ -293,7 +289,7 @@ mod write;
 #[allow(unused_imports)] // rationale: consumed by C7 `client-bundle tokens list` (W2).
 pub(crate) use write::EntryView;
 
-/// Test seam (OVERVIEW §Test-Only Seams): called by `atomic_write` right
+/// Test seam (OVERVIEW §Test-Only Seams): called by `StateWriter::replace` right
 /// after the tmp file is created, before any bytes are written.
 #[cfg(test)]
 #[allow(clippy::type_complexity)]

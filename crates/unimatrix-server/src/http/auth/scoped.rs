@@ -5,34 +5,67 @@
 //! match is indistinguishable from an unknown token.
 
 use std::future::Future;
+use std::path::Path;
 use std::pin::Pin;
 use std::sync::Arc;
 
 use subtle::ConstantTimeEq;
 
 use super::{AuthError, BearerValidator, PrincipalFuture};
+use crate::http::host_token::HostTokenFile;
 use crate::http::principal::{BearerPrincipal, auth_identity};
 use crate::http::token_table::TokenTable;
 use crate::mcp::identity::ResolvedIdentity;
 
+/// Where the host ("legacy") token comes from.
+#[derive(Debug)]
+enum HostTokenSource {
+    /// `{data_dir}/token`, re-read when it changes (rotation needs no restart).
+    File(HostTokenFile),
+    #[cfg(test)]
+    Fixed(Option<[u8; 32]>),
+}
+
+impl HostTokenSource {
+    fn current(&self) -> Option<[u8; 32]> {
+        match self {
+            HostTokenSource::File(f) => f.current(),
+            #[cfg(test)]
+            HostTokenSource::Fixed(t) => *t,
+        }
+    }
+}
+
 /// Validator over the legacy token and `tokens.json`.
 #[derive(Debug)]
 pub(crate) struct TokenTableValidator {
-    legacy: Option<[u8; 32]>,
+    legacy: HostTokenSource,
     legacy_enabled: bool,
     table: Arc<TokenTable>,
 }
 
 impl TokenTableValidator {
+    /// Production validator over both credential files in `data_dir`. When the
+    /// host token is not enabled, presenting it yields `LegacyDisabled`.
+    pub(crate) fn open(data_dir: &Path, legacy_enabled: bool) -> Self {
+        Self {
+            legacy: HostTokenSource::File(HostTokenFile::open(data_dir)),
+            legacy_enabled,
+            table: Arc::new(TokenTable::open(data_dir)),
+        }
+    }
+
+    /// Fixed, enabled host token over an existing table.
+    #[cfg(test)]
     pub(crate) fn new(legacy: Option<[u8; 32]>, table: Arc<TokenTable>) -> Self {
         Self {
-            legacy,
+            legacy: HostTokenSource::Fixed(legacy),
             legacy_enabled: true,
             table,
         }
     }
 
-    /// Disable the legacy token (FR-11); a match then yields `LegacyDisabled`.
+    #[cfg(test)]
     pub(crate) fn with_legacy_enabled(mut self, enabled: bool) -> Self {
         self.legacy_enabled = enabled;
         self
@@ -44,7 +77,7 @@ impl TokenTableValidator {
         let presented: [u8; 32] = bytes.try_into().map_err(|_| AuthError::InvalidToken)?;
 
         // (1) legacy compare — always computed, even when disabled.
-        let legacy_match: bool = match &self.legacy {
+        let legacy_match: bool = match self.legacy.current() {
             Some(l) => l.ct_eq(&presented).into(),
             None => false,
         };

@@ -21,11 +21,13 @@ pub(crate) const CREDENTIAL_TYPE_SCOPED_TOKEN: &str = "scoped_token";
 /// Agent id of the legacy static bearer token (unchanged from vnc-021).
 const LEGACY_AGENT_ID: &str = "http-bearer";
 
-/// Scoped-token mode. Never grants `Admin`.
+/// Scoped-token mode. Only `Admin` admits the `Admin` capability, and only the
+/// default `client-bundle` action issues it (#1088).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum TokenMode {
     Read,
     ReadWrite,
+    Admin,
 }
 
 impl TokenMode {
@@ -39,6 +41,11 @@ impl TokenMode {
                 Capability::Search,
                 Capability::SessionWrite,
             ],
+            TokenMode::Admin => {
+                let mut caps = TokenMode::ReadWrite.capabilities();
+                caps.push(Capability::Admin);
+                caps
+            }
         }
     }
 
@@ -49,6 +56,7 @@ impl TokenMode {
         match self {
             TokenMode::Read => "read",
             TokenMode::ReadWrite => "read-write",
+            TokenMode::Admin => "admin",
         }
     }
 
@@ -57,6 +65,7 @@ impl TokenMode {
         match s {
             "read" => Some(TokenMode::Read),
             "read-write" => Some(TokenMode::ReadWrite),
+            "admin" => Some(TokenMode::Admin),
             _ => None,
         }
     }
@@ -217,12 +226,19 @@ mod tests {
     }
 
     #[test]
+    fn admin_mode_is_read_write_plus_admin() {
+        let mut want = TokenMode::ReadWrite.capabilities();
+        want.push(Capability::Admin);
+        assert_eq!(TokenMode::Admin.capabilities(), want);
+    }
+
+    #[test]
     fn wire_round_trip() {
-        for m in [TokenMode::Read, TokenMode::ReadWrite] {
+        for m in [TokenMode::Read, TokenMode::ReadWrite, TokenMode::Admin] {
             assert_eq!(TokenMode::parse_wire(m.as_wire()), Some(m));
         }
         assert_eq!(TokenMode::parse_wire("READ"), None);
-        assert_eq!(TokenMode::parse_wire("admin"), None);
+        assert_eq!(TokenMode::parse_wire("owner"), None);
     }
 
     #[test]
