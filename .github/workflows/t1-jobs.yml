@@ -33,7 +33,7 @@ jobs:
       - uses: ./.github/actions/t1-provision
         with:
           node: 'true'
-          node-version: '20'
+          node-version: '24'
           prune-noncode: 'false'
       - id: classify
         env:
@@ -209,7 +209,7 @@ jobs:
         with:
           ort: 'true'
           node: 'true'
-          node-version: '20'
+          node-version: '24'
           binary: 'true'
       - run: just init-temp-home
 
@@ -230,7 +230,7 @@ jobs:
         with:
           ort: 'true'
           node: 'true'
-          node-version: '20'
+          node-version: '24'
           binary: 'true'
       - run: just node-wiring-local
 
@@ -251,7 +251,7 @@ jobs:
         with:
           ort: 'true'
           node: 'true'
-          node-version: '20'
+          node-version: '24'
           binary: 'true'
       - run: just parity-layer2
 
@@ -302,7 +302,7 @@ jobs:
           python: 'true'
           model: 'true'
           node: 'true'
-          node-version: '20'
+          node-version: '24'
           binary: 'true'
       - if: steps.scope.outputs.run == 'true'
         run: just negative-proof
@@ -357,7 +357,7 @@ jobs:
       - uses: ./.github/actions/t1-provision
         with:
           node: 'true'
-          node-version: '20'
+          node-version: '24'
       - run: just size-ratchet
 
   ci-selftest:
@@ -377,7 +377,7 @@ jobs:
       - uses: ./.github/actions/t1-provision
         with:
           node: 'true'
-          node-version: '20'
+          node-version: '24'
       - run: just ci-selftest
 
   # ---------------------------------------------------------------- Node client (Linux and Windows; macOS is in t1-macos.yml)
@@ -391,7 +391,7 @@ jobs:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, windows-latest]
-        node: ['18', '20', '22', '24']
+        node: ['22', '24']
     outputs:
       gate: node-hook-client
       mode: gating
@@ -415,7 +415,7 @@ jobs:
       fail-fast: false
       matrix:
         os: [ubuntu-latest]
-        node: ['18', '20', '22', '24']
+        node: ['22', '24']
     outputs:
       gate: node-package
       mode: gating
@@ -445,7 +445,7 @@ jobs:
       - uses: ./.github/actions/t1-provision
         with:
           node: 'true'
-          node-version: '20'
+          node-version: '24'
       - run: just node-zero-deps
       - run: just node-size
       - run: just node-audit-suites
@@ -461,7 +461,7 @@ jobs:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, windows-latest]
-        node: ['20', '24']
+        node: ['22', '24']
     outputs:
       gate: node-wiring-e2e
       mode: gating
@@ -546,7 +546,7 @@ jobs:
       - uses: ./.github/actions/t1-provision
         with:
           node: 'true'
-          node-version: '20'
+          node-version: '24'
           prune-noncode: 'false'
       - env:
           T1_NEEDS: ${{ toJSON(needs) }}

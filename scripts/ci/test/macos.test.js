@@ -47,7 +47,7 @@ test('MW-03, MW-04, MW-05, MW-11 cancelled, abandoned or skipped on code -> miss
       ['code', 'missing', true, 'cancelled before provisioning (unassigned or superseded)']);
     const failed = outcome('true', result, ['success', 'failure'], '');
     assert.deepStrictEqual(short(failed), ['code', 'missing', true]);
-    assert.strictEqual(failed.reason, 'cancelled after start (superseded, timed out or cancelled); failed: node=18 node-package');
+    assert.strictEqual(failed.reason, 'cancelled after start (superseded, timed out or cancelled); failed: node=22 node-package');
     assert.strictEqual(failed.legs[1].outcome, 'failure');
     assert.deepStrictEqual(short(outcome('true', result, [])), ['code', 'missing', true]);
   }
@@ -55,14 +55,14 @@ test('MW-03, MW-04, MW-05, MW-11 cancelled, abandoned or skipped on code -> miss
 
 test('MW-06 finished with a failed leg -> failed, with the legs that did not run', () => {
   const v = outcome('true', 'failure', ['failure', '']);
-  assert.deepStrictEqual([...short(v), v.reason], ['code', 'failed', true, 'failed: node=18 node-hook-client; not run: node=18 node-package']);
+  assert.deepStrictEqual([...short(v), v.reason], ['code', 'failed', true, 'failed: node=22 node-hook-client; not run: node=22 node-package']);
 });
 
 test('MW-07, MW-27 a leg that did not run -> missing', () => {
   for (const raw of ['', 'not-run', 'skipped', 'cancelled', undefined]) {
     for (const result of ['success', 'failure']) {
       const v = outcome('true', result, [raw]);
-      assert.deepStrictEqual([...short(v), v.reason], ['code', 'missing', true, 'not run: node=18 node-hook-client']);
+      assert.deepStrictEqual([...short(v), v.reason], ['code', 'missing', true, 'not run: node=22 node-hook-client']);
     }
   }
 });
@@ -93,7 +93,7 @@ test('property: exactly one input shape passes', () => {
         for (const a of raws) {
           for (const b of raws) {
             const v = macosOutcome({ scope: { result, code }, job: { result: job, started: 'success' },
-              legs: [{ node: '18', suite: 'x', raw: a }, { node: '20', suite: 'x', raw: b }] });
+              legs: [{ node: '22', suite: 'x', raw: a }, { node: '24', suite: 'x', raw: b }] });
             if (v.outcome === 'passed') passed.push([result, code, job, a, b]);
             assert.strictEqual(v.red, !(v.outcome === 'passed' || v.reason === NOT_REQUIRED));
           }
@@ -129,7 +129,22 @@ test('MW-10, MW-11b record: every field, every registry leg, the head SHA', () =
   assert.ok(!Number.isNaN(Date.parse(at)));
   assert.deepStrictEqual(rest, { version: 1, macos_run_id: '7', attempt: 2, sha: SHA, event: 'push', ref: 'refs/heads/f',
     scope: 'code', outcome: 'passed', reason: '', legs: LEGS.map((l) => ({ ...l, outcome: 'success' })) });
-  assert.ok(r.summary.includes('| 22 | success | success | - | success |'), r.summary);
+  assert.ok(r.summary.includes('| 22 | success | success | success | success |'), r.summary);
+  assert.ok(r.summary.includes('| 24 | success | success | success | - |'), r.summary);
+});
+
+test('MA-1, MA-3 output names; an empty wiring output of leg 22 reads as missing', () => {
+  const names = ['n22_node-hook-client', 'n22_node-package', 'n22_node-wiring-e2e', 'n22_latency',
+    'n24_node-hook-client', 'n24_node-package', 'n24_node-wiring-e2e'];
+  assert.deepStrictEqual(LEGS.map((l) => `n${l.node}_${l.suite}`), names);
+  const run = (blank) => {
+    const outputs = { started: 'success', ...Object.fromEntries(names.map((n) => [n, n === blank ? '' : 'success'])) };
+    return report({ env: { T1_NEEDS: JSON.stringify({ scope: { result: 'success', outputs: { code: 'true' } }, 'macos-remote': { result: 'success', outputs } }) } });
+  };
+  assert.strictEqual(run().record.outcome, 'passed');
+  const r = run('n22_node-wiring-e2e');
+  assert.strictEqual(r.code, 1);
+  assert.deepStrictEqual([r.record.outcome, r.record.reason], ['missing', 'not run: node=22 node-wiring-e2e']);
 });
 
 test('MW-02 report: the exact non-code wording, green', () => {
@@ -218,7 +233,7 @@ test('MW-15 passed 0, failed 1, missing 1, non-code 3', () => {
   assert.deepStrictEqual([ok.code, ok.last], [0, `T1-GATE t1-macos-status PASS run=7 attempt=2 sha=${SHA}`]);
   const failed = status(seven(report({ raw: 'failure', result: 'failure' }).record));
   assert.strictEqual(failed.code, 1);
-  assert.match(failed.last, /FAIL failed run=7 .*failed: node=18 node-hook-client/);
+  assert.match(failed.last, /FAIL failed run=7 .*failed: node=22 node-hook-client/);
   const missing = status(seven(report({ result: 'cancelled', started: '' }).record));
   assert.strictEqual(missing.code, 1);
   assert.match(missing.last, /FAIL missing run=7 .*cancelled before provisioning/);
@@ -253,6 +268,15 @@ test('MW-15 a record that is malformed or not of this run is not used', () => {
     assert.strictEqual(r.code, 1, t);
     assert.match(r.last, /FAIL missing no valid record/, t);
   }
+});
+
+test('MA-2 a passed record of a run with legs 18 and 20 is not used', () => {
+  const both = ['node-hook-client', 'node-package'];
+  const old = [['18', both], ['20', [...both, 'node-wiring-e2e']], ['22', [...both, 'latency']], ['24', [...both, 'node-wiring-e2e']]]
+    .flatMap(([node, suites]) => suites.map((suite) => ({ node, suite, outcome: 'success' })));
+  const r = status(seven({ legs: old }));
+  assert.strictEqual(r.code, 1);
+  assert.match(r.last, /FAIL missing no valid record/);
 });
 
 test('MW-15 bad argument or any gh failure -> 2', () => {

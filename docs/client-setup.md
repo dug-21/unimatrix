@@ -4,7 +4,7 @@ Connect Claude Code, Codex CLI, or Gemini CLI to a remote Unimatrix instance ove
 
 ## Prerequisites
 
-- Node.js >= 18 on the client machine, with `npx` access to `@dug-21/unimatrix`. The remote attach is pure JS — no platform binary and no ONNX model are required, so it runs on Linux, macOS (Apple Silicon), and Windows.
+- Node.js >= 22 on the client machine, with `npx` access to `@dug-21/unimatrix`. The remote attach is pure JS — no platform binary and no ONNX model are required, so it runs on Linux, macOS (Apple Silicon), and Windows.
 - A running Unimatrix server reachable over HTTPS (the container HTTPS posture: TLS-only port 8443, `GET /health` the only unauthenticated endpoint).
 - At least one project registered on the server (`unimatrix project register <slug>`) and a connection bundle emitted for it (see below). A client never mints a slug; it attaches to one the operator has already registered.
 
@@ -360,7 +360,7 @@ jobs:
     steps:
       - uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: 24
       - name: Search Unimatrix
         run: |
           MCP_URL=$(node -e 'console.log(JSON.parse(Buffer.from(process.argv[1].slice(17),"base64url")).mcp_url)' "$UNIMATRIX_BUNDLE")

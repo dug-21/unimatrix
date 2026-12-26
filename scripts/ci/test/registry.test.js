@@ -26,9 +26,9 @@ test('WG-02 registry v2: one scope job, known modes, macOS only under its own ke
   }
   const { workflow, job, cells } = REGISTRY.macos;
   assert.deepStrictEqual([workflow, job], ['t1-macos.yml', 'macos-remote']);
-  const both = ['node-hook-client', 'node-package'];
-  assert.deepStrictEqual(cells, [['18', []], ['20', ['node-wiring-e2e']], ['22', ['latency']], ['24', ['node-wiring-e2e']]]
-    .map(([node, more]) => ({ os: 'macos-latest', node, modes: ['remote'], suites: [...both, ...more] })));
+  const suites = ['node-hook-client', 'node-package', 'node-wiring-e2e'];
+  assert.deepStrictEqual(cells, [['22', ['latency']], ['24', []]]
+    .map(([node, more]) => ({ os: 'macos-latest', node, modes: ['remote'], suites: [...suites, ...more] })));
 });
 
 test('WG-03 every client cell has the modes the client declares for its OS', () => {
@@ -40,5 +40,5 @@ test('WG-03 control: a changed cell or declaration is named', () => {
   copy.jobs.find((j) => j.id === 'latency').cells.find((c) => c.os === 'windows-latest').modes = ['local', 'remote'];
   assert.deepStrictEqual(modeProblems(copy, PLATFORM_MODES), ['latency (os=windows-latest, node=22)']);
   const changed = modeProblems(REGISTRY, { ...PLATFORM_MODES, darwin: ['local', 'remote'] });
-  assert.deepStrictEqual(changed, ['18', '20', '22', '24'].map((n) => `macos-remote (os=macos-latest, node=${n})`));
+  assert.deepStrictEqual(changed, ['22', '24'].map((n) => `macos-remote (os=macos-latest, node=${n})`));
 });
