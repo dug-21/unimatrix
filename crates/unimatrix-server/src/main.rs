@@ -625,7 +625,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             handle_version(cli.project_dir, force)
         }
         Some(Command::ModelDownload { nli, nli_model }) => {
-            // Sync path: NO tokio
+            // Sync path: NO tokio. The log shows the writable-cache WARN (#1113).
+            tracing_subscriber::fmt()
+                .log_internal_errors(false)
+                .with_max_level(tracing::Level::WARN)
+                .with_writer(std::io::stderr)
+                .init();
             handle_model_download(nli, nli_model)
         }
         Some(Command::Health) => {
@@ -1264,9 +1269,7 @@ async fn tokio_main_daemon(cli: Cli) -> Result<(), Box<dyn std::error::Error>> {
         );
 
         let resolver: Arc<dyn StoreResolver> = if project_slugs.is_empty() {
-            // AC-09 / R-10: loud, actionable, NOTHING servable. The empty-slug-map
-            // resolver makes every served request fail loud uniformly through the
-            // SAME funnel (no special no-projects code path), never a default store.
+            // AC-09 / R-10: loud, NOTHING servable: every request fails in the SAME funnel.
             tracing::error!(
                 "no projects registered — nothing is servable. \
                  Run `unimatrix register <slug>` then restart to begin."
@@ -1280,17 +1283,15 @@ async fn tokio_main_daemon(cli: Cli) -> Result<(), Box<dyn std::error::Error>> {
             .map_err(ServerError::Config)?;
             Arc::new(router)
         } else {
-            // Multi-project: build a per-slug `UnimatrixServer` for each validated
-            // slug over its OWN `/data/.unimatrix/{slug}/` store + subsystems
-            // (FR-C3 isolation). The store must already exist — `register` is the
-            // sole creator (C5, OQ-PR-5); a missing store fails loud, no auto-create.
+            // Multi-project: one `UnimatrixServer` per slug over its OWN store (FR-C3).
             let base_dir = paths.data_dir.parent().unwrap_or(&paths.data_dir);
+            // Locks slugs against purge until exit (#1121); skips missing stores (#1122).
+            let served = unimatrix_server::projects::claim_for_process(base_dir, &project_slugs)?;
             let mut slug_servers: Vec<ProjectServerInput> = Vec::new();
-            // vnc-046 Wave 4 (ADR-003, OQ-1): one isolation probe per built slug,
-            // captured in this loop while `r` is in scope and BEFORE the inputs move
-            // into `from_servers`. Asserted against the built resolver below.
+            // vnc-046 (ADR-003): one isolation probe per built slug, taken before the
+            // inputs move into `from_servers`; asserted against the resolver below.
             let mut isolation_probes: Vec<IsolationProbe> = Vec::new();
-            for slug in &project_slugs {
+            for slug in &served {
                 // vnc-040 (C6, ADR-002 §1 / FR-04 / R-04 / SR-07): fields 0–2 + permissive
                 // are held GLOBAL BY CONSTRUCTION. The 3 handles are `Arc::clone`d here —
                 // UNCONDITIONALLY, OUTSIDE and AHEAD of the `resolve_slug_config` overlay
@@ -1457,7 +1458,7 @@ async fn tokio_main_daemon(cli: Cli) -> Result<(), Box<dyn std::error::Error>> {
                 assert_per_slug_isolation(probe, &router)?;
             }
             tracing::info!(
-                slug_count = project_slugs.len(),
+                slug_count = served.len(),
                 "project routing active ([[projects]] declared)"
             );
             Arc::new(router)
@@ -2237,9 +2238,8 @@ fn handle_version(
 
 /// Download ONNX model(s) to cache (crt-023: extended with --nli / --nli-model, AC-16).
 ///
-/// When `nli = false` (default): downloads embedding model only (unchanged behavior).
-/// When `nli = true`: downloads embedding model AND the specified NLI model, then
-///   computes and prints the SHA-256 hash of the NLI ONNX file to stdout.
+/// `nli = false` (default): the embedding model only. `nli = true`: also the specified
+/// NLI model; prints the SHA-256 hash of its ONNX file to stdout.
 ///
 /// Progress messages go to stderr; hash output goes to stdout (operator captures via pipe).
 fn handle_model_download(

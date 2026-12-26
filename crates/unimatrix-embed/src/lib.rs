@@ -1,5 +1,6 @@
 #![forbid(unsafe_code)]
 
+mod cache_perms;
 mod config;
 pub mod cross_encoder;
 mod download;

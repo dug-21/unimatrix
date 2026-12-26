@@ -1,0 +1,22 @@
+# ADR Index — bugfix-1121
+
+ADR content lives in Unimatrix (category `decision`), not in this file. This file is the index.
+
+**List the ADRs created for this fix:**
+`context_lookup({"category": "decision", "topic": "bugfix-1121", "agent_id": "<your agent type>"})`
+
+The corrected ADRs keep their original topics (`vnc-050`, `vnc-038`).
+
+**Read one ADR in full:**
+`context_get({"id": <Unimatrix ID, integer>, "format": "markdown", "agent_id": "<your agent type>"})`
+`context_get` resolves a superseded ID to its current version, so an older ID still returns the live decision.
+
+Only uni-architect creates, corrects, or deprecates ADRs, or edits this file. If you find a conflict, raise it to the scrum master.
+
+| ADR | Unimatrix ID | Title | Decision (one line) | Status |
+|-----|--------------|-------|---------------------|--------|
+| ADR-001 bugfix-1121 | 6219 | Slug-directory lock | A server holds a shared flock on each slug directory it serves until process exit; purge takes it exclusively through the destroy and refuses on any lock error | active (corrects 6217) |
+| ADR-002 bugfix-1121 | 6218 | Boot with a missing store | Skip the slug with an ERROR if at least one project loads; fail the boot if none does; never create the store | active |
+| ADR-003 bugfix-1121 | 6226 | Model cache permissions | Downloads set explicit modes (dirs 0755, files 0644, hf-hub repo dir 0700); root hands files to the owner of the nearest existing directory; a writable model cache is WARNed at load with the remedy, not refused | active (corrects 6223) |
+| ADR-001 vnc-050 | 6220 | Scoped token table | Purge order: checks and guard, lock, read tables, remove stanza, revoke, destroy; revoked tokens are printed per table, also on failure | active (corrects 6165) |
+| ADR-007 vnc-038 | 6224 | `[[projects]]` writes and removal | `project delete` removes the stanza; writer sets mode 0600 and follows the tokens.json owner rule; register and purge refuse 16-hex names and non-slug directories | active (corrects 6222, 6166) |

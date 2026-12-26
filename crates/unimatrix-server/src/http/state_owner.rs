@@ -26,12 +26,24 @@ fn io_err(what: &str, e: io::Error) -> ServerError {
 
 /// The user the server runs as, inferred from the files it created.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-struct StateOwner {
+pub(crate) struct StateOwner {
     uid: u32,
     gid: u32,
 }
 
 impl StateOwner {
+    /// Who must be given a file this process creates for the server in
+    /// `data_dir`, if not already its owner. Refuses a user that is neither the
+    /// server's nor root.
+    pub(crate) fn recipient(data_dir: &Path) -> Result<Option<Self>, ServerError> {
+        Self::recipient_as(data_dir, nix::unistd::geteuid().as_raw())
+    }
+
+    fn recipient_as(data_dir: &Path, euid: u32) -> Result<Option<Self>, ServerError> {
+        let owner = Self::of(data_dir)?;
+        Ok(owner.needs_chown(euid)?.then_some(owner))
+    }
+
     /// Owner of `{data_dir}/token`, or of `data_dir` when there is no token.
     fn of(data_dir: &Path) -> Result<Self, ServerError> {
         let meta = match std::fs::metadata(data_dir.join(TOKEN_FILE_NAME)) {
@@ -78,8 +90,7 @@ impl StateWriter {
     }
 
     fn acquire_as(data_dir: &Path, euid: u32) -> Result<Self, ServerError> {
-        let owner = StateOwner::of(data_dir)?;
-        let give_to = owner.needs_chown(euid)?.then_some(owner);
+        let give_to = StateOwner::recipient_as(data_dir, euid)?;
         let lock = open_lock(&data_dir.join(TOKENS_LOCK), give_to)?;
         lock.lock_exclusive()
             .map_err(|e| io_err("tokens.lock lock", e))?;
@@ -125,7 +136,7 @@ impl StateWriter {
     }
 }
 
-fn create_exclusive(path: &Path) -> io::Result<File> {
+pub(crate) fn create_exclusive(path: &Path) -> io::Result<File> {
     OpenOptions::new()
         .write(true)
         .create_new(true)
@@ -133,7 +144,7 @@ fn create_exclusive(path: &Path) -> io::Result<File> {
         .open(path)
 }
 
-fn give(file: &File, to: Option<StateOwner>) -> io::Result<()> {
+pub(crate) fn give(file: &File, to: Option<StateOwner>) -> io::Result<()> {
     match to {
         Some(o) => fchown(file, Some(o.uid), Some(o.gid)),
         None => Ok(()),

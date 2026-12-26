@@ -4931,9 +4931,8 @@ pub static DEFAULT_CONFIG_TOML: &str = r#"# Unimatrix configuration file.
 
 /// Write `content` to `path` if and only if `path` does not already exist.
 ///
-/// Shared, TOCTOU-safe, no-clobber seed-write primitive. Used by both seeds: the
-/// global default-config seed (via [`write_default_config_if_absent`]) and the
-/// per-slug seed (via `projects.rs`). Hence `pub(crate)`.
+/// TOCTOU-safe, no-clobber seed-write primitive for the default-config seed (via
+/// [`write_default_config_if_absent`]). The per-slug seed has its own writer.
 ///
 /// Behaviour:
 /// - Parent directory is created best-effort with `create_dir_all` first.
@@ -4947,7 +4946,7 @@ pub static DEFAULT_CONFIG_TOML: &str = r#"# Unimatrix configuration file.
 ///
 /// Best-effort and infallible: returns `()`, never an error, never panics. Provisioning
 /// must never gate the command/daemon, so callers never observe a result.
-pub(crate) fn write_if_absent(path: &std::path::Path, content: &str) {
+fn write_if_absent(path: &std::path::Path, content: &str) {
     let parent = match path.parent() {
         Some(p) => p,
         None => {

@@ -31,7 +31,9 @@ impl Fixture {
     pub(super) fn new() -> Self {
         let base = TempDir::new().expect("base temp dir");
         let cfg = TempDir::new().expect("cfg temp dir");
-        let base_dir = base.path().to_path_buf();
+        // The real layout: `{HOME}/.unimatrix`, so a global config can be placed.
+        let base_dir = base.path().join(".unimatrix");
+        std::fs::create_dir(&base_dir).expect("base dir");
         let config_data_dir = cfg.path().to_path_buf();
         Fixture {
             _base: base,
@@ -714,9 +716,6 @@ fn test_purge_with_confirmation_removes_dir_and_deregisters() {
         .delete("alpha", true, Some("alpha"))
         .expect("purge");
     assert!(!fx.slug_dir("alpha").exists(), "dir removed");
-    // ADR-007: register wrote the stanza; stanza removal is config-side on delete
-    // (operator removes it). Simulate that so the purged slug leaves the list.
-    fx.set_routing(&[]);
     let statuses = fx.registry().scan_registered().expect("scan");
     assert!(
         !statuses.iter().any(|s| s.slug.as_str() == "alpha"),
@@ -737,13 +736,11 @@ fn test_deregister_reregister_reattaches_to_preserved_chain() {
     let (id1, _h1) = write_entry(&db, "entry-1");
     let (id2, h2) = write_entry(&db, "entry-2");
 
-    // De-register (default delete): data dir preserved. ADR-007: register wrote the
-    // stanza; default delete is config-side (operator removes it). Simulate that so
-    // the re-register lands in State B, not State A.
+    // De-register (default delete): data dir preserved, stanza removed, so the
+    // re-register lands in State B, not State A.
     fx.registry()
         .delete("alpha", false, None)
         .expect("de-register");
-    fx.set_routing(&[]);
     assert!(db.exists(), "de-register preserves the store");
 
     // Re-register => re-attach to the PRESERVED store/chain (State B).
@@ -849,9 +846,7 @@ fn test_register_list_delete_roundtrip() {
     );
 
     fx.registry().delete("alpha", false, None).expect("delete");
-    // D4: de-register is config-side (operator removes the stanza). Simulate that;
-    // `list` then excludes the slug, but the on-disk dir is PRESERVED.
-    fx.set_routing(&[]);
+    // D4: `list` then excludes the slug, but the on-disk dir is PRESERVED.
     assert!(
         !fx.registry()
             .scan_registered()
@@ -874,9 +869,6 @@ fn test_register_delete_reregister_roundtrip() {
     let (id, hash) = write_entry(&db, "keep-me");
 
     fx.registry().delete("alpha", false, None).expect("delete");
-    // ADR-007: register wrote the stanza; default delete is config-side. Clear the
-    // routing so re-register is State B (re-attach), not State A.
-    fx.set_routing(&[]);
     fx.registry().register("alpha").expect("re-register");
 
     let store = open_store(&db);

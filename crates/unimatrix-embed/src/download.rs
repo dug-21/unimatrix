@@ -1,6 +1,9 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
+use crate::cache_perms::{
+    create_dirs, hub_parents, install, make_private, secure_dir, secure_tree, warn_if_exposed,
+};
 use crate::error::{EmbedError, Result};
 use crate::model::{EmbeddingModel, NliModel};
 
@@ -9,127 +12,97 @@ use crate::model::{EmbeddingModel, NliModel};
 /// Downloads from HuggingFace Hub via `hf-hub` if not already cached.
 /// Returns the path to the model directory containing `model.onnx` and `tokenizer.json`.
 pub fn ensure_model(model: EmbeddingModel, cache_dir: &Path) -> Result<PathBuf> {
-    let model_dir = cache_dir.join(model.cache_subdir());
-    let onnx_path = model_dir.join(model.onnx_filename());
-    let tokenizer_path = model_dir.join("tokenizer.json");
-
-    // Check if both files already exist and are non-empty
-    if onnx_path.exists()
-        && tokenizer_path.exists()
-        && file_size(&onnx_path) > 0
-        && file_size(&tokenizer_path) > 0
-    {
-        return Ok(model_dir);
-    }
-
-    // Create cache directory if needed
-    fs::create_dir_all(&model_dir)?;
-
-    // Download via hf-hub
-    let api = hf_hub::api::sync::Api::new()
-        .map_err(|e| EmbedError::Download(format!("failed to create HF Hub API: {e}")))?;
-
-    let repo = api.model(model.model_id().to_string());
-
-    // Download ONNX model file (repo path may differ from local filename)
-    let downloaded_onnx = repo.get(model.onnx_repo_path()).map_err(|e| {
-        EmbedError::Download(format!(
-            "failed to download {}: {e}",
-            model.onnx_repo_path()
-        ))
-    })?;
-
-    // Download tokenizer
-    let downloaded_tokenizer = repo
-        .get("tokenizer.json")
-        .map_err(|e| EmbedError::Download(format!("failed to download tokenizer.json: {e}")))?;
-
-    // Copy from hf-hub cache to our cache directory if paths differ
-    if downloaded_onnx != onnx_path {
-        fs::copy(&downloaded_onnx, &onnx_path)?;
-    }
-
-    if downloaded_tokenizer != tokenizer_path {
-        fs::copy(&downloaded_tokenizer, &tokenizer_path)?;
-    }
-
-    // Validate files exist and are non-empty
-    if !onnx_path.exists() || file_size(&onnx_path) == 0 {
-        return Err(EmbedError::ModelNotFound { path: onnx_path });
-    }
-
-    if !tokenizer_path.exists() || file_size(&tokenizer_path) == 0 {
-        return Err(EmbedError::ModelNotFound {
-            path: tokenizer_path,
-        });
-    }
-
-    Ok(model_dir)
+    ensure_files(
+        hf_hub::Cache::default(),
+        cache_dir.join(model.cache_subdir()),
+        model.model_id(),
+        model.onnx_repo_path(),
+        model.onnx_filename(),
+    )
 }
 
 /// Ensure NLI model files (ONNX model + tokenizer.json) exist in the cache directory.
 ///
 /// Downloads from HuggingFace Hub via `hf-hub` if not already cached.
 /// Returns the path to the model directory containing `model.onnx` and `tokenizer.json`.
-///
-/// Follows the same pattern as `ensure_model`. No changes to `ensure_model`.
 pub fn ensure_nli_model(model: NliModel, cache_dir: &Path) -> Result<PathBuf> {
-    let model_dir = cache_dir.join(model.cache_subdir());
-    let onnx_path = model_dir.join(model.onnx_filename());
+    ensure_files(
+        hf_hub::Cache::default(),
+        cache_dir.join(model.cache_subdir()),
+        model.model_id(),
+        model.onnx_repo_path(),
+        model.onnx_filename(),
+    )
+}
+
+/// The model and its tokenizer come from the same repo (R-18: they must match).
+/// Neither the model directory nor the `hf-hub` cache is left writable by other
+/// users, whatever the umask (#1113).
+fn ensure_files(
+    hub: hf_hub::Cache,
+    model_dir: PathBuf,
+    model_id: &str,
+    onnx_repo_path: &str,
+    onnx_filename: &str,
+) -> Result<PathBuf> {
+    let onnx_path = model_dir.join(onnx_filename);
     let tokenizer_path = model_dir.join("tokenizer.json");
 
+    let hub_dir = hub
+        .path()
+        .join(hf_hub::Repo::model(model_id.to_string()).folder_name());
+    warn_if_exposed(&model_dir, &hub_dir);
+
     // Check if both files already exist and are non-empty
-    if onnx_path.exists()
-        && tokenizer_path.exists()
-        && file_size(&onnx_path) > 0
-        && file_size(&tokenizer_path) > 0
-    {
+    if file_size(&onnx_path) > 0 && file_size(&tokenizer_path) > 0 {
         return Ok(model_dir);
     }
 
     // Create cache directory if needed
-    fs::create_dir_all(&model_dir)?;
+    create_dirs(&model_dir, 0o755)?;
 
-    // Download via hf-hub
-    let api = hf_hub::api::sync::Api::new()
-        .map_err(|e| EmbedError::Download(format!("failed to create HF Hub API: {e}")))?;
+    // `hf-hub` creates its files with the umask. In a 0700 directory nobody else
+    // can reach them while the download runs. An existing one is tightened, and
+    // so are its parents (`.cache/huggingface/hub`), where it could be replaced.
+    create_dirs(&hub_dir, 0o700)?;
+    hub_parents(&hub_dir).for_each(secure_dir);
+    make_private(&hub_dir);
+    secure_tree(&hub_dir);
 
-    let repo = api.model(model.model_id().to_string());
+    let downloaded = download(hub, model_id, onnx_repo_path);
+    secure_tree(&hub_dir);
+    let (downloaded_onnx, downloaded_tokenizer) = downloaded?;
 
-    // Download ONNX model file from repo (R-18: tokenizer must match model)
-    let downloaded_onnx = repo.get(model.onnx_repo_path()).map_err(|e| {
-        EmbedError::Download(format!(
-            "failed to download {}: {e}",
-            model.onnx_repo_path()
-        ))
-    })?;
-
-    // Download tokenizer.json from the same repo (R-18: tokenizer must match model)
-    let downloaded_tokenizer = repo
-        .get("tokenizer.json")
-        .map_err(|e| EmbedError::Download(format!("failed to download tokenizer.json: {e}")))?;
-
-    // Copy from hf-hub cache to our cache directory if paths differ
-    if downloaded_onnx != onnx_path {
-        fs::copy(&downloaded_onnx, &onnx_path)?;
-    }
-
-    if downloaded_tokenizer != tokenizer_path {
-        fs::copy(&downloaded_tokenizer, &tokenizer_path)?;
-    }
+    // Copy from hf-hub cache to our cache directory
+    install(&downloaded_onnx, &onnx_path)?;
+    install(&downloaded_tokenizer, &tokenizer_path)?;
+    secure_tree(&model_dir);
 
     // Validate files exist and are non-empty
-    if !onnx_path.exists() || file_size(&onnx_path) == 0 {
-        return Err(EmbedError::ModelNotFound { path: onnx_path });
-    }
-
-    if !tokenizer_path.exists() || file_size(&tokenizer_path) == 0 {
-        return Err(EmbedError::ModelNotFound {
-            path: tokenizer_path,
-        });
+    for path in [onnx_path, tokenizer_path] {
+        if file_size(&path) == 0 {
+            return Err(EmbedError::ModelNotFound { path });
+        }
     }
 
     Ok(model_dir)
+}
+
+/// Fetch the ONNX file and the tokenizer into the `hf-hub` cache.
+fn download(
+    hub: hf_hub::Cache,
+    model_id: &str,
+    onnx_repo_path: &str,
+) -> Result<(PathBuf, PathBuf)> {
+    let api = hf_hub::api::sync::ApiBuilder::from_cache(hub)
+        .build()
+        .map_err(|e| EmbedError::Download(format!("failed to create HF Hub API: {e}")))?;
+    let repo = api.model(model_id.to_string());
+    let get = |file: &str| {
+        repo.get(file)
+            .map_err(|e| EmbedError::Download(format!("failed to download {file}: {e}")))
+    };
+    Ok((get(onnx_repo_path)?, get("tokenizer.json")?))
 }
 
 fn file_size(path: &Path) -> u64 {
@@ -170,6 +143,85 @@ mod tests {
 
         // Clean up
         let _ = fs::remove_dir_all(&temp);
+    }
+
+    /// Fill `cache` with a model's files, so that nothing is downloaded.
+    #[cfg(unix)]
+    fn cached(cache: &Path, subdir: &str, onnx: &str, mode: u32) {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = cache.join(subdir);
+        fs::create_dir(&dir).unwrap();
+        for file in [onnx, "tokenizer.json"] {
+            fs::write(dir.join(file), "x").unwrap();
+            fs::set_permissions(dir.join(file), fs::Permissions::from_mode(0o644)).unwrap();
+        }
+        fs::set_permissions(dir.join(onnx), fs::Permissions::from_mode(mode)).unwrap();
+        fs::set_permissions(&dir, fs::Permissions::from_mode(0o755)).unwrap();
+    }
+
+    #[test]
+    #[cfg(unix)]
+    #[tracing_test::traced_test]
+    fn test_cached_writable_models_warn_and_are_still_used() {
+        use std::os::unix::fs::PermissionsExt;
+        let temp = tempfile::tempdir().unwrap();
+        let (embed, nli) = (EmbeddingModel::AllMiniLmL6V2, NliModel::NliMiniLM2L6H768Q8);
+        cached(
+            temp.path(),
+            &embed.cache_subdir(),
+            embed.onnx_filename(),
+            0o666,
+        );
+        cached(temp.path(), nli.cache_subdir(), nli.onnx_filename(), 0o664);
+
+        let embed_dir = ensure_model(embed, temp.path()).unwrap();
+        let nli_dir = ensure_nli_model(nli, temp.path()).unwrap();
+
+        let paths = [
+            embed_dir.join(embed.onnx_filename()),
+            nli_dir.join(nli.onnx_filename()),
+        ];
+        for (path, mode) in paths.iter().zip([0o666, 0o664]) {
+            assert!(logs_contain(&format!("path={}", path.display())));
+            let now = fs::metadata(path).unwrap().permissions().mode() & 0o777;
+            assert_eq!(now, mode, "warn only");
+        }
+        assert!(logs_contain("WARN"));
+        assert!(logs_contain("delete"));
+        assert!(logs_contain("changing the permissions is not enough"));
+    }
+
+    /// A download reuses files that are already in the hub cache. When that cache
+    /// was writable, the WARN must come before it is tightened, or never comes.
+    #[test]
+    #[cfg(unix)]
+    #[tracing_test::traced_test]
+    fn test_download_from_writable_hub_copy_warns_before_tightening() {
+        use std::os::unix::fs::PermissionsExt;
+        let temp = tempfile::tempdir().unwrap();
+        let hub = temp.path().join(".cache/huggingface/hub");
+        let repo = hub.join("models--org--name");
+        let snapshot = repo.join("snapshots/c0ffee");
+        create_dirs(&snapshot, 0o755).unwrap();
+        create_dirs(&repo.join("refs"), 0o755).unwrap();
+        fs::write(repo.join("refs/main"), "c0ffee").unwrap();
+        fs::write(snapshot.join("m.onnx"), "onnx").unwrap();
+        fs::write(snapshot.join("tokenizer.json"), "{}").unwrap();
+        secure_tree(&temp.path().join(".cache"));
+        let loose = snapshot.join("m.onnx");
+        fs::set_permissions(&loose, fs::Permissions::from_mode(0o666)).unwrap();
+
+        let model_dir = temp.path().join("models/m");
+        let cache = hf_hub::Cache::new(hub);
+        ensure_files(cache, model_dir.clone(), "org/name", "m.onnx", "m.onnx").unwrap();
+
+        assert!(logs_contain(&format!("path={}", loose.display())));
+        let delete_both = format!("delete {} and {}", model_dir.display(), repo.display());
+        assert!(logs_contain(&delete_both));
+        let mode = |path: &Path| fs::metadata(path).unwrap().permissions().mode() & 0o777;
+        assert_eq!(mode(&loose), 0o644);
+        assert_eq!(mode(&repo), 0o700);
+        assert_eq!(mode(&model_dir.join("m.onnx")) & 0o022, 0);
     }
 
     #[test]

@@ -159,10 +159,56 @@ fn test_purge_revoke_failure_reports_progress_and_keeps_data() {
     assert!(err.contains(HASH_B), "{err}");
     assert!(err.contains("no project data was destroyed"), "{err}");
     assert!(err.contains("already revoked: one"), "{err}");
+    assert!(err.contains("stanza is already removed"), "{err}");
+    assert!(fx.registry().scan_registered().unwrap().is_empty());
     assert!(fx.slug_db("alpha").exists());
 
     purge(&fx, "alpha").expect("re-run completes");
     assert!(!accepted(&b, 2) && !fx.slug_dir("alpha").exists());
+}
+
+#[test]
+fn test_revoke_reports_each_table_before_a_later_one_fails() {
+    if crate::test_support::skip_if_root("test_revoke_reports_each_table") {
+        return;
+    }
+    // #1131: the re-run cannot name the other slugs of a token already revoked.
+    let fx = Fixture::new();
+    let (a, b) = (other_dir(&fx, HASH_A), other_dir(&fx, HASH_B));
+    let multi: &[&str] = &["alpha", "beta", "gamma"];
+    write_table(&a, &[("multi", tok(1), "read", multi, false)]);
+    write_table(&b, &[("solo", tok(2), "read", &["alpha"], false)]);
+    let slug = ProjectSlug::try_from("alpha").unwrap();
+    let tables = slug_tokens::find_active(&fx.base_dir, &fx.config_data_dir, &slug).unwrap();
+    chmod(&b, 0o500);
+
+    let mut lines = Vec::new();
+    let result = slug_tokens::revoke_all(&tables, &slug, &mut |token| {
+        lines.push(delete::revoked_line(token, &slug));
+    });
+    chmod(&b, 0o700);
+
+    result.unwrap_err();
+    assert_eq!(
+        lines,
+        ["revoked client token 'multi' (it also loses access to: beta, gamma)"]
+    );
+}
+
+#[test]
+fn test_purge_while_served_keeps_tokens() {
+    let fx = Fixture::new();
+    fx.registry().register("alpha").unwrap();
+    let own = fx.config_data_dir.clone();
+    write_table(&own, &[("one", tok(1), "admin", &["alpha"], false)]);
+    let before = std::fs::read(own.join(TOKENS_FILE)).unwrap();
+    let slug = ProjectSlug::try_from("alpha").unwrap();
+    claim_for_process(&fx.base_dir, &[slug]).unwrap();
+
+    purge(&fx, "alpha").unwrap_err();
+
+    assert_eq!(std::fs::read(own.join(TOKENS_FILE)).unwrap(), before);
+    assert!(accepted(&own, 1));
 }
 
 #[test]
@@ -258,7 +304,6 @@ fn test_delete_without_purge_keeps_tokens_across_reregister() {
     let own = fx.config_data_dir.clone();
     write_table(&own, &[("one", tok(1), "admin", &["alpha"], false)]);
     fx.registry().delete("alpha", false, None).unwrap();
-    fx.set_routing(&[]);
     fx.registry().register("alpha").expect("re-attach");
     assert!(accepted(&own, 1));
 }

@@ -97,24 +97,43 @@ Run the commands as shown, as the server's user or as root. Any other user is re
 | `project delete <slug>` | Kept. The data is preserved, and registering the slug again brings back the same project for the same clients. To cut a client off, use `--revoke`. |
 | `project delete <slug> --purge --confirm <slug>` | All revoked, before the data is destroyed. |
 
+Both commands remove the project's `[[projects]]` stanza from `config.toml`. The file is rewritten, so comments in it are lost. A running server keeps serving the project until it restarts.
+
+**To purge a project in a container**, de-register it, restart, then purge. Purge is refused while a server is serving the project, and it changes nothing in that case:
+
 ```bash
+docker exec <container> unimatrix --project-dir /data project delete <slug>
+docker restart <container>
 docker exec <container> unimatrix --project-dir /data project delete <slug> --purge --confirm <slug>
+```
+
+Or stop the server and purge from a one-off container with the same volume:
+
+```bash
+docker stop <container>
+docker run --rm -v <volume>:/data <image> --project-dir /data project delete <slug> --purge --confirm <slug>
+docker start <container>
 ```
 
 - Purge prints the label of each token it revokes. A token that also covers other projects is revoked entirely, and purge names those projects.
 - Purge covers every `tokens.json` under `/data/.unimatrix/`, not only the one of the given `--project-dir`. If one of them cannot be read, purge names it and changes nothing.
 - If purge fails partway, fix the reported error and run it again. It also works when only tokens are left and the data is already gone.
-- A failure such as `failed to revoke the client tokens in <path>/tokens.json` means that table's owner does not match the user that ran purge. Tokens in earlier tables are already revoked, and the error lists their labels. Re-run the purge as root, as in the [root-owned `tokens.lock`](#root-owned-tokenslock) steps (`docker exec -u 0 ...`). The re-run revokes only tokens that are still active, so it is safe.
-- The re-run does not print labels that were already revoked. A multi-slug token revoked by an earlier table also cut off its other slugs, and those slugs are not named. To find them, run `client-bundle <other-slug> --list` for each other registered slug and look for revoked labels whose slugs include the purged slug along with others. Re-issue bundles for those clients.
+- A failure such as `failed to revoke the client tokens in <path>/tokens.json` means that table's owner does not match the user that ran purge. The project's stanza is already removed, and the tokens in earlier tables are already revoked and printed. Re-run the purge as root, as in the [root-owned `tokens.lock`](#root-owned-tokenslock) steps (`docker exec -u 0 ...`). The re-run revokes only tokens that are still active, so it is safe.
+- If `config.toml` cannot be written (read-only, or bind-mounted as a single file), the command stops before it changes anything. Remove the project's `[[projects]]` stanza by hand, restart the server, then run the command again.
 - `project register <slug>` refuses a slug that has no store while tokens of an earlier project with that name are active. It lists their labels. Run the purge command above, then register again.
 - To rebuild a lost store with `project register` and `import` on the same host, purge first, then issue new bundles. Restoring the project's directory from a backup keeps the old bundles working.
 
-**After a purge, restart and clean up the config.** These two open issues apply to purge:
+**Limits of `project delete`:**
 
-- **The running server keeps serving the purged store until it restarts** (#1121). Do not let clients write to the slug in that window, and restart the server promptly.
-- **Remove the slug's `[[projects]]` stanza from `config.toml` before the restart, or register the slug again.** A leftover stanza for a purged slug stops the whole server from booting (#1122). `project delete` prints this reminder on stderr for the de-register case.
+- **After an upgrade, restart every server before any purge.** A server that still runs an older version is not detected, and a purge would delete a store that is in use.
+- Purge detects servers on the same kernel only. A command run on a macOS host does not see a server inside a Docker VM. Do not move or replace a project's directory while a server is running.
+- On a filesystem without file locking (`flock`), the server logs a warning and serves the project, and purge is refused with instructions for removing the project by hand.
+- Only the `config.toml` of the given `--project-dir` is edited. If the global config or `UNIMATRIX_CONFIG` still declares the project, the command prints a warning. **Stanzas in the `config.toml` of another `--project-dir` are neither removed nor reported.** Remove them by hand: that server skips the purged project at boot, or does not start if it was its only one, and it would serve a new project later registered under the same name.
+- `register` and purge refuse names of 16 hex characters, symlinks, and directories that hold a server's own files or do not look like a project store.
 
-`docker exec` needs a running container, so purge cannot be run with the server stopped. After a stop that follows a purge, the purged `{slug}/vector/` directory may be recreated empty (#1121).
+**A project whose store is missing.** At boot, a declared project without a store is skipped with an `ERROR` in the log, and its requests get `404`. The server does not start if no declared project has a store. Check first that the data volume is mounted, or restore the project's directory from a backup. If the data is gone for good, run `project delete <slug>`. If the container does not stay up, use the `docker run --rm` form above.
+
+**A `WARN` that the model cache is writable by other users** needs a new download, not only new permissions. See [Model Cache Permissions](../README.md#model-cache-permissions).
 
 ### Host token
 

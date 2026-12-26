@@ -15,9 +15,12 @@ tokenizers = { version = "0.21", default-features = false, features = ["onig"] }
 hf-hub = "0.4"
 dirs = "6"
 thiserror = "2"
+tracing = "0.1"
 
 [dev-dependencies]
 approx = "0.5"
+tempfile = "3"
+tracing-test = "0.2"
 
 [lints]
 workspace = true
