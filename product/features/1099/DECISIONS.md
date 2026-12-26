@@ -11,3 +11,4 @@
 | D-007 | diagnosis | Bound rebuild across projects (reviewer condition 1) | Include in this fix | human | — | Rebuild introduced by this fix; not scope widening |
 | D-008 | delivery | D-006 rationale ("keeps empty-bucket defect covered") is false — 0.3.5 fixed seed puts first 17 points at level 0, so no test exercises the empty-bucket defect | Accept gap; tests per D-006 stand; sole guard is hnsw_rs >= 0.3.5 requirement (ADRs #6159, #6162). Corrects D-006 rationale | human | — | H4 |
 | D-009 | delivery | ADR #6162 sampling check removes nan-031 rebuild loop | Replaces nan-031 D-038 (uni-zero-design, not human-decided; no H11) | uni-zero-bugfix | ADR #6162, D-006 | Sampling check supersedes the loop's purpose |
+| D-010 | delivery | Gate 3 warning: arm64 Linux not run | arm64 Linux must be run before merge; the warning is not acceptable as-is. No ci.yml edit (CI changes via issue) | human | — | Supported platform |
