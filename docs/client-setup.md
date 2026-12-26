@@ -288,6 +288,8 @@ The bridge and the observe client read the bundle straight from the environment;
 - An empty value is treated as unset (no trimming).
 - PowerShell is not supported as a hook shell.
 - `UNIMATRIX_REMOTE_MCP_URL` and `UNIMATRIX_REMOTE_URL` must be `https://` URLs; any other scheme is rejected (the token is never sent in cleartext). The hook logs one stderr line and exits 0; the bridge exits 1.
+- If the MCP `initialize` fails (refused token, unreachable or hung server), the bridge returns a JSON-RPC error, writes one stderr line naming the failure (e.g. `mcp-bridge: auth 401: token invalid or revoked`), and exits 1 when the client closes it. `claude -p` still exits 0, so runners must check `mcp_servers[].status` in the `init` event of its `stream-json` output.
+- One `mcp-bridge: MCP endpoint returned HTTP 422` stderr line is normal in a healthy Claude Code session: it comes from a probe sent before `initialize`. Do not treat any stderr output as a failure.
 
 ### Extra headers (`UNIMATRIX_REMOTE_HEADERS`)
 
