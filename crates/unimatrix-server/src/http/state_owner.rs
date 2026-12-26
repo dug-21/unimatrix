@@ -57,6 +57,11 @@ impl StateOwner {
         })
     }
 
+    #[cfg(test)]
+    pub(crate) fn owner_of(data_dir: &Path) -> Self {
+        Self::of(data_dir).expect("data directory owner")
+    }
+
     /// Whether a writer running as `euid` must hand its files to this owner.
     /// A writer that is neither the owner nor root is refused.
     fn needs_chown(self, euid: u32) -> Result<bool, ServerError> {

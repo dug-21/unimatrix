@@ -50,7 +50,7 @@ impl EventQueue {
     /// new file when the current one reaches `MAX_EVENTS_PER_FILE` lines.
     /// Enforces `MAX_QUEUE_FILES` limit by deleting the oldest file if needed.
     pub fn enqueue(&self, request: &HookRequest) -> io::Result<()> {
-        fs::create_dir_all(&self.queue_dir)?;
+        crate::state_dirs::create(&self.queue_dir)?;
 
         // Best-effort pruning of old files
         let _ = self.prune();

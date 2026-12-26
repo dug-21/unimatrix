@@ -1,6 +1,6 @@
 # Agent Report: 1121-agent-1-fix (bugfix-1121)
 
-Covers #1121, #1122, #1123, #1131, #1113 (with D-H11 and D-H12). Nothing committed.
+Covers #1121, #1122, #1123, #1131, #1113 (with D-H11, D-H12 and D-H13). The D-H13 changes are not committed.
 
 ## Implemented
 - **#1121**: `projects/slug_lock.rs`. `claim_for_process` locks every declared slug (shared flock, inode check, one retry), returns the slugs that have a store, and forgets the handles before the first `build_project_server`. Purge takes the lock exclusively before it reads or changes anything.
@@ -31,10 +31,35 @@ Covers #1121, #1122, #1123, #1131, #1113 (with D-H11 and D-H12). Nothing committ
 - No non-unix branch in the server crate: `http/state_owner.rs` already makes it unix-only. The embed crate has one.
 - `unimatrix version --project-dir` still seeds a missing `config.toml` with the process umask. Not changed.
 
-## Open issue
-`register` under umask 0000 still creates `~/.unimatrix`, `{slug}/` and `{slug}/vector/` as 0777 (checked; the DB is 0644). Another local user could replace the files in them, `config.toml` included. This is outside D-H11 and needs a decision before #1113 is closed.
+## D-H13: state directories and root hand-over (ADR-004, #6238)
+- `unimatrix-engine/src/state_dirs.rs`: creates directories 0755 at most and removes group/other write from existing ones. Used by `ensure_data_directory` (every command and server boot: `~/.unimatrix`, the data dir's `vector/`), `register` and the hook event queue. The index dump (shutdown, import) creates `vector/` 0755.
+- `projects/store_dirs.rs`: `register` corrects `{slug}/` and `vector/` for new and re-attached projects. As root it then closes the store and gives `unimatrix.db`, `-wal`, `-shm`, `vector/` and `{slug}/` to the server's user. Links are refused.
+- Projects that are already registered are corrected at server boot, with a WARN.
+- Docs: `docs/client-setup.md` (start the server once before running commands as root; repair of a root-owned store).
+
+| Run | Result |
+|---|---|
+| `cargo test -p unimatrix-server` | 5098 passed, 0 failed, 3 ignored |
+| `cargo test -p unimatrix-engine` / `-p unimatrix-vector` | 520 passed, 1 ignored / 130 passed |
+| infra-001 `test_purge_safety.py` + `test_headless_access.py` | 25 passed |
+| `just rust-fmt`, `just rust-clippy` | pass |
+
+- An earlier server run failed on `test_ac14_correlated_sweep_non_vacuous` (the known flake) and on an error message this change had reworded; the wording was restored.
+- `test_server_can_use_a_store_registered_as_root` ran for real with `sudo`: register as root under umask 0000, then a server as uid 1000 wrote to the store. It skips itself without passwordless sudo. Not run in a container.
+- Control: with a root-owned store the server does not start (`attempt to write a readonly database`).
+
+Not covered:
+- A de-registered project's directory stays writable until it is registered again.
+- `~/.unimatrix` owned by another user cannot be corrected: WARN at server boot, silent in CLI commands (they have no log output).
+- The Node client creates `~/.unimatrix` with the process umask in `credstore.js` and `trust.js`. The next Rust command corrects the mode.
+- Files that `import --slug` writes (D-H14, not implemented yet).
+
+## Finding for D-H14: editing `{slug}/config.toml` from the host
+The file is 0600 and belongs to the server's user, who can read and edit it. A `docker cp` round trip breaks it: checked with Docker, the copied-back file is `1000:1000 0600`, which a server with UID 65532 cannot read. A host user with another uid can no longer read the file on a bind mount; before this branch it was 0644 under the default umask.
 
 ## For the PR body (CHANGELOG has no unreleased section)
+- Group and other write access is removed from `~/.unimatrix`, project directories and `vector/`. Setups that relied on it lose it.
+- A store registered as root by an older version keeps the server from starting; `docs/client-setup.md` has the repair.
 - `project delete --purge` is refused while a server is serving the project. In a container: `project delete <slug>`, restart, then purge.
 - Restart every server after the upgrade and before any purge: older versions are not detected.
 - `project delete` removes the `[[projects]]` stanza and drops comments in `config.toml`.
@@ -45,7 +70,7 @@ Covers #1121, #1122, #1123, #1131, #1113 (with D-H11 and D-H12). Nothing committ
 
 `product/features/1088/architecture/ADR-INDEX.md` is modified in this worktree, not by this agent.
 
-Unimatrix entries consulted: #6165, #6166, #6020, #6204, #6187, #6218, #6219, #6223, #6224 (full); #6163, #5091, #4990, #4992 (summary).
+Unimatrix entries consulted: #6165, #6166, #6020, #6204, #6187, #6218, #6219, #6223, #6224, #6226, #6238 (full); #6163, #5091, #4990, #4992 (summary).
 
 ## Knowledge Stewardship
 - Queried: mcp__unimatrix__context_briefing, context_get, context_lookup, context_search -- the entries above
