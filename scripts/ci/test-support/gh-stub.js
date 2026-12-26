@@ -28,7 +28,8 @@ function fullRun({ sha, id = 1, ...run }) {
     info: { run_attempt: 1, run_started_at: '2026-12-01T20:05:00Z' },
     jobs: load('gh-run-view-jobs.json').jobs,
     manifest: { version: 2, outcome: 'full', sha, run_id: String(id), event,
-      scope: { result: 'success', code: 'true', base: 'b'.repeat(40), reason: '1 code path(s)', guard: '' }, cache: 'warm', gates: [] },
+      scope: { result: 'success', code: 'true', base: 'b'.repeat(40), reason: '1 code path(s)', guard: '' },
+      cache: 'warm', cache_builds: { build: 'warm', 'build-arm64': 'warm' }, full_proof: false, gates: [] },
   };
 }
 

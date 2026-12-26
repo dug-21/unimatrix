@@ -124,6 +124,12 @@ test('RR-47 the newest full run is not green: its state, never an older run', ()
   }
 }));
 
+test('a full run that waits only for latency is running', () => using(({ first, status }) => {
+  const r = full(first, 1, { status: 'in_progress', conclusion: '' });
+  Object.assign(r.jobs.find((j) => j.name.startsWith('t1 / latency')), { status: 'queued', conclusion: null });
+  is(status([r]), 1, `FAIL running run=1 sha=${first}`);
+}));
+
 test('RR-48 no run, or only skips in the newest 100 -> none', () => using(({ first, status }) => {
   is(status([]), 1, 'FAIL none ');
   const old = full(first, 1);

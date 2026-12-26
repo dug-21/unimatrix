@@ -10,7 +10,10 @@ const { T1_MAIN, select, classifyJobs, runKind, manifestAgrees } = require('./t1
 
 const GATE = 't1-evidence';
 const MAX_FILES = 20;
+// Minutes for a warm run (nan-031 ADR-008 #6229).
 const LIMIT_MIN = 15;
+const LIMIT_FULL_PROOF_MIN = 20;
+const BUILDS = ['build', 'build-arm64'];
 const MACOS_TIMEOUT_MS = 60000;
 const gh = reader(GATE);
 
@@ -39,13 +42,26 @@ function macosLine(head) {
   return `macOS (not part of T1): ${!r.error && [0, 1, 3].includes(r.status) && marker ? marker[1] : 'UNKNOWN'}`;
 }
 
-// Pure. Information only.
+// Pure. Information only. No manifest text is printed: a value that is not expected reads unknown.
 function durationLine({ info, jobs, manifest }) {
+  const m = manifest || {};
+  const builds = m.cache_builds || {};
+  const states = BUILDS.map((id) => (['warm', 'cold'].includes(builds[id]) ? builds[id] : 'unknown'));
+  const combined = ['unknown', 'cold'].find((s) => states.includes(s)) || 'warm';
+  // A manifest that contradicts itself is not warm.
+  const cache = m.cache === combined ? combined : 'unknown';
+
+  const limit = m.full_proof === true ? LIMIT_FULL_PROOF_MIN : LIMIT_MIN;
+  let why = ', negative-proof unknown';
+  if (m.full_proof === true) why = ', full negative-proof';
+  else if (m.full_proof === false) why = '';
+
+  // Negative when the verdict was carried over into a partial re-run.
   const verdict = jobs.find((j) => j.name === 't1 / t1-verdict') || {};
   const minutes = (Date.parse(verdict.completed_at) - Date.parse(info.run_started_at)) / 60000;
-  const cache = manifest && ['warm', 'cold'].includes(manifest.cache) ? manifest.cache : 'unknown';
-  const time = Number.isFinite(minutes) ? minutes.toFixed(1) : '?';
-  return `T1 ${time} min (limit ${LIMIT_MIN}), cache ${cache}, attempt ${info.run_attempt || '?'}${minutes > LIMIT_MIN ? ' OVER' : ''}`;
+  const time = minutes >= 0 ? minutes.toFixed(1) : '?';
+  return `T1 ${time} min (limit ${limit}${why}), cache ${cache} (${BUILDS.map((id, i) => `${id} ${states[i]}`).join(', ')}), `
+    + `attempt ${info.run_attempt || '?'}${minutes > limit ? ' OVER' : ''}`;
 }
 
 // The proof of the run: exit 2 if t1-gates.json cannot be fetched, 1 if it contradicts the job list.
@@ -108,7 +124,7 @@ function main() {
   if (kind === 'scope-skip' && !sel.blockers.length) scopeSkipPath(run, attempt, head);
 
   const cls = classifyJobs(jobs, registry);
-  for (const r of cls.rows) console.log(`${lib.escName(r.name).padEnd(56)} ${r.mode.padEnd(11)} ${r.conclusion || r.status}`);
+  for (const r of cls.rows) console.log(`${lib.escName(r.name).padEnd(62)} ${r.mode.padEnd(11)} ${r.conclusion || r.status}`);
   const found = gh.manifest(id);
   console.log(durationLine({ info, jobs, manifest: found.manifest }));
   const blockers = [...sel.blockers, ...cls.blockers];
