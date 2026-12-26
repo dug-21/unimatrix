@@ -12,3 +12,7 @@ Watch: H1 (auth-path error surfacing), H2 (issue "Also:" hook-client 403 latchin
 | D-004 | diagnosis | H2a: include rmcp 404 no-Content-Type fix (#830 re-init) | Include | human | — | falls out of dispatch ordering at no extra cost |
 | D-005 | diagnosis | H2b: hook-client 403 latching ("Also:") | Out of scope; file separate issue with #5826 amendment | human | ADR #5826 | different root cause/code; naive latch drops events after URL fix |
 | D-006 | diagnosis | Size cap (ADR #5372) | Raise to 115,500 stripped / 203,700 raw | human | ADR #5372 | complete fix 217/263 B over; leaves ~270/380 B headroom |
+| D-007 | pr-review | HTTP 422 stderr line in healthy sessions (Claude Code server/discover probe) | Accept as documented; suppression filed as a follow-up issue | human | — | size headroom 75/127 B |
+| D-008 | pr-review | H4: a 404 or success response that stalls after headers can take 120 s and be re-sent once | Accept gap | human | — | reported no-reply bug is fixed |
+| D-009 | pr-review | Post-checkpoint changes (no echo of content type on bad 200; stderr line for bad 200 and malformed JSON; 202 = accepted; error body read only on 404; ADR #6172) | Accept as within D-002/D-003 | human | ADR #6172 | refinements of the approved contract |
+| D-010 | pr-review | Merge PR #1124 | Merge without a macOS re-run | human | — | T1 PASS run 51855110222; macOS non-blocking |
