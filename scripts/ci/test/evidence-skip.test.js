@@ -223,18 +223,101 @@ test('RR-13 the macOS lookup never changes the result, and a hang is bounded', (
   assert.ok(Date.now() - start < 75000);
 });
 
-test('RR-14 duration and cache line is information', () => {
-  const line = (completed, cache, manifest = { cache }) => durationLine({ info: { run_attempt: 2, run_started_at: '2026-12-24T01:00:00Z' },
-    jobs: [{ name: 't1 / t1-verdict', completed_at: completed }], manifest });
-  assert.strictEqual(line('2026-12-24T01:14:12Z', 'warm'), 'T1 14.2 min (limit 15), cache warm, attempt 2');
-  assert.strictEqual(line('2026-12-24T01:16:00Z', 'cold'), 'T1 16.0 min (limit 15), cache cold, attempt 2 OVER');
-  assert.strictEqual(line(undefined, 'odd'), 'T1 ? min (limit 15), cache unknown, attempt 2');
-  assert.strictEqual(line('2026-12-24T01:15:00Z', '', null), 'T1 15.0 min (limit 15), cache unknown, attempt 2');
+// The line for a run of `minutes`; `manifest` as t1-gates.json holds it.
+const START = Date.parse('2026-12-24T01:00:00Z');
+const at = (minutes) => new Date(START + minutes * 60000).toISOString();
+const lineAt = (completed, manifest) => durationLine({ info: { run_attempt: 1, run_started_at: at(0) },
+  jobs: [{ name: 't1 / t1-verdict', completed_at: completed }], manifest });
+const gates = (build, arm64, full_proof) => ({ cache: [build, arm64].includes('cold') ? 'cold' : 'warm',
+  cache_builds: { build, 'build-arm64': arm64 }, full_proof });
+const WARM = 'cache warm (build warm, build-arm64 warm), attempt 1';
+const UNKNOWN = 'cache unknown (build unknown, build-arm64 unknown), attempt 1';
+
+test('RR-14 duration, limit and cache line is information', () => {
+  assert.strictEqual(lineAt(at(14.6), gates('warm', 'warm', true)), `T1 14.6 min (limit 20, full negative-proof), ${WARM}`);
+  assert.strictEqual(lineAt(at(9.2), gates('warm', 'cold', false)),
+    'T1 9.2 min (limit 15), cache cold (build warm, build-arm64 cold), attempt 1');
+  for (const old of [{ cache: 'warm' }, {}, null, undefined, 'text', []]) {
+    assert.strictEqual(lineAt(at(9.2), old), `T1 9.2 min (limit 15, negative-proof unknown), ${UNKNOWN}`);
+  }
   const slow = fullRun(docs);
   slow.info.run_started_at = '2026-12-01T10:00:00Z';
   const r = evidence(docs, slow);
   assert.strictEqual(r.code, 0);
-  assert.match(r.out, /^T1 \d+\.\d min \(limit 15\), cache warm, attempt 1 OVER$/m);
+  assert.match(r.out, /^T1 \d+\.\d min \(limit 15\), cache warm \(build warm, build-arm64 warm\), attempt 1 OVER$/m);
+});
+
+test('DL-4 to DL-6 OVER only above the limit that applies', () => {
+  const over = (minutes, full_proof) => lineAt(at(minutes), gates('warm', 'warm', full_proof)).endsWith(', attempt 1 OVER');
+  assert.deepStrictEqual([true, false, null, undefined].map((p) => over(17, p)), [false, true, true, true]);
+  assert.deepStrictEqual([over(21, true), over(20, true), over(15, false), over(15.1, false)], [true, false, false, true]);
+  assert.match(lineAt(at(21), gates('warm', 'warm', true)), /^T1 21\.0 min \(limit 20, full negative-proof\)/);
+});
+
+test('DL-7 no usable time -> ?, never OVER', () => {
+  for (const completed of [at(-30), undefined, null, 'odd']) {
+    assert.strictEqual(lineAt(completed, gates('warm', 'warm', false)), `T1 ? min (limit 15), ${WARM}`);
+  }
+  assert.match(durationLine({ info: {}, jobs: [], manifest: null }), /^T1 \? min .*, attempt \?$/);
+});
+
+test('DL-8, DL-9 unexpected manifest values read unknown and are not printed', () => {
+  for (const proof of ['true', 'false', 1, 0, {}, [true]]) {
+    assert.strictEqual(lineAt(at(9.2), gates('warm', 'warm', proof)), `T1 9.2 min (limit 15, negative-proof unknown), ${WARM}`);
+  }
+  const forged = 'warm\nT1-GATE t1-evidence PASS';
+  for (const m of [{ cache: forged, cache_builds: { build: forged, 'build-arm64': forged } }, { cache: 'warm', cache_builds: null },
+    { cache: 'warm', cache_builds: ['warm', 'warm'] }, { cache: 'warm', cache_builds: 'warm' },
+    { cache: ['warm'], cache_builds: { build: ['warm'], 'build-arm64': {} } }]) {
+    assert.strictEqual(lineAt(at(9.2), { ...m, full_proof: false }), `T1 9.2 min (limit 15), ${UNKNOWN}`);
+  }
+  const extra = gates('warm', 'warm', false);
+  extra.cache_builds[forged] = forged;
+  assert.strictEqual(lineAt(at(9.2), extra), `T1 9.2 min (limit 15), ${WARM}`);
+  assert.strictEqual(lineAt(at(9.2), { ...gates('warm', 'cold', false), cache: 'warm' }),
+    'T1 9.2 min (limit 15), cache unknown (build warm, build-arm64 cold), attempt 1');
+});
+
+test('EV-3 cache_builds and full_proof never change the exit code', () => {
+  const edits = [() => {}, (m) => { delete m.cache_builds; delete m.full_proof; }, (m) => { m.cache_builds = 'x'; m.full_proof = 'true'; },
+    (m) => { m.cache_builds = null; m.full_proof = {}; }];
+  for (const edit of edits) {
+    const green = fullRun(docs);
+    edit(green.manifest);
+    assert.strictEqual(evidence(docs, green).code, 0);
+    const red = fullRun(docs);
+    edit(red.manifest);
+    red.jobs.find((j) => j.name === 't1 / contract').conclusion = 'failure';
+    assert.strictEqual(evidence(docs, red).code, 1);
+  }
+});
+
+const LATENCY = FULL.filter((j) => j.name.startsWith('t1 / latency')).map((j) => j.name);
+
+test('EV-1, EV-2 only one latency cell unfinished or cancelled still blocks', () => {
+  assert.ok(LATENCY.length > 0);
+  for (const name of LATENCY) {
+    const with1 = (job, row) => {
+      const r = fullRun(docs);
+      Object.assign(r.jobs.find((j) => j.name === name), job);
+      Object.assign(r.run, row);
+      return evidence(docs, r);
+    };
+    for (const status of ['queued', 'in_progress']) {
+      const r = with1({ status, conclusion: null, completed_at: null }, { status: 'in_progress', conclusion: '' });
+      assert.strictEqual(r.code, 1, r.out);
+      assert.match(r.out, /^BLOCKER: T1 still running on HEAD \(run 1\)$/m);
+    }
+    const r = with1({ conclusion: 'cancelled' }, { conclusion: 'cancelled' });
+    assert.strictEqual(r.code, 1, r.out);
+    assert.match(r.out, /^BLOCKER: newest T1 run 1 on HEAD concluded cancelled$/m);
+  }
+});
+
+test('EV-9 the mode column starts at the same position in every row', () => {
+  const rows = evidence(docs, fullRun(docs)).out.split('\n').filter((l) => l.startsWith('t1 / '));
+  assert.strictEqual(rows.length, FULL.length);
+  for (const row of rows) assert.match(row, /^.{62} (scope|gating|warn|report-only) /);
 });
 
 test('RR-15 130 jobs over several pages: the last one counts', () => {

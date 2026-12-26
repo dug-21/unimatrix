@@ -14,6 +14,8 @@ const { T1_MAIN } = require('./t1-runs.js');
 const GATE = 't1-verdict';
 const REPO = path.resolve(__dirname, '..', '..');
 const MODES = new Set(['scope', 'gating', 'warn', 'report-only']);
+const BUILDS = ['build', 'build-arm64'];
+const PROOFS = ['negative-proof', 'negative-proof-arm64'];
 
 const orNull = (v) => (v === undefined ? null : v);
 const filled = (v) => typeof v === 'string' && v !== '';
@@ -30,10 +32,25 @@ function registryProblem(registry) {
   return null;
 }
 
-function cacheState(needs) {
-  const hit = ((needs.build || {}).outputs || {})['cache-hit'];
-  if (hit === undefined || hit === null || hit === '') return 'unknown';
-  return hit === 'true' ? 'warm' : 'cold';
+const output = (needs, id, key) => ((needs[id] || {}).outputs || {})[key];
+
+// Pure (nan-031 ADR-008 #6229): the run is warm only if both builds had an exact cache hit.
+function cacheStates(needs) {
+  const cache_builds = {};
+  for (const id of BUILDS) {
+    const hit = output(needs, id, 'cache-hit');
+    if (hit === undefined || hit === null || hit === '') cache_builds[id] = 'unknown';
+    else cache_builds[id] = hit === 'true' ? 'warm' : 'cold';
+  }
+  const states = Object.values(cache_builds);
+  return { cache: ['unknown', 'cold'].find((s) => states.includes(s)) || 'warm', cache_builds };
+}
+
+// Pure: did a negative-proof job run the full proof? null unless the jobs recorded it.
+function fullProof(needs) {
+  const ran = PROOFS.map((id) => output(needs, id, 'full-proof'));
+  if (ran.includes('true')) return true;
+  return ran.every((v) => v === 'false') ? false : null;
 }
 
 // Pure: the closed table. Returns {code, outcome, bad, message}.
@@ -59,7 +76,7 @@ function decide(scope, gates) {
   return { code: 1, outcome: 'fail', bad: not('success'), message };
 }
 
-// Pure core. Returns {code, outcome, scope, cache, gates, bad, missing, extra, message}.
+// Pure core. Returns {code, outcome, scope, cache, cache_builds, full_proof, gates, bad, missing, extra, message}.
 function verdict(needs, registry) {
   if (!needs || typeof needs !== 'object' || Array.isArray(needs)) {
     return { code: 2, message: 'T1_NEEDS is not an object' };
@@ -81,7 +98,7 @@ function verdict(needs, registry) {
     result: resultOf(scopeId), code: orNull(out.code), base: orNull(out.base), reason: orNull(out.reason), guard: orNull(out.guard),
   };
   const gates = expected.filter((j) => j.mode !== 'scope').map((j) => ({ name: j.id, result: resultOf(j.id), mode: j.mode }));
-  return { ...decide(scope, gates), scope, cache: cacheState(needs), gates, missing, extra };
+  return { ...decide(scope, gates), scope, ...cacheStates(needs), full_proof: fullProof(needs), gates, missing, extra };
 }
 
 function runMeta() {
@@ -100,12 +117,15 @@ function runMeta() {
 function report(v) {
   const s = v.scope;
   console.log(`scope ${lib.oneLine(s.result)} code=${lib.oneLine(s.code)} base=${lib.oneLine(s.base)} reason=${lib.oneLine(s.reason)}`);
-  for (const g of v.gates) console.log(`${g.name.padEnd(20)} ${g.mode.padEnd(8)} ${lib.oneLine(g.result)}`);
-  console.log(`cache ${v.cache}`);
+  for (const g of v.gates) console.log(`${g.name.padEnd(24)} ${g.mode.padEnd(8)} ${lib.oneLine(g.result)}`);
+  console.log(`cache ${v.cache} (${BUILDS.map((id) => `${id} ${v.cache_builds[id]}`).join(', ')})`);
+  console.log(`full negative-proof ${v.full_proof === null ? 'unknown' : v.full_proof}`);
   if (s.guard) console.log(`one-method-guard: ${lib.oneLine(s.guard)}`);
-  const build = v.gates.find((g) => g.name === 'build');
-  if (build && !['success', 'skipped'].includes(build.result)) {
-    console.log(`build failed: consumers skipped: ${names(v.gates.filter((g) => g.result === 'skipped')).replace(/,/g, ', ') || 'none'}`);
+  for (const id of BUILDS) {
+    const build = v.gates.find((g) => g.name === id);
+    if (!build || ['success', 'skipped'].includes(build.result)) continue;
+    const skipped = v.gates.filter((g) => g.result === 'skipped' && g.name.endsWith('-arm64') === id.endsWith('-arm64'));
+    console.log(`${id} failed: consumers skipped: ${skipped.map((g) => g.name).join(', ') || 'none'}`);
   }
 
   const summary = [`### T1: ${v.outcome}`, ''];
@@ -144,7 +164,10 @@ function main() {
     lib.error(GATE, 'registry', lib.oneLine(v.message));
   }
   const outDir = process.env.T1_OUT || path.join(REPO, 'target', 't1-out');
-  const manifest = { version: 2, outcome: v.outcome, ...runMeta(), scope: v.scope, cache: v.cache, gates: v.gates };
+  const manifest = {
+    version: 2, outcome: v.outcome, ...runMeta(), scope: v.scope,
+    cache: v.cache, cache_builds: v.cache_builds, full_proof: v.full_proof, gates: v.gates,
+  };
   try {
     fs.mkdirSync(outDir, { recursive: true });
     fs.writeFileSync(path.join(outDir, 't1-gates.json'), JSON.stringify(manifest, null, 2) + '\n');
@@ -162,4 +185,4 @@ function main() {
 }
 
 if (require.main === module) main();
-module.exports = { verdict };
+module.exports = { verdict, cacheStates, fullProof };
