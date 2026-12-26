@@ -63,6 +63,25 @@ impl Env {
         c
     }
 
+    /// Run under umask 0000, as `docker exec` can; the command must succeed.
+    fn run_umask_0000(&self, args: &[&str]) -> String {
+        let cmd = self.cmd(args);
+        let mut sh = Command::new("sh");
+        sh.args(["-c", "umask 0000; exec \"$@\"", "sh"])
+            .arg(cmd.get_program())
+            .args(cmd.get_args());
+        for (key, value) in cmd.get_envs() {
+            match value {
+                Some(v) => sh.env(key, v),
+                None => sh.env_remove(key),
+            };
+        }
+        sh.env("UNIMATRIX_MODEL_CACHE", self.home.join("shared/models"));
+        let o = sh.output().expect("spawn sh");
+        assert!(o.status.success(), "{}", stderr(&o));
+        stderr(&o)
+    }
+
     fn bundle(&self, args: &[&str]) -> Output {
         let mut all = vec!["client-bundle"];
         all.extend_from_slice(args);
@@ -230,4 +249,69 @@ fn rotate_host_token_recovers_malformed_and_fails_when_missing() {
     assert_eq!(o.status.code(), Some(1));
     assert!(o.stdout.is_empty() && stderr(&o).contains("--project-dir"));
     assert!(!path.exists(), "a wrong directory is not provisioned");
+}
+
+/// #1113: `docker exec` can run with umask 0000. The server refuses a
+/// world-writable config and then starts without HTTP.
+#[test]
+fn register_and_delete_under_umask_0000_write_private_configs() {
+    let env = Env::new();
+    let assert_private = |path: PathBuf| {
+        let mode = fs::metadata(&path).unwrap().permissions().mode() & 0o777;
+        assert_eq!(mode, 0o600, "{}", path.display());
+    };
+    env.run_umask_0000(&["project", "register", "gamma"]);
+    assert_private(env.data_dir.join("config.toml"));
+    assert_private(env.home.join(".unimatrix/gamma/config.toml"));
+    env.run_umask_0000(&["project", "delete", "gamma"]);
+    assert_private(env.data_dir.join("config.toml"));
+    decoded(&env.bundle(&["alpha"]));
+}
+
+fn assert_not_writable_by_others(path: &Path) {
+    let meta = fs::symlink_metadata(path).unwrap();
+    if meta.is_symlink() {
+        return;
+    }
+    let mode = meta.permissions().mode();
+    assert_eq!(mode & 0o022, 0, "{} is {mode:o}", path.display());
+    if meta.is_dir() {
+        for entry in fs::read_dir(path).unwrap() {
+            assert_not_writable_by_others(&entry.unwrap().path());
+        }
+    }
+}
+
+/// #1113: anyone who can write to a model cache can swap the model the server
+/// loads. The hub cache is filled in advance, so nothing is downloaded.
+#[test]
+fn model_download_under_umask_0000_leaves_no_writable_cache() {
+    let env = Env::new();
+    let hub = env.home.join(".cache/huggingface/hub");
+    let repo = hub.join("models--sentence-transformers--all-MiniLM-L6-v2");
+    let snapshot = repo.join("snapshots/c0ffee");
+    fs::create_dir_all(repo.join("refs")).unwrap();
+    fs::create_dir_all(snapshot.join("onnx")).unwrap();
+    fs::write(repo.join("refs/main"), "c0ffee").unwrap();
+    fs::write(snapshot.join("onnx/model.onnx"), "onnx").unwrap();
+    fs::write(snapshot.join("tokenizer.json"), "{}").unwrap();
+    for (path, mode) in [
+        (hub.clone(), 0o777),
+        (repo.clone(), 0o777),
+        (snapshot.clone(), 0o777),
+        (snapshot.join("onnx/model.onnx"), 0o666),
+    ] {
+        fs::set_permissions(path, fs::Permissions::from_mode(mode)).unwrap();
+    }
+
+    let log = env.run_umask_0000(&["model-download"]);
+    assert!(log.contains("writable by other users"), "{log}");
+
+    let model = "shared/models/sentence-transformers_all-MiniLM-L6-v2/model.onnx";
+    let model = env.home.join(model);
+    assert_eq!(fs::read_to_string(&model).unwrap(), "onnx");
+    assert_not_writable_by_others(&env.home.join("shared"));
+    assert_not_writable_by_others(&hub);
+    let mode = fs::metadata(&repo).unwrap().permissions().mode() & 0o777;
+    assert_eq!(mode, 0o700, "hub files are written with the umask");
 }

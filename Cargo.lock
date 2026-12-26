@@ -3770,8 +3770,11 @@ dependencies = [
  "hf-hub",
  "ort",
  "ort-sys",
+ "tempfile",
  "thiserror 2.0.18",
  "tokenizers",
+ "tracing",
+ "tracing-test",
 ]
 
 [[package]]

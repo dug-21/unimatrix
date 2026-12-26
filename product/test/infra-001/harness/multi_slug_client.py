@@ -154,7 +154,7 @@ class MultiSlugHttpServer:
         self.cert_path = str(hash_dir / "tls" / "cert.pem")
         if not Path(self.cert_path).is_file():
             raise RuntimeError("missing leaf cert")
-        for slug in self.slugs:
+        for slug in self.slugs:  # a test that purges a slug also drops it from here
             db = base / slug / "unimatrix.db"
             if not db.is_file():
                 raise RuntimeError(f"per-slug store missing for {slug}: {db}")
@@ -289,11 +289,25 @@ class MultiSlugHttpServer:
         return self.count_observations(slug, topic_signal)
 
     # -- vnc-050 scoped headless tokens (real `client-bundle` CLI) -----------
-    def cli(self, *args: str) -> subprocess.CompletedProcess:
+    def cli(self, *args: str, umask: int = -1) -> subprocess.CompletedProcess:
+        """Run a command over the daemon's data dir. `umask=0` is what `docker exec`
+        can give it (#1113); -1 inherits ours."""
         return subprocess.run(
             [self.binary, "--project-dir", str(self._proj), *args],
-            env=self._env, capture_output=True, text=True, timeout=60,
+            env=self._env, capture_output=True, text=True, timeout=60, umask=umask,
         )
+
+    @property
+    def config_path(self) -> Path:
+        """The `config.toml` that `project register` and `project delete` edit."""
+        return self.token_path.parent / "config.toml"
+
+    def slug_dir(self, slug: str) -> Path:
+        return self._home / ".unimatrix" / slug
+
+    def log_text(self) -> str:
+        """The log of the current (or last) boot."""
+        return (self._home / "daemon.log").read_text(errors="replace")
 
     def cli_without_project_dir(self, *args: str) -> subprocess.CompletedProcess:
         """Run from an unrelated directory without `--project-dir`: same HOME and

@@ -14,11 +14,13 @@
 //!   analytics. The hash chain is unrollbackable and sacred — destroying it is
 //!   NEVER a default.
 //! - **Routing registration** (the `[[projects]]` stanza the running server reads):
-//!   whether the slug is currently routed. Operator-managed, restart-applied.
+//!   whether the slug is currently routed. Written by `register`, removed by
+//!   `delete`, restart-applied.
 //!
 //! `delete` (default) removes ONLY routing intent and is non-destructive to the
 //! data dir. `--purge` is the ONE operation that destroys the data dir + chain; it
-//! revokes the slug's client tokens first, because they are bound to the slug name.
+//! refuses while a server is serving the slug, and revokes the slug's client tokens
+//! first, because they are bound to the slug name.
 //! `register` re-attaches to a surviving data dir rather than clobbering it
 //! (D4/D6 RESTORE path). De-register → re-register is a RESTORE.
 //!
@@ -41,15 +43,20 @@ use unimatrix_store::PoolConfig;
 
 use crate::error::ServerError;
 use crate::http::ProjectSlug;
+use crate::http::state_owner::StateOwner;
 use crate::infra::config;
 use crate::infra::config::is_reserved_slug;
 use crate::project;
 
-/// Atomic `[[projects]]` routing-intent write for `register` (ADR-007).
+/// Atomic `[[projects]]` routing-intent writes for `register` and `delete` (ADR-007).
 mod config_write;
 mod delete;
+mod slug_guard;
+mod slug_lock;
 pub(crate) mod slug_store; // vnc-048 slug-store funnel; export/import consume it (Wave B)
 mod slug_tokens;
+
+pub use slug_lock::claim_for_process;
 
 /// Database file name within a per-slug data dir (matches the single-project layout
 /// and `http_provision::build_project_server`).
@@ -72,10 +79,11 @@ pub enum ProjectCommand {
     },
     /// List registered project slugs (D3: + a local store-open status field).
     List,
-    /// De-register a project (D4): remove it from routing intent. By DEFAULT the
-    /// on-disk data dir + hash chain are PRESERVED (non-destructive; re-register
-    /// restores). `--purge` ALSO destroys the data dir + hash chain (loud:
-    /// re-type the slug via `--confirm <slug>`).
+    /// De-register a project (D4): remove its `[[projects]]` stanza from config.toml;
+    /// a running server serves it until it restarts. By DEFAULT the on-disk data dir
+    /// and hash chain are PRESERVED (non-destructive; re-register restores). `--purge`
+    /// ALSO destroys the data dir + hash chain (loud: re-type the slug via
+    /// `--confirm <slug>`) and is refused while a server is serving the project.
     Delete {
         /// Project slug to de-register (or purge).
         slug: String,
@@ -277,6 +285,9 @@ impl ProjectRegistry {
     fn register(&self, raw_slug: &str) -> Result<(), ServerError> {
         let slug = Self::validate_slug(raw_slug)?;
         let dir = per_slug_data_dir(&self.base_dir, &slug);
+        slug_guard::ensure_slug_dir("register", &slug, &dir)?;
+        // A user whose config write would be refused must not create a store first.
+        StateOwner::recipient(&self.config_data_dir)?;
 
         // D6 two-state: the data dir and routing registration are INDEPENDENT
         // facts; branch on BOTH, never collapse to one message.
@@ -370,12 +381,12 @@ impl ProjectRegistry {
     /// file; `ensure_project_stanza` (its owner) is UNCHANGED, so no clobber surface
     /// exists (SR-05). Body is the C2 classification-derived template; the write is
     /// no-clobber (`create_new`, C1) so an operator-authored (b) survives (AC-05).
-    /// Best-effort: [`config::write_if_absent`] warns-and-continues and returns `()`,
+    /// Best-effort: [`config_write::seed_if_absent`] warns-and-continues and returns `()`,
     /// so a failure NEVER propagates — register's hash-chain steps already ran (R-10).
     fn write_per_slug_seed(&self, slug: &ProjectSlug) {
         let path = per_slug_data_dir(&self.base_dir, slug).join(PROJECT_CONFIG_NAME);
         let body = config::render_per_slug_seed_toml();
-        config::write_if_absent(&path, &body);
+        config_write::seed_if_absent(&self.config_data_dir, &path, &body);
     }
 
     /// Ensure a `[[projects]] slug = "<slug>"` stanza exists in `config.toml`,

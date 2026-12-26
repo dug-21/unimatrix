@@ -71,15 +71,21 @@ pub(super) fn find_active(
     Ok(found)
 }
 
-/// Revoke every active token for `slug` in `tables`. Returns what was revoked.
+/// Revoke every active token for `slug` in `tables`. Each table's tokens go to
+/// `report` as soon as that table is written, because a re-run after a failure in
+/// a later table no longer finds them (#1131). Returns what was revoked.
 pub(super) fn revoke_all(
     tables: &[SlugTable],
     slug: &ProjectSlug,
+    report: &mut dyn FnMut(&EntryView),
 ) -> Result<Vec<EntryView>, ServerError> {
     let mut revoked = Vec::new();
     for table in tables {
         match TokenTable::open(&table.data_dir).revoke_all_for(slug) {
-            Ok(rows) => revoked.extend(rows),
+            Ok(rows) => {
+                rows.iter().for_each(&mut *report);
+                revoked.extend(rows);
+            }
             Err(e) => {
                 return Err(ServerError::Config(format!(
                     "failed to revoke the client tokens in {}: {e}\n\
