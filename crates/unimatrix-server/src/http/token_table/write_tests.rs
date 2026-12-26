@@ -6,6 +6,7 @@ use std::sync::{Arc, Mutex};
 
 use sha2::{Digest, Sha256};
 
+use super::super::tests::{tok, write_table};
 use super::super::{TOKENS_FILE, TokenTable};
 use crate::http::principal::TokenMode;
 use crate::http::router::ProjectSlug;
@@ -238,4 +239,55 @@ fn no_tmp_left_after_write_and_lock_file_created_if_missing() {
         .collect();
     names.sort();
     assert_eq!(names, [TOKENS_FILE, TOKENS_LOCK]);
+}
+
+#[test]
+fn revoke_all_for_tombstones_active_tokens_of_the_slug_only() {
+    let (d, t) = table();
+    write_table(
+        d.path(),
+        &[
+            ("a1", tok(1), "admin", &["alpha"], false),
+            ("a2", tok(2), "read", &["alpha"], false),
+            ("old", tok(3), "read", &["alpha"], true),
+            ("b1", tok(4), "read", &["beta"], false),
+            ("multi", tok(5), "read", &["alpha", "beta"], false),
+        ],
+    );
+    let old_before = t.list_for(&slug("alpha"))[2].clone();
+
+    let revoked = t.revoke_all_for(&slug("alpha")).unwrap();
+
+    let labels: Vec<_> = revoked.iter().map(|r| r.label.as_str()).collect();
+    assert_eq!(labels, ["a1", "a2", "multi"]);
+    assert_eq!(revoked[2].allowed_slugs, [slug("alpha"), slug("beta")]);
+    for gone in [1, 2, 3, 5] {
+        assert_eq!(t.lookup_ct(&tok(gone)), None, "token {gone}");
+    }
+    assert!(t.lookup_ct(&tok(4)).is_some(), "beta token unaffected");
+    let after = t.list_for(&slug("alpha"));
+    assert_eq!(after.len(), 4, "records are kept");
+    assert!(after.contains(&old_before), "earlier tombstone unchanged");
+}
+
+#[test]
+fn revoke_all_for_without_match_writes_nothing() {
+    let (d, t) = table();
+    assert!(t.revoke_all_for(&slug("alpha")).unwrap().is_empty());
+    assert!(!d.path().join(TOKENS_FILE).exists());
+    t.mint("b1", TokenMode::Read, &slug("beta")).unwrap();
+    let before = file_digest(d.path());
+    assert!(t.revoke_all_for(&slug("alpha")).unwrap().is_empty());
+    assert_eq!(file_digest(d.path()), before);
+}
+
+#[test]
+fn revoke_all_for_corrupt_file_errors_and_leaves_it() {
+    let (d, t) = table();
+    std::fs::write(d.path().join(TOKENS_FILE), b"{not json").unwrap();
+    assert!(t.revoke_all_for(&slug("alpha")).is_err());
+    assert_eq!(
+        std::fs::read(d.path().join(TOKENS_FILE)).unwrap(),
+        b"{not json"
+    );
 }

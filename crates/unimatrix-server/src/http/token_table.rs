@@ -286,7 +286,6 @@ impl TokenTable {
 }
 
 mod write;
-#[allow(unused_imports)] // rationale: consumed by C7 `client-bundle tokens list` (W2).
 pub(crate) use write::EntryView;
 
 /// Test seam (OVERVIEW §Test-Only Seams): called by `StateWriter::replace` right

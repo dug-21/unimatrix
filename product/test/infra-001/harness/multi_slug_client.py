@@ -111,15 +111,19 @@ class MultiSlugHttpServer:
             env["UNIMATRIX_MODEL_CACHE"] = str(_models)
         self._env = env
         self._proj = proj
+        self.boot()
+        return self
+
+    def boot(self) -> None:
+        """Start the daemon over the existing HOME (first boot, or after `halt`)."""
         log_path = self._home / "daemon.log"
         self._logf = open(log_path, "w")
         self._proc = subprocess.Popen(
-            [self.binary, "--project-dir", str(proj), "serve", "--foreground"],
-            stdin=subprocess.DEVNULL, stdout=self._logf, stderr=self._logf, env=env,
+            [self.binary, "--project-dir", str(self._proj), "serve", "--foreground"],
+            stdin=subprocess.DEVNULL, stdout=self._logf, stderr=self._logf, env=self._env,
         )
         self._wait_http_active(log_path)
-        self._discover(env)
-        return self
+        self._discover(self._env)
 
     def _wait_http_active(self, log_path: Path) -> None:
         deadline = time.monotonic() + _BOOT_DEADLINE_S
@@ -172,7 +176,8 @@ class MultiSlugHttpServer:
     def stop(self) -> None:
         self._cleanup()
 
-    def _cleanup(self) -> None:
+    def halt(self) -> None:
+        """Stop the daemon and keep its HOME, so that `boot` can restart it."""
         if self._proc is not None and self._proc.poll() is None:
             try:
                 self._proc.send_signal(signal.SIGTERM)
@@ -187,6 +192,9 @@ class MultiSlugHttpServer:
             self._logf.close()
         except Exception:
             pass
+
+    def _cleanup(self) -> None:
+        self.halt()
         if self._home is not None:
             import shutil
             shutil.rmtree(self._home, ignore_errors=True)
@@ -284,6 +292,16 @@ class MultiSlugHttpServer:
     def cli(self, *args: str) -> subprocess.CompletedProcess:
         return subprocess.run(
             [self.binary, "--project-dir", str(self._proj), *args],
+            env=self._env, capture_output=True, text=True, timeout=60,
+        )
+
+    def cli_without_project_dir(self, *args: str) -> subprocess.CompletedProcess:
+        """Run from an unrelated directory without `--project-dir`: same HOME and
+        slug stores, but another data dir (and token table) than the daemon's."""
+        elsewhere = self._home / "elsewhere"
+        elsewhere.mkdir(exist_ok=True)
+        return subprocess.run(
+            [self.binary, *args], cwd=elsewhere,
             env=self._env, capture_output=True, text=True, timeout=60,
         )
 

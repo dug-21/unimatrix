@@ -259,6 +259,33 @@ def test_revoked_token_returns_401_without_restart(multi_slug_http_server):
     assert tok not in lst.stderr + lst.stdout
 
 
+@pytest.mark.smoke
+@pytest.mark.parametrize("project_dir_flag", [True, False], ids=["same-dir", "no-project-dir"])
+def test_purged_project_token_refused_after_reregister(lifecycle_http_server, project_dir_flag):
+    """GH #1089 regression: a token issued before `project delete --purge` never opens
+    a later project of the same name, also when the purge and the register run without
+    the daemon's `--project-dir` and so resolve to another token table."""
+    srv = lifecycle_http_server
+    cli = srv.cli if project_dir_flag else srv.cli_without_project_dir
+    old, beta = srv.issue_client_token(A), srv.issue_client_token(B)
+    assert srv.mcp_open(A, old)[0] == 200
+    srv.halt()
+
+    r = cli("project", "delete", A, "--purge", "--confirm", A)
+    assert r.returncode == 0, r.stderr
+    purge_out = r.stdout + r.stderr
+    r = cli("project", "register", A)
+    assert r.returncode == 0, r.stderr
+    srv.boot()
+
+    assert srv.mcp_open(A, old) == (401, None)
+    assert srv.observe_record_as(A, old, f"s-{uuid.uuid4().hex[:8]}", "1089-old-token")[0] == 401
+    # Success companions: the new project's own token, and the other project's.
+    assert srv.mcp_open(A, srv.issue_client_token(A))[0] == 200
+    assert srv.mcp_open(B, beta)[0] == 200
+    assert "revoked client token" in purge_out and old not in purge_out
+
+
 def test_read_token_observe_returns_403_zero_rows(multi_slug_http_server, tokens):
     """AC-18 server side at the real daemon (closes server_db_zero_observation_rows):
     read-token observe -> 403 'lacks SessionWrite', nothing persisted; the
