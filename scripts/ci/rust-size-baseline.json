@@ -177,7 +177,7 @@
     },
     "crates/unimatrix-server/src/infra/config.rs": {
       "kind": "prod",
-      "lines": 12885,
+      "lines": 12886,
       "inline_test_mods": 1
     },
     "crates/unimatrix-server/src/infra/contradiction.rs": {
@@ -412,7 +412,7 @@
     },
     "crates/unimatrix-server/tests/project_routing_integration.rs": {
       "kind": "test",
-      "lines": 2139,
+      "lines": 2142,
       "inline_test_mods": 0
     },
     "crates/unimatrix-store/src/analytics.rs": {
