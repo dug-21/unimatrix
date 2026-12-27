@@ -66,3 +66,5 @@ R-12 s8, old reader: in a scratch clone at `c589d165` with `scripts/ci` of `orig
 | Step | Commit | Observed | Result |
 |---|---|---|---|
 | S-0, first build | S `2ef6e4d1` on tip `f79fc6a4` (local, never pushed) | the five expected files; each byte-identical after the name is replaced back; `just ci-selftest`: 784 pass, **2 fail** | **not as expected**: EK-08 "origin/main is stale" and PQ-06 "errors stay run=true" name the literal `main` instead of `T1_MAIN`. Test defect against c11, no script is wrong. Fixed in `b1bc4c42` (tests only) with the leader's approval; S is rebuilt from the P-8 tip |
+
+Canary: a documents-only change on the stand-in.
