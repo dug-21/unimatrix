@@ -387,6 +387,12 @@ test('checkShortened: a push to the main branch may have any ancestor as base: e
   assert.strictEqual(confirm(shortened({ base: W.source, headBranch: T1_MAIN })).value.ok, true);
 });
 
+test('SQ-41 checkShortened: a push to the main branch with a base that is no ancestor: refused (ADR-004)', () => {
+  const source = full({ id: 5 });
+  source.manifest.full_proof = true;
+  unproven(confirm(shortened({ base: W.machinery, headBranch: T1_MAIN, source })), /not an ancestor/);
+});
+
 test('checkShortened: a commit that has reached the main branch; a clone without origin main', () => {
   const s = () => shortened({ base: W.source });
   try {
