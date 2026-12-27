@@ -10,6 +10,8 @@ const JOB_RE = /^t1 \/ ([a-z0-9-]+)(?: \(os=([^,]+), node=([^)]+)\))?$/;
 const BLOCKING_MODES = new Set(['scope', 'gating', 'warn']);
 const SHA_RE = /^[0-9a-f]{40}$/;
 const VERDICT = 't1-verdict';
+const CARRY_KEYS = 'attempt,decided_attempt,run_id,sha';
+const MAX_CARRY = 1000;
 
 // Pure: choose the run to cite. Returns {blockers, run, others}.
 function select(runs, head) {
@@ -133,6 +135,29 @@ function runKind(jobs, registry) {
   return required.every((reg) => reg.cells.every((c) => cellRan(reg, c))) ? 'full' : 'incomplete';
 }
 
+// Ids of the gate jobs: gating and warn, without the verdict.
+function gateIds(registry) {
+  return registry.jobs.filter((j) => (j.mode === 'gating' || j.mode === 'warn') && j.id !== VERDICT).map((j) => j.id);
+}
+
+// Pure: the validated source a shortened run names, {run_id, attempt, sha, decided_attempt}, or null.
+// Takes JSON text or an object; both are untrusted.
+function parseCarry(value) {
+  let c = value;
+  if (typeof c === 'string') {
+    if (c.length > MAX_CARRY) return null;
+    try {
+      c = JSON.parse(c);
+    } catch (_) {
+      return null;
+    }
+  }
+  if (c === null || typeof c !== 'object' || Array.isArray(c) || Object.keys(c).sort().join() !== CARRY_KEYS) return null;
+  if (![c.run_id, c.attempt, c.decided_attempt].every((n) => Number.isSafeInteger(n) && n >= 1)) return null;
+  if (typeof c.sha !== 'string' || !SHA_RE.test(c.sha)) return null;
+  return { run_id: c.run_id, attempt: c.attempt, sha: c.sha, decided_attempt: c.decided_attempt };
+}
+
 // Pure: does t1-gates.json `g` belong to `run` (a `gh run list` row) and agree with `kind`?
 // On a pull_request run its sha is the merge commit, which can never equal the head (D-047). The
 // exception follows the event GitHub reports for the run.
@@ -143,8 +168,15 @@ function manifestAgrees(g, run, kind) {
   if (run.event === 'pull_request' ? g.event !== 'pull_request' : g.sha !== run.headSha) return false;
   const scope = g.scope || {};
   if (scope.result !== 'success') return false;
+  const base = typeof scope.base === 'string' && SHA_RE.test(scope.base);
+  if (kind === 'carried') {
+    return run.event === 'push' && g.event === 'push' && scope.code === 'carried' && base
+      && Number.isSafeInteger(g.run_attempt) && g.run_attempt >= 1 && parseCarry(g.carry) !== null;
+  }
+  // Records from before nan-033 have no `carry`.
+  if (g.carry !== null && g.carry !== undefined) return false;
   if (kind !== 'scope-skip') return scope.code === 'true';
-  return scope.code === 'false' && typeof scope.base === 'string' && SHA_RE.test(scope.base);
+  return scope.code === 'false' && base;
 }
 
-module.exports = { T1_MAIN, select, classifyJobs, jobId, runKind, manifestAgrees };
+module.exports = { T1_MAIN, SHA_RE, VERDICT, select, classifyJobs, jobId, runKind, gateIds, parseCarry, manifestAgrees };
