@@ -29,7 +29,7 @@ Test code under proof: `d735eaa1` (later commits are documents only). Details: [
 | R-21 | Untrusted API text, record fields or file names are executed, or forge a marker line | Medium | CY-22, EK-17, PQ-02, RA-07 | none planned | PASS | Full |
 | R-22 | The new allowlist line hides a test or fixture from every gate | Low | PR-11; no T1 reader of `product/process-findings`, which holds only `.md` files | none planned | PASS | Full |
 | R-23 | Proof on the stand-in main is stale, or claims more than it shows | Medium | review | S-0 byte check, freshness: nothing differs | PASS | Full |
-| R-24 | Process text and the tool disagree about a differing SHA | Medium | PT-1..4, PT-6, EK-03 exit codes | P-9 open (gate 3c validator) | PASS | Partial |
+| R-24 | Process text and the tool disagree about a differing SHA | Medium | PT-1..4, PT-6, EK-03 exit codes | P-9 on `ea4dbcef` | PASS | Full |
 
 ## Test Results
 
@@ -46,7 +46,7 @@ Test code under proof: `d735eaa1` (later commits are documents only). Details: [
 | Suite | Total | Passed | Failed | Notes |
 |---|---|---|---|---|
 | infra-001 smoke | 48 | 48 | 0 | xfailed=0 |
-| Real runs, Part 1 (P-1 to P-8) | 10 steps | 10 | 0 | P-9 open |
+| Real runs, Part 1 (P-1 to P-9) | 11 steps | 11 | 0 | P-9 by the gate 3c validator |
 | Stand-in, Part 2 (S-0 to S-9) | 10 steps | 10 | 0 | first S-0 build failed on a test defect, fixed and repeated |
 | Canaries, Part 3 | 2 | 2 | 0 | breaks limited to the scope job (D-043) |
 
@@ -93,7 +93,8 @@ On `286e43d5` (documents only above `d735eaa1`), exit 0. WARN gates do not block
 
 - Full run on the code tip `d735eaa1`: 52064553299 attempt 1, 45 of 45 jobs, `T1-GATE t1-verdict PASS 30 gates success`, 14.5 min.
 - `ci-selftest` job: 102 s on its first real run, 114 to 128 s later (limit 5 min).
-- `just t1-evidence` on `286e43d5`, exit 0. The commit of this report is again documents only; P-9 reads the final HEAD.
+- `just t1-evidence` on `286e43d5`, exit 0. The commit of this report is again documents only.
+- P-9, gate 3c validator on `ea4dbcef`, exit 0: `T1-GATE t1-evidence PASS run=52064553299 attempt=1 sha=d735eaa14fa162e9e98f039e76a8a2ebd2005214 head=ea4dbcef8ca69553a83dbc99d99c61c28830346a confirmed_by=52073938337 ci_machinery=changed`. P-9 is repeated on the HEAD that is merged.
 
 ```
 CI machinery changed (38 files): .github/workflows/t1-jobs.yml, .github/workflows/t1-pr.yml, .github/workflows/t1.yml, justfile, scripts/ci/change-base.sh, scripts/ci/negative-proof-scope.sh, scripts/ci/noncode-paths.txt, scripts/ci/rust-cache-paths.txt, scripts/ci/t1-carry.js, scripts/ci/t1-carry.sh, scripts/ci/t1-evidence.js, scripts/ci/t1-gh.js, scripts/ci/t1-main-status.js, scripts/ci/t1-paths.sh, scripts/ci/t1-range.sh, scripts/ci/t1-runs.js, scripts/ci/t1-source-io.js, scripts/ci/t1-source.js, scripts/ci/t1-verdict.js, scripts/ci/test-support/gh-stub.js, ...
@@ -119,7 +120,7 @@ T1-GATE t1-macos-status PASS run=52066149374 attempt=1 sha=286e43d5368d8dc9dbd71
 
 ## Gaps
 
-- R-05, R-16, R-17, R-24 are Partial: see the next section, and P-9.
+- R-05, R-16 and R-17 are Partial: see the next section.
 - Accepted residuals without a test: D-016, D-030, D-031.
 - A reader whose clock is slow, but later than the shortened run, does not see failures created after its own time (OQ-P3).
 - The run summary text was not read on a real run.
@@ -161,7 +162,7 @@ None of these is claimed as passed. The human confirms them (D-035).
 | AC-21 | PARTIAL | Proven for same-repository runs (WK-01..03, P-1, P-2); fork start open |
 | AC-22 | PASS | EK-10, EK-11, EK-14 |
 | AC-23 | PASS | PR-11, SC-19, SC-23 |
-| AC-24 | PASS | Both files equal the D-032 text; P-9 still to be run by the gate 3c validator |
+| AC-24 | PASS | Both files equal the D-032 text; P-9 accepted by the gate 3c validator on `ea4dbcef` |
 | AC-25 | OPEN | Unproven until merge |
 | AC-26 | OPEN | Unproven until merge |
 | AC-27 | PASS | CY-10, VK-05; P-5a to P-5c |
