@@ -1,3 +1,4 @@
+// canary nan-033 pr2: a comment, never merged to main
 // canary nan-033 pr1: a comment, never merged to main
 use std::fmt;
 
