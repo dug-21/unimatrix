@@ -3,10 +3,13 @@
 // Selects the newest T1 run for HEAD and maps every job to a registry cell. Exit 0 pass, 1 blocker,
 // 2 tool error, 3 SCOPE-SKIP: no gate ran, proven by the job list, by t1-gates.json and by a local
 // classification of HEAD with the same base. Never a pass for a code change.
+// A shortened run ran no gate either and is no evidence by itself: exit 0 only if the earlier full run it
+// names still qualifies as its source (nan-033 ADR-002 #6308). The marker then cites that run.
 const path = require('path');
 const lib = require('./gate-lib.js');
 const { reader, spawn } = require('./t1-gh.js');
 const { T1_MAIN, select, classifyJobs, runKind, manifestAgrees } = require('./t1-runs.js');
+const { checkShortened } = require('./t1-source-io.js');
 
 const GATE = 't1-evidence';
 const MAX_FILES = 20;
@@ -83,11 +86,10 @@ function localScope() {
 }
 
 // Always exits.
-function scopeSkipPath(run, attempt, head) {
+function scopeSkipPath(run, attempt, head, found) {
   if (run.event === 'push' && run.headBranch === T1_MAIN) {
     lib.fail(GATE, 'main-skip', `a skipped push to ${T1_MAIN} is not evidence; run: just t1-main-status`);
   }
-  const found = gh.manifest(run.databaseId);
   requireManifest(found, run, 'scope-skip');
   const { base } = found.manifest.scope;
   const local = localScope();
@@ -97,6 +99,44 @@ function scopeSkipPath(run, attempt, head) {
   }
   if (local.base !== base) lib.fail(GATE, 'base', `CI base=${base} local base=${local.base}; run: git fetch origin ${T1_MAIN}`);
   lib.scopeSkip(GATE, `run=${run.databaseId} attempt=${attempt} sha=${head} base=${base} reason=${lib.oneLine(local.reason)}`);
+}
+
+const printRows = (rows) => rows.forEach((r) => {
+  console.log(`${lib.escName(r.name).padEnd(62)} ${r.mode.padEnd(11)} ${r.conclusion || r.status}`);
+});
+
+// A shortened run on HEAD: checks and cites its source. Always exits.
+function carriedPath({ run, info, jobs, found, head, registry, machinery }) {
+  if (process.env.T1_EVIDENCE_FORK === '1') lib.fail(GATE, 'fork', 'a fork PR run is never shortened');
+  requireManifest(found, run, 'carried');
+  const onError = (check, detail) => lib.error(GATE, check, `${lib.oneLine(detail)}; retry, or dispatch T1`);
+  const res = checkShortened({ gh: reader(GATE, { onError }), registry, sha: head, selfId: run.databaseId },
+    { ...run, attempt: info.run_attempt, jobs, manifest: found.manifest });
+  const cited = found.manifest.carry;
+  if (!res.ok) {
+    lib.fail(GATE, 'source', lib.oneLine(`${res.reason}; source=${cited.run_id} confirmed_by=${run.databaseId} sha=${head}; dispatch T1`));
+  }
+  const s = res.source;
+  console.log(`run ${run.databaseId} on HEAD ran no gate; the evidence is run ${s.databaseId} attempt ${s.attempt} sha=${s.headSha}`);
+  if (s.attempt !== cited.attempt) console.log(`cited attempt ${cited.attempt}, now attempt ${s.attempt}`);
+  printRows(classifyJobs(res.jobs, registry).rows);
+  console.log(durationLine({ info: { run_attempt: s.attempt, run_started_at: s.startedAt }, jobs: res.jobs, manifest: res.manifest }));
+  lib.pass(GATE, `run=${s.databaseId} attempt=${s.attempt} sha=${s.headSha} head=${head} confirmed_by=${run.databaseId} ci_machinery=${machinery.state}`);
+}
+
+// No gate ran: a scope-skip or a shortened run. Only t1-gates.json tells them apart. Always exits.
+function noGatePath(c) {
+  const { run, info, head } = c;
+  const found = gh.manifest(run.databaseId);
+  if (found.error) {
+    // Exit 1 here is the scope-skip's result, kept as it was (D-039).
+    if (run.event === 'push' && run.headBranch === T1_MAIN) {
+      lib.fail(GATE, 'main-skip', `a skipped push to ${T1_MAIN} is not evidence; run: just t1-main-status; record not downloadable; dispatch T1`);
+    }
+    lib.error(GATE, 'manifest', `${lib.oneLine(found.error)}; dispatch T1`);
+  }
+  if (found.manifest && found.manifest.outcome === 'carried') carriedPath({ ...c, found });
+  scopeSkipPath(run, info.run_attempt || '?', head, found);
 }
 
 function main() {
@@ -117,14 +157,14 @@ function main() {
   const jobs = gh.jobs(id);
   const info = gh.runInfo(id);
   const attempt = info.run_attempt || '?';
-  console.log(`run ${id} attempt ${attempt} event ${run.event} ${run.url || ''}`);
-  for (const o of sel.others) console.log(`older run ${o.databaseId} (${o.event}) ${o.conclusion}`);
+  console.log(`run ${id} attempt ${attempt} event ${lib.escName(run.event)} ${lib.escName(run.url || '')}`);
+  for (const o of sel.others) console.log(`older run ${o.databaseId} (${lib.escName(o.event)}) ${o.conclusion}`);
   const kind = runKind(jobs, registry);
   console.log(macosLine(head));
-  if (kind === 'scope-skip' && !sel.blockers.length) scopeSkipPath(run, attempt, head);
+  if (kind === 'scope-skip' && !sel.blockers.length) noGatePath({ run, info, jobs, head, registry, machinery });
 
   const cls = classifyJobs(jobs, registry);
-  for (const r of cls.rows) console.log(`${lib.escName(r.name).padEnd(62)} ${r.mode.padEnd(11)} ${r.conclusion || r.status}`);
+  printRows(cls.rows);
   const found = gh.manifest(id);
   console.log(durationLine({ info, jobs, manifest: found.manifest }));
   const blockers = [...sel.blockers, ...cls.blockers];
