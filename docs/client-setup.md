@@ -243,7 +243,7 @@ Tokens issued after the backup are lost, so re-issue those bundles.
 
 This applies while you run 0.12.x, including after a rollback to it. Newer versions lock the data directory itself and ignore `tokens.lock`: they neither read, change nor remove a leftover one, and it needs no repair unless you roll back.
 
-Do not run credential commands (`client-bundle`, `client-bundle --revoke`, `rotate-host-token`, `project delete --purge`) from 0.12.x and a newer version against the same data directory at the same time. They do not lock each other out, so a token or a revocation can be lost.
+Do not run the 0.12.x credential commands (`client-bundle --headless`, `client-bundle --revoke`) at the same time as any credential command of a newer version against the same data directory. They do not lock each other out, so a token or a revocation can be lost.
 
 Running `client-bundle --headless` or `--revoke` as root on 0.12.x leaves `{data_dir}/tokens.lock` and `tokens.json` owned by root with mode `0600`. The server user (UID 65532) can then open neither: the server refuses every headless token, and `client-bundle --headless` and `--revoke` fail with `tokens.json lock open failed`. Running them as root again does not help, because 0.12.x never hands the files over.
 
