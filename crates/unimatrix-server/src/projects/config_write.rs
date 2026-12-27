@@ -10,8 +10,8 @@
 //!   every other section and stanza intact. Comments are lost.
 //! - **Writable by its owner only** (#1113): `docker exec` can run with umask 0000
 //!   or as root, and the server refuses a world-writable config. Files are created
-//!   [`CONFIG_MODE`] and belong to the server's user. `tokens.lock` is not taken, so
-//!   a root-owned lock file cannot break `register`.
+//!   [`CONFIG_MODE`] and belong to the server's user. No lock is taken, so
+//!   a credential command never blocks an edit.
 //! - **Distroless-safe** (C-05): `std::fs` + the in-tree `toml` lib only — no shell.
 //!
 //! The `slug` is the `ProjectSlug` newtype (charset-constrained

@@ -4,7 +4,7 @@
 //! Synthetic 64-hex host token only (lesson #4792).
 
 use std::fs;
-use std::os::unix::fs::PermissionsExt;
+use std::os::unix::fs::{MetadataExt, PermissionsExt, symlink};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
 
@@ -301,6 +301,95 @@ fn closed_stderr_does_not_fail_a_delivered_bundle() {
         .output()
         .unwrap();
     assert_eq!(decoded(&o).mcp_url, format!("{PUBLIC_URL}/v1/alpha"));
+}
+
+/// Issue, revoke and rotate; all must succeed.
+fn run_every_credential_command(env: &Env, label: &str) {
+    for args in [
+        &["client-bundle", "alpha", "--label", label][..],
+        &["client-bundle", "alpha", "--revoke", label],
+        &["rotate-host-token"],
+    ] {
+        let o = env.cmd(args).output().unwrap();
+        assert!(o.status.success(), "{args:?}: {}", stderr(&o));
+    }
+}
+
+/// #1117: 0.12.x left a `tokens.lock` the server's user could not open. Whatever is
+/// there now is ignored.
+#[test]
+fn leftover_tokens_lock_is_ignored_and_none_is_created() {
+    let env = Env::new();
+    let lock = env.data_dir.join("tokens.lock");
+    run_every_credential_command(&env, "none");
+    assert!(fs::symlink_metadata(&lock).is_err(), "no lock file created");
+
+    let target = env.home.join("link-target");
+    let mkfifo = || {
+        let status = Command::new("mkfifo").arg(&lock).status().unwrap();
+        assert!(status.success());
+    };
+    let unreadable = || {
+        fs::write(&lock, "").unwrap();
+        fs::set_permissions(&lock, fs::Permissions::from_mode(0o000)).unwrap();
+    };
+    let cases: [(&str, &dyn Fn()); 4] = [
+        ("directory", &|| fs::create_dir(&lock).unwrap()),
+        ("fifo", &mkfifo),
+        ("dangling-link", &|| symlink(&target, &lock).unwrap()),
+        ("unreadable", &unreadable),
+    ];
+    let state = || {
+        let m = fs::symlink_metadata(&lock).unwrap();
+        (m.ino(), m.mode(), m.uid(), m.ctime(), m.ctime_nsec())
+    };
+    for (name, create) in cases {
+        create();
+        let before = state();
+        run_every_credential_command(&env, name);
+        assert_eq!(state(), before, "{name}");
+        match name {
+            "directory" => fs::remove_dir(&lock).unwrap(),
+            _ => fs::remove_file(&lock).unwrap(),
+        }
+    }
+    assert!(!target.exists(), "the link was not followed");
+}
+
+/// #1117, D-003: there is no command to edit a config, so it stays editable by hand.
+#[test]
+fn credential_commands_leave_hand_edited_configs_alone() {
+    let env = Env::new();
+    let base = env.home.join(".unimatrix");
+    let slug_dir = base.join("alpha");
+    fs::create_dir(&slug_dir).unwrap();
+    fs::write(slug_dir.join("config.toml"), "").unwrap();
+    let config = env.data_dir.join("config.toml");
+    for (path, mode) in [
+        (&env.data_dir, 0o700),
+        (&slug_dir, 0o755),
+        (&config, 0o644),
+        (&slug_dir.join("config.toml"), 0o644),
+    ] {
+        fs::set_permissions(path, fs::Permissions::from_mode(mode)).unwrap();
+    }
+    let state = || {
+        [&env.data_dir, &slug_dir].map(|dir| {
+            [dir.clone(), dir.join("config.toml")].map(|path| {
+                let m = fs::metadata(path).unwrap();
+                (m.mode(), m.uid(), m.gid())
+            })
+        })
+    };
+    let before = state();
+    run_every_credential_command(&env, "laptop");
+    assert_eq!(state(), before);
+
+    let mut text = fs::read_to_string(&config).unwrap();
+    text.push_str("\n[[projects]]\nslug = \"gamma\"\n");
+    fs::write(&config, text).unwrap();
+    let o = env.bundle(&["gamma"]);
+    assert_eq!(decoded(&o).mcp_url, format!("{PUBLIC_URL}/v1/gamma"));
 }
 
 fn token_file(env: &Env) -> String {

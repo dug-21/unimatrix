@@ -2,7 +2,7 @@
 //!
 //! Only the CLI writes (`client-bundle` C7, `project delete --purge` #1089);
 //! the server never does. Every mutation runs under an exclusive `flock` on
-//! `{data_dir}/tokens.lock` and lands via `StateWriter::replace` (0600 tmp +
+//! `{data_dir}` itself and lands via `StateWriter::replace` (0600 tmp +
 //! owner + fsync + rename), so readers see either the old or the new file, never
 //! a partial one. Error paths never write, leaving the file byte-identical.
 

@@ -43,6 +43,19 @@ fn test_dockerfile_runtime_stage_enables_http() {
     );
 }
 
+/// #1117: `docker exec -u 0` keeps the image's HOME, so a command run as root finds
+/// the same state as the server.
+#[test]
+fn test_dockerfile_runtime_stage_sets_home_to_the_data_volume() {
+    let contents = dockerfile_contents();
+    assert!(
+        runtime_stage(&contents)
+            .split_whitespace()
+            .any(|word| word == "HOME=/data"),
+        "runtime stage must set `HOME=/data`"
+    );
+}
+
 #[test]
 fn test_dockerfile_builder_stage_does_not_enable_http() {
     // The env is a container serving-posture concern; baking it into the builder

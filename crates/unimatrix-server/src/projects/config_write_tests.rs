@@ -154,7 +154,7 @@ fn test_config_and_seed_are_written_0644() {
     assert_eq!(mode(&config(&fx)), 0o644);
     let names = std::fs::read_dir(&fx.config_data_dir).unwrap();
     let names: Vec<_> = names.map(|e| e.unwrap().file_name()).collect();
-    assert_eq!(names, [CONFIG_FILE], "no temp file, no tokens.lock");
+    assert_eq!(names, [CONFIG_FILE], "no temp file, no lock file");
 }
 
 #[test]
