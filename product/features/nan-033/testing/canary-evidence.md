@@ -57,6 +57,7 @@ S = `canary/nan-033-main`: feature tip plus one commit that replaces the branch 
 | P-5b | `6b97e4cf` | 52061039631 attempt 3 ("Re-run failed jobs") | the same marker; `just t1-evidence` exit 1 | 1 re-run, no gate / 31 | as expected |
 | P-5c | `6b97e4cf` | 52061039631 attempt 4 ("Re-run all jobs") | new lookup: `carried=true {...,"decided_attempt":4}`; `CARRIED source=52059439826`; record `run_attempt=4`, `decided_attempt=4`; `just t1-evidence` exit 0, same marker as P-4 | 2 / 31 | as expected |
 | P-6 | `6b97e4cf` | [52061543264](https://github.com/dug-21/unimatrix/actions/runs/52061543264) attempt 1, `workflow_dispatch` | `T1-GATE t1-scope PASS code=true base=none reason=workflow_dispatch`; step `carry` skipped; `T1-GATE t1-verdict PASS 30 gates success`; `T1-GATE t1-evidence PASS run=52061543264 attempt=1 sha=6b97e4cf1f8c23e7c202a3dfa04014c3f0b9dc00 ci_machinery=changed`, no `confirmed_by` | 45 / 0 | as expected |
+| P-7 | `806d1c63`: `fixtures/carried-run.json` only, the capture of P-2 | [52063086319](https://github.com/dug-21/unimatrix/actions/runs/52063086319) attempt 1 | `T1-GATE t1-carry PASS carried=false reason=no source among 148 run(s); newest: code differs`; `T1-GATE t1-verdict PASS 30 gates success`; `full negative-proof true` | 45 / 0 | as expected |
 
 R-12 s8, old reader: in a scratch clone at `c589d165` with `scripts/ci` of `origin/main` (`84e2c81f`), `node scripts/ci/t1-evidence.js` prints `T1-GATE t1-evidence FAIL manifest job list and t1-gates.json disagree run=52060855873`, exit 1.
 
@@ -64,4 +65,4 @@ R-12 s8, old reader: in a scratch clone at `c589d165` with `scripts/ci` of `orig
 
 | Step | Commit | Observed | Result |
 |---|---|---|---|
-| S-0, first build | S `2ef6e4d1` on tip `f79fc6a4` (local, never pushed) | the five expected files; each byte-identical after the name is replaced back; `just ci-selftest`: 784 pass, **2 fail** | **not as expected**: EK-08 "origin/main is stale" and PQ-06 "errors stay run=true" name the literal `main` instead of `T1_MAIN`. Test defect, no script is wrong. Proof stopped here |
+| S-0, first build | S `2ef6e4d1` on tip `f79fc6a4` (local, never pushed) | the five expected files; each byte-identical after the name is replaced back; `just ci-selftest`: 784 pass, **2 fail** | **not as expected**: EK-08 "origin/main is stale" and PQ-06 "errors stay run=true" name the literal `main` instead of `T1_MAIN`. Test defect against c11, no script is wrong. Fixed in `b1bc4c42` (tests only) with the leader's approval; S is rebuilt from the P-8 tip |
