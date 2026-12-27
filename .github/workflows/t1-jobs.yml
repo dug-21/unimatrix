@@ -19,14 +19,20 @@ env:
 jobs:
   # ---------------------------------------------------------------- scope (nan-031 ADR-002 #6101)
   # Every other job needs this one and runs only on code == 'true'; t1-verdict always runs.
+  # `false` (no code changed) and `carried` (an earlier full run proved this code, nan-033 ADR-001 #6303)
+  # skip them. A carry step that fails or does not run has no output, so `code` stays the classifier's.
   scope:
     name: scope
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    permissions: # replaces the workflow level, so both are listed
+      contents: read
+      actions: read # t1-carry reads earlier runs and their t1-gates; both callers must grant it
     outputs:
-      code: ${{ steps.classify.outputs.code }}
+      code: ${{ steps.carry.outputs.carry != '' && 'carried' || steps.classify.outputs.code }}
       base: ${{ steps.classify.outputs.base }}
       reason: ${{ steps.classify.outputs.reason }}
+      carry: ${{ steps.carry.outputs.carry }}
       guard: ${{ steps.guard.outputs.guard }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
@@ -44,6 +50,16 @@ jobs:
           T1_REF: ${{ github.ref }}
           T1_BEFORE: ${{ github.event.before }}
         run: just t1-scope
+      - id: carry
+        if: steps.classify.outputs.code == 'true' && github.event_name == 'push'
+        continue-on-error: true
+        timeout-minutes: 3
+        env:
+          GH_TOKEN: ${{ github.token }}
+          T1_EVENT: ${{ github.event_name }}
+          T1_REF: ${{ github.ref }}
+          T1_BASE: ${{ steps.classify.outputs.base }}
+        run: just t1-carry
       - id: guard
         if: always()
         run: just one-method-guard

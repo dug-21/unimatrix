@@ -353,11 +353,9 @@ function latencyRerun(record) {
 // base: the commit HEAD's branch started from; source: code changed after it; head: a document after that. The run that asks is
 // SELF, on the commit under test.
 const SELF = 900;
-const RECIPE = '[linux]\nt1-carry:\n    bash scripts/ci/t1-carry.sh\n';
 function carryRepo() {
-  const justfile = fs.readFileSync(path.join(REPO, 'justfile'), 'utf8');
   const files = { ...ciFiles(), 'crates/a.rs': 'a\n', 'crates/b.rs': 'b\n',
-    justfile: justfile.includes('\nt1-carry:') ? justfile : `${justfile}\n${RECIPE}` };
+    justfile: fs.readFileSync(path.join(REPO, 'justfile'), 'utf8') };
   const work = repo({ prefix: 'carry-' });
   const w = { work, remote: `${work}.git`, local: `${work}.clone`, tmp: `${work}.out` };
   // Before the first commit with files: a detached repack would race the clone and the cleanup.
