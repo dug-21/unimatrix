@@ -395,7 +395,7 @@ Task(subagent_type: "uni-validator",
     - Does system architecture match approved Architecture?
 
     INTEGRATION TEST VALIDATION (MANDATORY):
-    - Run `just ci-pr` and `just t1-evidence` on HEAD; both must pass, `t1-evidence` under the shared rule (blockers: no run, SHA mismatch, missing cell, non-success gating cell, `gh` unauthenticated)
+    - Run `just ci-pr` and `just t1-evidence` fresh on the current HEAD; both must pass, `t1-evidence` under the shared rule (blockers: no run on HEAD, SHA mismatch, missing cell, non-success gating cell, `gh` unauthenticated). A cited SHA that differs from HEAD is not a mismatch when `t1-evidence` exits 0 and names HEAD, the confirming run on HEAD and the earlier full run it cites
 
     **Shared rule (T1 evidence):** `just t1-evidence` exit 0 is the pass. Exit 3 (SCOPE-SKIP) is accepted only when the change under review has no code; cite the marker line. For any code change, exit 3 is a blocker. macOS is not part of T1. Report the `just t1-macos-status` line as it is: `missing`, `pending` or `failed` never blocks and is never written as passed. Do not wait for it. Copy the `CI machinery` line into your report.
 

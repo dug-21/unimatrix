@@ -148,7 +148,7 @@ Your spawn prompt tells you which gate you're running. Read it carefully.
 
 5. **CI evidence (Gate 3c, the only CI method)** — Preconditions: network + git auth to `origin`, `gh auth status` OK, branch pushed, T1 completed on HEAD.
    - `just ci-pr` → attach the gate table (Linux subset; never read it as covering macOS/Windows)
-   - `just t1-evidence` → attach output (run ID, attempt, every cell; verdict success on `headSha` = HEAD; every gating cell in the T1 registry success (Linux and Windows)). No run on HEAD, SHA mismatch, missing cell, or non-success gating cell = FAIL (blocker). A macOS result is never a missing cell.
+   - `just t1-evidence` → run it fresh on the current HEAD and attach output (run ID, attempt, every cell; T1 verdict success on `headSha` = HEAD; every gating cell in the T1 registry success (Linux and Windows)). If the run on HEAD was shortened, the output cites an earlier full run as the evidence. That run's SHA may differ from HEAD: accept it only if the command exits 0 and names HEAD, the confirming run on HEAD and the cited run. No run on HEAD, a cited SHA that differs from HEAD in any other case, missing cell, or non-success gating cell = FAIL (blocker). A macOS result is never a missing cell.
 
    **Shared rule (T1 evidence):** `just t1-evidence` exit 0 is the pass. Exit 3 (SCOPE-SKIP) is accepted only when the change under review has no code; cite the marker line. For any code change, exit 3 is a blocker. macOS is not part of T1. Report the `just t1-macos-status` line as it is: `missing`, `pending` or `failed` never blocks and is never written as passed. Do not wait for it. Copy the `CI machinery` line into your report.
 
