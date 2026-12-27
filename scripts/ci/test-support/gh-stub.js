@@ -38,24 +38,19 @@ function fullRun({ sha, id = 1, ...run }) {
   };
 }
 
-// Synthetic (#6288): a `carried` run as T1 records it. Jobs and gates are the scope-skip fixture's, with
-// the scope job started at startedAt. `source` is the run it cites ({id, attempt, sha}). attempt > 1 gives
-// earlier attempts the same jobs; tests change them through `attempts`. Replaced by a capture after P-2.
+// A shortened (`carried`) run from fixtures/carried-run.json, with only its SHA, run ID, base, source, attempt
+// and the start of its scope job replaced. `source` is the run it cites ({id, attempt, sha}). attempt > 1
+// gives earlier attempts the same jobs; tests change them through `attempts`.
 function carriedRun({ sha, id = 7002, base, source, attempt = 1, startedAt, ...run }) {
-  const raw = load('scope-skip-run.json');
-  const jobs = clone(raw.jobs).map((j) => (j.name === SCOPE_JOB ? { ...j, started_at: startedAt } : j));
+  const raw = load('carried-run.json');
+  const jobs = raw.jobs.map((j) => (j.name === SCOPE_JOB ? { ...j, started_at: startedAt } : j));
   const live = { status: 'completed', conclusion: 'success', updatedAt: startedAt, jobs: clone(jobs) };
   const record = {
-    synthetic: true,
-    run: { databaseId: id, status: 'completed', conclusion: 'success', headSha: sha, event: 'push', headBranch: 'b',
-      createdAt: startedAt, url: 'u', ...run },
+    run: { ...raw.run, databaseId: id, headSha: sha, headBranch: 'b', createdAt: startedAt, url: 'u', ...run },
     info: { run_attempt: attempt, run_started_at: startedAt },
     jobs,
-    manifest: { version: 2, outcome: 'carried', sha, run_id: String(id), event: 'push', run_attempt: attempt,
-      scope: { result: 'success', code: 'carried', base, reason: '1 code path(s)', guard: null },
-      carry: { run_id: source.id, attempt: source.attempt, sha: source.sha, decided_attempt: attempt },
-      cache: 'unknown', cache_builds: { build: 'unknown', 'build-arm64': 'unknown' }, full_proof: null,
-      gates: raw.manifest.gates.map((g) => ({ ...g, result: 'skipped' })) },
+    manifest: { ...raw.manifest, sha, run_id: String(id), run_attempt: attempt, scope: { ...raw.manifest.scope, base },
+      carry: { run_id: source.id, attempt: source.attempt, sha: source.sha, decided_attempt: attempt } },
   };
   if (attempt > 1) record.attempts = Array.from({ length: attempt }, () => clone(live));
   return record;

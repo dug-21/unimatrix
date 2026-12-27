@@ -9,7 +9,7 @@ const path = require('path');
 const { spawnSync } = require('child_process');
 const { reader, spawn } = require('../t1-gh.js');
 const { fetchCommits, codePaths, pathsTouched } = require('../t1-source-io.js');
-const { gateIds, parseCarry, manifestAgrees } = require('../t1-runs.js');
+const { gateIds, parseCarry, manifestAgrees, runKind } = require('../t1-runs.js');
 const { load, skipRun, fullRun, carriedRun, stubGh } = require('../test-support/gh-stub.js');
 const { CI_DIR, cleanEnv, cleanup, git, write, commit, repo, T1_MAIN } = require('../test-support/git-fixture.js');
 
@@ -274,6 +274,11 @@ test('RA-15 manifestAgrees as carried: only a complete record of a push run', ()
     assert.strictEqual(agrees(g), false, JSON.stringify(g));
   }
   for (const kind of ['full', 'scope-skip']) assert.strictEqual(manifestAgrees(manifest, run, kind), false, kind);
+
+  // The fixture as it is stored: run, jobs and record belong together.
+  const raw = load('carried-run.json');
+  assert.strictEqual(manifestAgrees(raw.manifest, raw.run, 'carried'), true);
+  assert.strictEqual(runKind(raw.jobs, REGISTRY), 'scope-skip');
 });
 
 test('RA-15 full and scope-skip records: as before without the new fields, refused with a carry', () => {
