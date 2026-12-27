@@ -87,6 +87,13 @@ for (const [name, change] of Object.entries(CHANGES)) {
   });
 }
 
+test('CY-05 an allowlist that exempts its own change: full run, also with a source that has the full proof', () => {
+  const source = w.run();
+  source.manifest.full_proof = true;
+  const exempt = (d) => fs.appendFileSync(path.join(d, 'scripts/ci/noncode-paths.txt'), 'scripts/ci/**\n');
+  w.full({ head: w.step(w.head, exempt), records: [source] }, /newest: code differs$/);
+});
+
 test('CY-05 a symlink target or a submodule commit changed since the source: full run', () => {
   const link = (to) => (d) => {
     fs.rmSync(path.join(d, 'crates/link'), { force: true });
