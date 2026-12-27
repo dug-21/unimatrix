@@ -44,3 +44,9 @@ S = `canary/nan-033-main`: feature tip plus one commit that replaces the branch 
 |---|---|---|---|
 | CAN-1 | `canary/nan-033-01-lookup-fails` | `exit 1` at the top of `t1-carry.sh` | step `carry` red, job `scope` green, guard ran, `code=true` in the verdict's log, every gate runs, `t1-verdict PASS` |
 | CAN-2 | `canary/nan-033-02-lookup-hangs` | `t1-carry.js` starts a child that ignores TERM, then waits forever | step ends in 120 to 125 s with `T1-GATE t1-carry PASS carried=false reason=lookup reached its time limit of 120 s`, also in the summary; every gate runs; `t1-verdict PASS`; scope job under 5 min |
+
+## Part 1: observed
+
+| Step | Commit | Run | Observed | Executed / skipped | Result |
+|---|---|---|---|---|---|
+| P-1 | `a2656923` | [52059439826](https://github.com/dug-21/unimatrix/actions/runs/52059439826) attempt 1 | `T1-GATE t1-carry PASS carried=false reason=no source among 143 run(s); newest: code differs`; `T1-GATE t1-verdict PASS 30 gates success`; `full negative-proof true`; `one-method-guard PASS`. The lookup fetched 74 commits by SHA that were not in the clone | 45 / 0 | as expected |
