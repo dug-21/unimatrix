@@ -486,9 +486,9 @@ describe("init 1036 spawned acceptance", () => {
   const BIN = require("./helpers/wire-fixture.js").stagedCli();
   const tmp = (p) => fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), p || "unimatrix-1036-")));
   const onPath = (b) => spawnSync("sh", ["-c", "command -v " + b], { encoding: "utf8" }).status === 0;
-  const fakeBin = () => {
+  const fakeBin = (extra) => {
     const f = path.join(tmp("unimatrix-fakebin-"), "unimatrix");
-    fs.writeFileSync(f, '#!/bin/sh\necho "unimatrix 0.5.0"\n');
+    fs.writeFileSync(f, '#!/bin/sh\necho "unimatrix 0.5.0"\n' + (extra || ""));
     fs.chmodSync(f, 0o755);
     return f;
   };
@@ -665,6 +665,29 @@ describe("init 1036 spawned acceptance", () => {
     assert.strictEqual(r.status, 0, r.stderr);
     assert.ok(r.stderr.includes("CLAUDE_CONFIG_DIR"), r.stderr);
     assert.ok(r.stdout.includes("resolved: claude-code mcp -> " + path.join(home, ".claude.json") + " (default)"), r.stdout);
+  });
+
+  it("test_1154_init_passes_binary_warnings_through", linuxLocal, () => {
+    // Each binary call names itself, so a dropped stderr on either one fails.
+    const warner = fakeBin('echo "WARNING: corrected mode [$*]" >&2\n');
+    const dir = makeGitProject();
+    const r = runInit(dir, makeHome(), { UNIMATRIX_BINARY: warner });
+    assert.strictEqual(r.status, 0, r.stderr);
+    const warned = r.stderr.split("\n").filter((l) => l.startsWith("WARNING: "));
+    assert.deepStrictEqual(warned, [
+      "WARNING: corrected mode [--project-dir " + fs.realpathSync(dir) + " version]",
+      "WARNING: corrected mode [version]",
+    ]);
+    assert.ok(!r.stdout.includes("WARNING: "), r.stdout);
+    assert.ok(r.stdout.includes("Validation: unimatrix 0.5.0"), r.stdout);
+  });
+
+  it("test_1154_init_failure_reports_binary_stderr_once", linuxLocal, () => {
+    const failing = fakeBin('echo "boom" >&2\nexit 1\n');
+    const r = runInit(makeGitProject(), makeHome(), { UNIMATRIX_BINARY: failing });
+    assert.strictEqual(r.status, 1, r.stderr);
+    assert.ok(r.stderr.includes("Database creation failed: boom"), r.stderr);
+    assert.strictEqual(r.stderr.split("boom").length, 2, r.stderr);
   });
 
   // ── AC-5 / AC-8 / AC-9 extended: twins, bundle, mode drift, FR-42 rows, dry-run parity ──
