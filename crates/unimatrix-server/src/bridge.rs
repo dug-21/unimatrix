@@ -181,6 +181,7 @@ mod tests {
             socket_path: base.join("unimatrix.sock"),
             mcp_socket_path: base.join("unimatrix-mcp.sock"),
             log_path: base.join("unimatrix.log"),
+            warnings: Vec::new(),
         }
     }
 

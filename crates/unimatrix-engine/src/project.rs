@@ -2,8 +2,6 @@
 
 use std::fs;
 use std::io;
-#[cfg(unix)]
-use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 
 use sha2::{Digest, Sha256};
@@ -31,6 +29,9 @@ pub struct ProjectPaths {
     pub mcp_socket_path: PathBuf,
     /// Daemon log file path: ~/.unimatrix/{hash}/unimatrix.log
     pub log_path: PathBuf,
+    /// What [`ensure_data_directory`] found wrong with the modes of the directories.
+    /// Already on stderr; a launcher repeats them in the daemon log.
+    pub warnings: Vec<String>,
 }
 
 /// Detect the project root by walking up from cwd looking for `.git`.
@@ -171,24 +172,31 @@ pub fn resolve_paths(
         mcp_socket_path: data_dir.join("unimatrix-mcp.sock"),
         log_path: data_dir.join("unimatrix.log"),
         data_dir,
+        warnings: Vec::new(),
     })
 }
 
 /// [`resolve_paths`], then create the data directory if needed.
 ///
-/// Existing directories lose group and other write access (#1113).
+/// Existing directories lose group and other write access (#1113). Each correction
+/// is written to stderr and returned in `warnings`: it happens only once, so
+/// whichever process makes it has to report it (#1154).
 pub fn ensure_data_directory(
     override_dir: Option<&Path>,
     base_dir: Option<&Path>,
 ) -> io::Result<ProjectPaths> {
-    let paths = resolve_paths(override_dir, base_dir)?;
+    let mut paths = resolve_paths(override_dir, base_dir)?;
+    let mut report = |warning: Option<String>| {
+        if let Some(message) = warning {
+            state_dirs::warn(&message);
+            paths.warnings.push(message);
+        }
+    };
     if let Some(unimatrix_base) = paths.data_dir.parent() {
-        state_dirs::ensure(unimatrix_base)?;
+        report(state_dirs::ensure(unimatrix_base)?);
     }
-    state_dirs::create(&paths.data_dir)?;
-    #[cfg(unix)]
-    fs::set_permissions(&paths.data_dir, fs::Permissions::from_mode(0o700))?;
-    state_dirs::ensure(&paths.vector_dir)?;
+    report(state_dirs::ensure_private(&paths.data_dir)?);
+    report(state_dirs::ensure(&paths.vector_dir)?);
     Ok(paths)
 }
 

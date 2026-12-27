@@ -14,6 +14,7 @@
 //! Both functions are pure synchronous (`fn`, not `async fn`). No Tokio.
 
 use std::fs::OpenOptions;
+use std::io::Write as _;
 use std::process::Stdio;
 use std::time::{Duration, Instant};
 
@@ -32,7 +33,8 @@ const DAEMON_SOCKET_POLL_TIMEOUT: Duration = Duration::from_secs(5);
 /// Called when `serve --daemon` is invoked WITHOUT the `--daemon-child` flag.
 ///
 /// Steps:
-/// 1. Open the log file at `paths.log_path` in append mode (create if absent).
+/// 1. Open the log file at `paths.log_path` in append mode (create if absent) and
+///    write `paths.warnings` to it.
 /// 2. Resolve the current executable path via `std::env::current_exe()`.
 /// 3. Spawn a child: `unimatrix serve --daemon --daemon-child [--project-dir …]`
 ///    with stdin → `/dev/null`, stdout/stderr → log file.
@@ -43,7 +45,7 @@ const DAEMON_SOCKET_POLL_TIMEOUT: Duration = Duration::from_secs(5);
 /// runs independently and is not waited on by the launcher.
 pub fn run_daemon_launcher(paths: &ProjectPaths) -> Result<(), ServerError> {
     // Step 1: Open log file in append mode (creates if absent).
-    let log_file = OpenOptions::new()
+    let mut log_file = OpenOptions::new()
         .create(true)
         .append(true)
         .open(&paths.log_path)
@@ -53,6 +55,12 @@ pub fn run_daemon_launcher(paths: &ProjectPaths) -> Result<(), ServerError> {
                 paths.log_path.display()
             ))
         })?;
+
+    // The launcher corrected the directory modes, so the daemon will find nothing to
+    // report (#1154). They are on stderr too, so a failed write does not matter.
+    for message in &paths.warnings {
+        let _ = writeln!(log_file, "WARNING: {message}");
+    }
 
     // Step 2: Resolve current binary path.
     let exe_path = std::env::current_exe().map_err(|e| {
@@ -167,6 +175,7 @@ mod tests {
             socket_path: base.join("unimatrix.sock"),
             mcp_socket_path: base.join("unimatrix-mcp.sock"),
             log_path: base.join("unimatrix.log"),
+            warnings: Vec::new(),
         }
     }
 

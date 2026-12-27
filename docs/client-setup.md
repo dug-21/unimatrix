@@ -436,6 +436,12 @@ Returns:
 Use this for Docker HEALTHCHECK or external monitoring. Note: `/health` proves only
 that the server is *up* — not that *your client works*. For that, do step 2.
 
+The image's own `HEALTHCHECK` runs `unimatrix health` instead. If that command finds the state directories writable by other users, it corrects their modes and writes a `WARNING:` line to stderr only. Under Docker that is the health-check log, which keeps the last 5 results, not `docker logs`:
+
+```bash
+docker inspect -f '{{range .State.Health.Log}}{{.Output}}{{end}}' <container>
+```
+
 ### 2. Client works (a real authenticated `context_*` op over the pinned-TLS bundle)
 
 After `unimatrix init --bundle …` writes the MCP entry to `~/.claude.json`, confirm the attached client can
