@@ -1,3 +1,4 @@
+// canary nan-033 pr1: a comment, never merged to main
 use std::fmt;
 
 /// Unified error type for all core trait methods.
