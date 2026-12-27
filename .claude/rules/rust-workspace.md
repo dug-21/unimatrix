@@ -129,4 +129,3 @@ only in `just rust-test` and the regression scanner `product/test/infra-002/chec
 - `just deny` must report no new advisories before merge (warn-only in T1; review WARNs)
 - Pin major versions for security-sensitive crates (serde, bincode, redb)
 - No `unsafe` in dependencies without explicit review and ADR justification
-Canary: cargo clippy --workspace
