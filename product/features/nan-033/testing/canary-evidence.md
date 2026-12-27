@@ -1,0 +1,46 @@
+# Canary Evidence: nan-033
+
+Script: `test-plan/c12-proof.md`. Expected markers are committed before each push; observed values are added afterwards. Branches approved: 6 (D-041). `main` is never a target of a stand-in or canary PR.
+
+Common to all rows: a run is pinned by workflow file (`t1.yml`) and SHA. "Executed" and "skipped" count the entries of `gh api --paginate repos/{owner}/{repo}/actions/runs/<id>/jobs?filter=latest`. A skipped matrix job is one entry, so a shortened run lists 2 executed and 31 skipped.
+
+## Part 1: this feature's PR (expected)
+
+| Step | Push or action | Expected |
+|---|---|---|
+| P-1 | first push of the branch, draft PR open | `T1-GATE t1-carry PASS carried=false reason=...` (a reason about the earlier runs, no error); every gate runs; `T1-GATE t1-verdict PASS` |
+| P-2 | docs-only commit | only `scope` and `t1-verdict` executed, 31 skipped; `T1-GATE t1-carry PASS carried=true {...}`; `T1-GATE t1-verdict CARRIED source=<P-1> attempt=<n> source_sha=<P-1 sha> sha=<HEAD>`; log, run summary and `t1-gates.json` (`outcome=carried`) name the same run; `one-method-guard PASS` |
+| P-3 | second docs-only commit | `CARRIED source=<P-1>`, not P-2 |
+| P-4 | `just t1-evidence` on P-3's HEAD | exit 0; `T1-GATE t1-evidence PASS run=<P-1> attempt=<n> sha=<P-1 sha> head=<HEAD> confirmed_by=<P-3> ci_machinery=changed`; every source cell; `CI machinery changed` |
+| P-5a | re-run the job `t1-verdict` alone on P-3's run | `T1-GATE t1-verdict FAIL` with `scope result is from attempt 1; use "Re-run all jobs" or dispatch T1`; no gate ran; `just t1-evidence` non-zero |
+| P-5b | "Re-run failed jobs" on the same run | the same red, same text |
+| P-5c | "Re-run all jobs" | new lookup, `CARRIED`, `decided_attempt` = live attempt; `just t1-evidence` exit 0 |
+| P-6 | dispatch T1 at the same HEAD | step `carry` skipped; every gate runs; `t1-verdict PASS`; `just t1-evidence` cites the dispatch with `run= attempt= sha= ci_machinery=` and no `confirmed_by` |
+| P-7 | code commit: the captured shortened run as a fixture | `carried=false`; every gate runs; `t1-verdict PASS` |
+| P-8 | one push of two commits, code below documents | `carried=false`; every gate runs; `t1-verdict PASS` |
+| P-9 | Gate 3c on the final docs-only HEAD, by the validator | `just t1-evidence` exit 0, accepted by the D-032 wording |
+
+## Part 2: stand-in main (expected)
+
+S = `canary/nan-033-main`: feature tip plus one commit that replaces the branch name.
+
+| Step | Push or action | Expected |
+|---|---|---|
+| S-0 | none | `git diff --name-only <tip> <S>` lists `change-base.sh`, `t1-runs.js`, `main-pin.test.js`, `t1.yml`, `t1-macos.yml` only; each byte-identical after the name is replaced back; `just ci-selftest` green on S |
+| S-1 | push S | full, no lookup, `t1-verdict PASS`; `just t1-main-status` exit 0 naming it |
+| S-2 | `canary/nan-033-pr1`: C1, a comment in a `crates/` source file; PR to S | full, `t1-verdict PASS` |
+| S-3 G1 | retired command form in a `.claude/rules/` document | no gate runs; `t1-verdict FAIL` naming `one-method-guard: <file>:<line>` |
+| S-3 F1 | the form removed | `CARRIED source=<S-2> source_sha=<C1>` although G1 is a newer red run |
+| S-4 | `gh pr merge --rebase --delete-branch`, branch gone before the checkout step | on S's new tip only `scope` and `t1-verdict` executed; `fetching 1 commit(s) not in the clone: <C1>` or a list holding C1; `CARRIED source=<S-2> source_sha=<C1>` |
+| S-5 | on a checkout of S's tip | `just t1-main-status` exit 0 and `just t1-evidence` exit 0, both naming S-2 as run and S-4 as `confirmed_by` |
+| S-6 | docs-only push to S | `T1-GATE t1-verdict SCOPE-SKIP`; `just t1-main-status` exit 0 from S-4 with `newer_skipped=1` |
+| S-7 | `canary/nan-033-pr2`: one code commit, full run, merge as in S-4 | merge run `CARRIED`, naming the PR's full run; head and merge trees equal |
+| S-8 | `canary/nan-033-key`: a comment in a `Cargo.toml` and a whitespace change in `scripts/ci/model.lock`; full run K; merge | merge run full, `T1-GATE t1-carry PASS carried=false reason=2 cache-key input(s) changed`; K's tree equals the tree of S's tip |
+| S-9 | clean up | `git ls-remote --heads origin 'canary/*'` empty; no canary PR open |
+
+## Part 3: canaries (expected)
+
+| Step | Branch | Break | Expected |
+|---|---|---|---|
+| CAN-1 | `canary/nan-033-01-lookup-fails` | `exit 1` at the top of `t1-carry.sh` | step `carry` red, job `scope` green, guard ran, `code=true` in the verdict's log, every gate runs, `t1-verdict PASS` |
+| CAN-2 | `canary/nan-033-02-lookup-hangs` | `t1-carry.js` starts a child that ignores TERM, then waits forever | step ends in 120 to 125 s with `T1-GATE t1-carry PASS carried=false reason=lookup reached its time limit of 120 s`, also in the summary; every gate runs; `t1-verdict PASS`; scope job under 5 min |
