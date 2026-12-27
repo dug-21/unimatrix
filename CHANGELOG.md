@@ -3,6 +3,12 @@
 All notable changes to Unimatrix are documented here.
 Format based on [Keep a Changelog](https://keepachangelog.com/).
 
+## [Unreleased]
+
+### Fixes
+- context_edge: every successful call writes one attributed `audit_log` row with the edge rows removed and inserted; a failed add now returns an error instead of "edge added", and a call that changes nothing says so (#1146)
+- context_cycle_review requires the Write capability: HTTP `read` tokens and agents without Write are denied. A call without `agent_id` runs as `anonymous`, which may lack Write (`default_trust = "strict"`, or an older registry record); pass an `agent_id` that holds Write (#1115)
+
 ## [0.12.1] - 2026-11-27
 
 ### Fixes
