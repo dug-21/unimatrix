@@ -1,14 +1,17 @@
 'use strict';
-// nan-033 run access (RA-): t1-gh.js and t1-runs.js against the stub `gh`.
+// nan-033 run access (RA-): t1-gh.js and t1-runs.js against the stub `gh`; fetchCommits against a real
+// remote; answers of the internal scripts (PQ-04). The source rules are in source-rules.test.js and
+// source-lookup.test.js.
 const test = require('node:test');
 const assert = require('node:assert');
 const fs = require('fs');
 const path = require('path');
 const { spawnSync } = require('child_process');
-const { reader } = require('../t1-gh.js');
+const { reader, spawn } = require('../t1-gh.js');
+const { fetchCommits, codePaths, pathsTouched } = require('../t1-source-io.js');
 const { gateIds, parseCarry, manifestAgrees } = require('../t1-runs.js');
 const { load, skipRun, fullRun, carriedRun, stubGh } = require('../test-support/gh-stub.js');
-const { CI_DIR, cleanEnv, cleanup } = require('../test-support/git-fixture.js');
+const { CI_DIR, cleanEnv, cleanup, git, write, commit, repo, T1_MAIN } = require('../test-support/git-fixture.js');
 
 const REGISTRY = require('../t1-registry.json');
 const SHA = 'a'.repeat(40);
@@ -289,4 +292,146 @@ test('RA-16 gateIds: every gating and warn job, without scope, latency and the v
   const want = REGISTRY.jobs.map((j) => j.id).filter((id) => !['scope', 'latency', 't1-verdict'].includes(id));
   assert.strictEqual(want.length, REGISTRY.jobs.length - 3);
   assert.deepStrictEqual(gateIds(REGISTRY), want);
+});
+
+// Recorded from GitHub on 2026-12-27: `git fetch origin <random sha>` in a clone of this repository, git
+// 2.55.0, exit 128.
+const GITHUB_UNKNOWN = (sha) => `fatal: remote error: upload-pack: not our ref ${sha}`;
+const GONE = '2213e497f5a95ccfc07c9edd87f3b81463024f93';
+const ELSEWHERE = 'd'.repeat(40);
+
+// Runs fn(w) with a clone of a file:// remote. w.loose: commits that no branch of the remote holds and the
+// clone lacks. w.fetch(shas, {url, git}) calls fetchCommits in the clone; `git` is a shell body that
+// answers fetches in place of git. It returns {missing} or {error}, and the arguments of every fetch.
+function withRemote(fn) {
+  const work = repo({ files: { a: 'a\n' }, prefix: 'fetch-' });
+  const remote = `${work}.git`;
+  const local = `${work}.clone`;
+  const bin = `${work}.bin`;
+  try {
+    git(work, 'checkout', '-q', T1_MAIN);
+    git(work, 'clone', '-q', '--bare', work, remote);
+    const loose = ['1', '2'].map((text) => {
+      write(work, 'a', text);
+      commit(work);
+      return git(work, 'rev-parse', 'HEAD');
+    });
+    // Two commits, not one chain: fetching one does not bring the other.
+    loose[0] = git(work, 'commit-tree', `${loose[0]}^{tree}`, '-m', 'alone');
+    for (const sha of loose) {
+      git(work, 'push', '-q', remote, `${sha}:refs/heads/tmp`, '-f');
+      git(remote, 'update-ref', '-d', 'refs/heads/tmp');
+    }
+    git(work, 'clone', '-q', `file://${remote}`, local);
+    const real = spawnSync('bash', ['-c', 'command -v git'], { encoding: 'utf8' }).stdout.trim();
+    const fetch = (shas, { url = `file://${remote}`, git: body = 'exec "$real" "$@"' } = {}) => {
+      git(local, 'remote', 'set-url', 'origin', url);
+      fs.mkdirSync(bin, { recursive: true });
+      const log = path.join(bin, 'log');
+      fs.rmSync(log, { force: true });
+      fs.writeFileSync(path.join(bin, 'git'), `#!/usr/bin/env bash\nreal=${real}\nfor a in "$@"; do [ "$a" != fetch ] || is=1; sha="$a"; done\n`
+        + `[ "\${is:-}" ] || exec "$real" "$@"\necho "$*" >> "${log}"\n${body}\n`, { mode: 0o755 });
+      const PATH = process.env.PATH;
+      process.env.PATH = `${bin}${path.delimiter}${PATH}`;
+      const print = console.error;
+      console.error = () => {};
+      const gh = { exec: (c, a, o) => spawn(c, a, { cwd: local, timeout: 60 * SECOND, ...o }), fail: throwing.onError };
+      let out;
+      try {
+        out = fetchCommits(shas, gh);
+      } catch (e) {
+        out = { error: e.message };
+      } finally {
+        console.error = print;
+        process.env.PATH = PATH;
+      }
+      const calls = fs.existsSync(log) ? fs.readFileSync(log, 'utf8').trim().split('\n') : [];
+      for (const c of calls) {
+        assert.match(c, /^-c maintenance\.auto=false fetch --no-tags --no-write-fetch-head origin /);
+        assert.doesNotMatch(c, /--depth/);
+      }
+      return { ...out, calls };
+    };
+    const has = (sha) => spawnSync('git', ['cat-file', '-e', `${sha}^{commit}`], { cwd: local }).status === 0;
+    fn({ local, loose, fetch, has, head: git(local, 'rev-parse', 'HEAD') });
+  } finally {
+    [work, remote, local, bin].forEach(cleanup);
+  }
+}
+
+test('RA-10 a commit on no branch of the remote is fetched; a commit in the clone needs no fetch', () => withRemote(({ local, loose, fetch, has, head }) => {
+  assert.strictEqual(has(loose[0]), false);
+  assert.deepStrictEqual(fetch([head, head]), { missing: [], calls: [] });
+  const r = fetch([loose[0], head, loose[0]]);
+  assert.deepStrictEqual(r.missing, []);
+  assert.strictEqual(r.calls.length, 1);
+  assert.ok(r.calls[0].endsWith(`origin ${loose[0]}`), 'each missing commit once');
+  assert.strictEqual(has(loose[0]), true);
+  assert.strictEqual(git(local, 'rev-parse', '--is-shallow-repository'), 'false');
+  assert.strictEqual(fs.existsSync(path.join(local, '.git/FETCH_HEAD')), false);
+}));
+
+test('RA-11 an unknown commit is missing', () => withRemote(({ fetch }) => {
+  assert.deepStrictEqual(fetch([ELSEWHERE]).missing, [ELSEWHERE]);
+}));
+
+test('RA-12 any other fetch failure is an error, never missing', () => withRemote(({ loose, fetch }) => {
+  assert.match(fetch([loose[0]], { url: 'https://127.0.0.1:1/r.git' }).error, /^fetch: cannot fetch .*: fatal: unable to access/);
+  assert.match(fetch([loose[0]], { url: 'file:///no/such/repository.git' }).error, /^fetch: cannot fetch/);
+  for (const text of ["fatal: Authentication failed for 'https://github.com/o/r/'", 'fatal: something new', '<html><title>Unicorn!</title></html>', '']) {
+    assert.match(fetch([loose[0]], { git: `echo ${JSON.stringify(text)} >&2; exit 128` }).error, /^fetch: cannot fetch/, text);
+  }
+  assert.match(fetch([loose[0]], { git: 'exit 0' }).error, /^fetch: .* is not in the clone after its fetch$/);
+  for (const sha of ['--upload-pack=x', 'A'.repeat(40), loose[0].slice(1), `${loose[0]}\n`, null]) {
+    assert.deepStrictEqual(fetch([sha]), { error: 'git: malformed commit id', calls: [] });
+  }
+}));
+
+test("RA-13 GitHub's text for this commit is missing; for another commit, or in part, it is an error", () => withRemote(({ fetch }) => {
+  const says = (text) => fetch([GONE], { git: `echo '${text}' >&2; exit 128` });
+  assert.deepStrictEqual(says(GITHUB_UNKNOWN(GONE)).missing, [GONE]);
+  assert.match(says(GITHUB_UNKNOWN(ELSEWHERE)).error, /^fetch: cannot fetch 2213e497/);
+  assert.match(says(GITHUB_UNKNOWN(`${GONE}0`)).error, /^fetch: cannot fetch/);
+  assert.match(says(`fatal: could not ask for ${GONE}`).error, /^fetch: cannot fetch/);
+}));
+
+test('RA-13 git answers in English: the child gets LC_ALL=C', () => withRemote(({ fetch }) => {
+  const body = `if [ "$LC_ALL" = C ]; then echo '${GITHUB_UNKNOWN(GONE)}'; else echo 'Schwerwiegend: nicht unsere Referenz'; fi >&2; exit 128`;
+  const before = process.env.LC_ALL;
+  process.env.LC_ALL = 'de_DE.UTF-8';
+  try {
+    assert.deepStrictEqual(fetch([GONE], { git: body }).missing, [GONE]);
+  } finally {
+    if (before === undefined) delete process.env.LC_ALL;
+    else process.env.LC_ALL = before;
+  }
+}));
+
+test('RA-14 one unknown commit among three: the others are fetched one by one', () => withRemote(({ loose, fetch, has }) => {
+  const r = fetch([loose[0], ELSEWHERE, loose[1]]);
+  assert.deepStrictEqual(r.missing, [ELSEWHERE]);
+  assert.ok(loose.every(has));
+  assert.strictEqual(r.calls.length, 4);
+}));
+
+test('PQ-04 internal scripts: cut off, extra or unknown records, or a failed script, are errors', () => {
+  const ask = (stdout, r = {}) => {
+    const gh = { exec: () => ({ status: 0, stdout, ...r }), fail: throwing.onError };
+    return [() => codePaths(gh, SHA, BASE), () => pathsTouched(gh, 'rust-cache-paths.txt', SHA, BASE)];
+  };
+  const [code, paths] = ask('code=true\0a\nhit=false\0b\0');
+  assert.deepStrictEqual(code(), ['a\nhit=false', 'b']);
+  assert.throws(paths, /^Error: paths: unexpected t1-paths\.sh output/);
+  assert.deepStrictEqual(ask('code=false\0')[0](), []);
+  assert.deepStrictEqual(ask('hit=true\0justfile\0')[1](), ['justfile']);
+  assert.deepStrictEqual(ask('hit=false\0')[1](), []);
+  const bad = ['', '\0', 'X', 'X\0', 'X=', 'X=true', 'X=true\0', 'X=true\0a', 'X=false', 'X=false\0a\0', 'X=false\0\0', 'X=maybe\0', 'X=maybe\0a\0', ' X=false\0'];
+  for (const text of bad) {
+    assert.throws(ask(text.replace('X', 'code'))[0], /^Error: range: /, JSON.stringify(text));
+    assert.throws(ask(text.replace('X', 'hit'))[1], /^Error: paths: /, JSON.stringify(text));
+  }
+  for (const r of [{ status: 2 }, { status: null }, { status: 0, error: new Error('ETIMEDOUT') }, { status: 2, stdout: null }]) {
+    assert.throws(ask('code=false\0', r)[0], /^Error: range: t1-range\.sh failed/);
+    assert.throws(ask('hit=false\0', r)[1], /^Error: paths: t1-paths\.sh failed/);
+  }
 });

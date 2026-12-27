@@ -80,6 +80,97 @@ function at(record, ms) {
   return r;
 }
 
+// Ways to break one source rule and nothing else (Q1 to Q7 of the specification), for every caller of the
+// rules. Synthetic. edit(w) changes w = {source: a full green record at HEAD's code, others: records of
+// further runs, code: a commit with other code, gone: a commit nobody has, tree: HEAD's tree id, needsProof}. A caller whose HEAD
+// cannot be made to need the proof through needsProof sets up that commit itself.
+const GATE_JOB = 't1 / rust-test';
+const HOURS = 3600 * 1000;
+function brokenSources() {
+  const rows = [];
+  const add = (id, rule, name, reason, edit) => rows.push({ id, rule, name, reason, edit });
+  const on = (w, name, change) => Object.assign(w.source.jobs.find((j) => j.name === name), change);
+  const run = (change) => (w) => Object.assign(w.source.run, change);
+  const record = (change) => (w) => Object.assign(w.source.manifest, change);
+  // The record follows, so that only the origin rule can refuse.
+  const event = (name) => (w) => { w.source.run.event = name; w.source.manifest.event = name; };
+  const commit = (sha, equalTree = false) => (w) => {
+    Object.assign(w.source.run, { headSha: w[sha], treeId: equalTree ? w.tree : null });
+    w.source.manifest.sha = w[sha];
+  };
+
+  add('SQ-01', 'Q1', 'fork head repository', /another repository/, run({ headRepo: 'fork/r' }));
+  add('SQ-01', 'Q1', 'other workflow', /not a t1.yml run/, run({ path: '.github/workflows/t1-pr.yml' }));
+  for (const e of ['pull_request', 'schedule', 'pull_request_target']) add('SQ-01', 'Q1', `event ${e}`, /event is not/, event(e));
+
+  add('SQ-02', 'Q2', 'run failed', /did not succeed/, run({ conclusion: 'failure' }));
+  add('SQ-02', 'Q2', 'run cancelled', /did not succeed/, run({ conclusion: 'cancelled' }));
+  add('SQ-02', 'Q2', 'run in progress', /still running/, run({ status: 'in_progress', conclusion: null }));
+  add('SQ-02', 'Q2', 'only latency still running', /still running/, (w) => {
+    run({ status: 'in_progress', conclusion: null })(w);
+    on(w, 't1 / latency (os=ubuntu-latest, node=22)', { status: 'in_progress', conclusion: null, completed_at: null });
+  });
+  add('SQ-02', 'Q2', 'a gating cell failed', /not a full run/, (w) => on(w, 't1 / node-package (os=ubuntu-latest, node=24)', { conclusion: 'failure' }));
+  add('SQ-02', 'Q2', 'a warn cell failed', /not a full run/, (w) => on(w, 't1 / deny', { conclusion: 'failure' }));
+  add('SQ-02', 'Q2', 'a cell is missing', /not a full run/, (w) => {
+    w.source.jobs = w.source.jobs.filter((j) => j.name !== 't1 / node-package (os=ubuntu-latest, node=24)');
+  });
+  add('SQ-02', 'Q2', 'a cell is listed twice', /not a full run/, (w) => w.source.jobs.push(clone(w.source.jobs.find((j) => j.name === GATE_JOB))));
+  add('SQ-02', 'Q2', 'an unmapped job', /job list has blockers/, (w) => w.source.jobs.push({ ...clone(w.source.jobs[0]), name: 't1 / no-such-gate' }));
+  add('SQ-02', 'Q2', 'a matrix is not expanded', /not a full run/, (w) => {
+    const cell = w.source.jobs.find((j) => j.name.startsWith('t1 / node-package ('));
+    w.source.jobs = w.source.jobs.filter((j) => !j.name.startsWith('t1 / node-package ('));
+    w.source.jobs.push({ ...cell, name: 't1 / node-package (os=${{ matrix.os }}, node=${{ matrix.node }})', conclusion: 'skipped' });
+  });
+  add('SQ-02', 'Q2', 'no t1-verdict', /not a full run/, (w) => { w.source.jobs = w.source.jobs.filter((j) => j.name !== 't1 / t1-verdict'); });
+
+  const noGates = (w) => { w.source.jobs = load('scope-skip-run.json').jobs.map((j) => ({ ...j, run_attempt: w.source.info.run_attempt })); };
+  add('SQ-03', 'Q2', 'a scope-skip', /not a full run/, (w) => {
+    noGates(w);
+    Object.assign(w.source.manifest, { outcome: 'scope-skip', scope: { ...w.source.manifest.scope, code: 'false' } });
+  });
+  add('SQ-03', 'Q2', 'a shortened run', /not a full run/, (w) => {
+    noGates(w);
+    const { databaseId: id, headSha: sha } = w.source.run;
+    w.source.manifest = carriedRun({ sha, id, base: 'b'.repeat(40), source: { id: 5, attempt: 1, sha }, startedAt: w.source.run.createdAt }).manifest;
+  });
+
+  add('SQ-04', 'Q4', 'a code path differs', /code differs/, commit('code'));
+  add('SQ-04', 'Q4', 'the commit is gone', /does not exist/, commit('gone'));
+  add('SQ-04', 'Q4', 'the commit is gone, with an equal tree id (D-025)', /does not exist/, commit('gone', true));
+
+  add('SQ-05', 'Q3', 'record not downloadable', /cannot download/, (w) => { delete w.source.manifest; });
+  const disagrees = /does not agree/;
+  add('SQ-05', 'Q3', 'record is not JSON', disagrees, (w) => { w.source.manifest = 'not json'; });
+  for (const [name, change] of [['version 1', { version: 1 }], ['another run_id', { run_id: '4' }], ['another sha', { sha: 'c'.repeat(40) }],
+    ['outcome fail', { outcome: 'fail' }], ['outcome carried', { outcome: 'carried' }],
+    ['a carry in a full record', { carry: { run_id: 5, attempt: 1, sha: 'c'.repeat(40), decided_attempt: 1 } }]]) {
+    add('SQ-05', 'Q3', name, disagrees, record(change));
+  }
+  add('SQ-05', 'Q3', 'scope.code false', disagrees, (w) => { w.source.manifest.scope.code = 'false'; });
+
+  // GitHub lists no run this way: a gate starts after its run was created. It isolates the age rule.
+  add('SQ-06', 'Q5', 'a gate older than 7 days', /older than 7 days/, (w) => on(w, GATE_JOB, {
+    started_at: new Date(Date.parse(w.source.run.createdAt) - 7 * 24 * HOURS).toISOString() }));
+  add('SQ-06', 'Q5', 'a gate without started_at', /no usable start time/, (w) => on(w, GATE_JOB, { started_at: null }));
+
+  for (const value of [false, null, undefined]) {
+    add('SQ-07', 'Q7', `HEAD needs the proof, full_proof ${value}`, /no full negative proof/, (w) => {
+      w.needsProof = true;
+      w.source.manifest.full_proof = value;
+    });
+  }
+
+  add('SQ-08', 'Q6', 'a newer run on the same code with a failed gate', /failed on the same code/, (w) => {
+    const r = clone(w.source);
+    Object.assign(r.run, { databaseId: 9001, conclusion: 'failure', updatedAt: undefined });
+    Object.assign(r.jobs.find((j) => j.name === GATE_JOB), { conclusion: 'failure' });
+    // Its gates run at the same time as the source's, so it is not shown to be older.
+    w.others.push(r);
+  });
+  return rows;
+}
+
 // Cache, open PR and repository requests of the stub. The state between calls is state.json.
 const CACHE_STUB = `const fs=require('fs'),p=require('path'),file=p.join(__dirname,'state.json');
 module.exports=(d,a,url,hang)=>{
@@ -141,7 +232,7 @@ if(step==='macos'){
   const attempts=(r)=>r.attempts||[{status:r.run.status,conclusion:r.run.conclusion,updatedAt:r.run.updatedAt||lastEnd(r.jobs),jobs:r.jobs}];
   const rawRun=(r)=>{const run=r.run,info=r.info||{};return {id:run.databaseId,run_attempt:info.run_attempt||1,status:run.status,
     conclusion:run.conclusion,event:run.event,head_sha:run.headSha,head_branch:run.headBranch,created_at:run.createdAt,
-    run_started_at:info.run_started_at,updated_at:run.updatedAt||lastEnd(r.jobs)||run.createdAt,path:'.github/workflows/t1.yml',
+    run_started_at:info.run_started_at,updated_at:run.updatedAt||lastEnd(r.jobs)||run.createdAt,path:run.path||'.github/workflows/t1.yml',
     html_url:run.url,repository:{full_name:run.repo||'o/r'},head_repository:{full_name:run.headRepo||'o/r'},head_commit:{tree_id:run.treeId}};};
   if(step==='rows'){
     const q=new URL(url,'http://x/').searchParams;
@@ -242,4 +333,4 @@ function ciFiles() {
   return files;
 }
 
-module.exports = { clone, load, skipRun, fullRun, carriedRun, at, stubGh, runReader, ciFiles };
+module.exports = { clone, load, skipRun, fullRun, carriedRun, at, brokenSources, stubGh, runReader, ciFiles };
