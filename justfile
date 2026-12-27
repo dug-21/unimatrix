@@ -69,6 +69,11 @@ e2e-cert dir:
 t1-scope:
     bash scripts/ci/t1-scope.sh
 
+# Look for an earlier full run that already proves this code (T1 scope job only)
+[linux]
+t1-carry:
+    bash scripts/ci/t1-carry.sh
+
 # Delete allowlisted non-code files from the work tree (CI only; runs on every OS)
 t1-prune-noncode:
     bash scripts/ci/noncode-prune.sh

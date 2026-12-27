@@ -195,6 +195,150 @@ test('PQ-06 negative-proof-scope errors stay run=true with their reason', () => 
   failsSafe('path file unreadable');
 }));
 
+// ---- the workflows (ADR-001 #6303, D-013) ----
+// There is no YAML parser here: a block is a `key:` line and the deeper lines below it, without comments.
+
+const [JOBS, PUSH, FORK_PR] = ['t1-jobs.yml', 't1.yml', 't1-pr.yml'].map((f) => `.github/workflows/${f}`);
+const READ_ONLY = ['contents: read'];
+const READ_RUNS = ['contents: read', 'actions: read'];
+const CODE = "${{ steps.carry.outputs.carry != '' && 'carried' || steps.classify.outputs.code }}";
+const GATE_IF = "needs.scope.outputs.code == 'true'";
+
+const live = (text) => text.split('\n').map((l) => l.replace(/(^|\s)#.*$/, '').trimEnd()).filter(Boolean);
+const indentOf = (line) => line.search(/\S/);
+const below = (lines, at) => {
+  const end = lines.findIndex((l, i) => i > at && indentOf(l) <= indentOf(lines[at]));
+  return lines.slice(at + 1, end < 0 ? undefined : end);
+};
+function block(lines, key, indent, where) {
+  const at = lines.flatMap((l, i) => (l === `${' '.repeat(indent)}${key}:` ? [i] : []));
+  assert.strictEqual(at.length, 1, `${where}: ${at.length} blocks "${key}"`);
+  return below(lines, at[0]);
+}
+const jobOf = (lines, id, where) => block(block(lines, 'jobs', 0, where), id, 2, where);
+const permissionsOf = (lines, indent, where) => block(lines, 'permissions', indent, where).map((l) => l.trim());
+const permissionKeys = (lines) => lines.filter((l) => /\bpermissions['"]?\s*:/.test(l)).length;
+// Replaces text that occurs exactly once, for the controls.
+function swap(text, from, to) {
+  assert.strictEqual(text.split(from).length, 2, from);
+  return text.replace(from, () => to);
+}
+
+function checkCaller(file, text) {
+  const lines = live(text);
+  assert.deepStrictEqual(permissionsOf(lines, 0, file), READ_ONLY, `${file}: workflow level`);
+  assert.deepStrictEqual(permissionsOf(jobOf(lines, 't1', file), 4, file), READ_RUNS, `${file}: job t1`);
+  assert.strictEqual(permissionKeys(lines), 2, `${file}: permissions keys`);
+}
+function checkJobs(text) {
+  const lines = live(text);
+  assert.deepStrictEqual(permissionsOf(lines, 0, JOBS), READ_ONLY, `${JOBS}: workflow level`);
+  assert.deepStrictEqual(permissionsOf(jobOf(lines, 'scope', JOBS), 4, JOBS), READ_RUNS, `${JOBS}: job scope`);
+  assert.strictEqual(permissionKeys(lines), 2, `${JOBS}: only the workflow and the scope job set permissions`);
+  assert.strictEqual(lines.filter((l) => /\bactions['"]?\s*:/.test(l)).length, 1, `${JOBS}: actions scope`);
+}
+
+test('WK-01 both callers grant exactly the two read scopes, in the job', () => {
+  for (const f of [PUSH, FORK_PR]) checkCaller(f, readRepo(f));
+});
+
+test('WK-02 control: a grant that is missing or on the workflow level is found, with its file', () => {
+  for (const f of [PUSH, FORK_PR]) {
+    const text = readRepo(f);
+    const [grant] = /^ {6}actions: read.*\n/m.exec(text);
+    const noGrant = swap(text, grant, '');
+    const changed = [
+      noGrant,
+      swap(text, '\n      contents: read\n', '\n'),
+      swap(noGrant, '\npermissions:\n  contents: read\n', '\npermissions:\n  contents: read\n  actions: read\n'),
+    ];
+    for (const c of changed) assert.throws(() => checkCaller(f, c), (e) => e.message.startsWith(f));
+  }
+});
+
+test('WK-03 only the scope job reads runs; no write scope, secret or privileged trigger', () => {
+  const text = readRepo(JOBS);
+  checkJobs(text);
+  const build = '\n  build:\n    name: build\n';
+  for (const extra of ['    permissions:\n      contents: read\n      actions: read\n', '    permissions: read-all\n']) {
+    assert.throws(() => checkJobs(swap(text, build, build + extra)), /only the workflow and the scope job/);
+  }
+  const FORBIDDEN = /:\s*write\b|write-all|secrets[.:[]|pull_request_target/;
+  for (const f of [JOBS, PUSH, FORK_PR]) assert.doesNotMatch(readRepo(f), FORBIDDEN, f);
+  for (const bad of ['contents: write', 'permissions: write-all', '${{ secrets.X }}', 'secrets: inherit', 'pull_request_target:']) {
+    assert.match(bad, FORBIDDEN);
+  }
+});
+
+test('WK-04 the carry step: between classify and guard, bounded, never red, sole holder of the token', () => {
+  const text = readRepo(JOBS);
+  const steps = block(jobOf(live(text), 'scope', JOBS), 'steps', 4, JOBS);
+  assert.deepStrictEqual(steps.flatMap((l) => /^ {6}- id: (.*)$/.exec(l)?.[1] ?? []), ['classify', 'carry', 'guard']);
+  const step = (id) => below(steps, steps.indexOf(`      - id: ${id}`)).map((l) => l.slice(8));
+  assert.deepStrictEqual(step('carry'), [
+    "if: steps.classify.outputs.code == 'true' && github.event_name == 'push'",
+    'continue-on-error: true',
+    'timeout-minutes: 3',
+    'env:',
+    '  GH_TOKEN: ${{ github.token }}',
+    '  T1_EVENT: ${{ github.event_name }}',
+    '  T1_REF: ${{ github.ref }}',
+    '  T1_BASE: ${{ steps.classify.outputs.base }}',
+    'run: just t1-carry',
+  ]);
+  assert.deepStrictEqual(step('guard'), ['if: always()', 'run: just one-method-guard']);
+  const tokens = [JOBS, PUSH, FORK_PR].map((f) => (readRepo(f).match(/github\.token|github\[|toJSON\(github\)/gi) || []).length);
+  assert.deepStrictEqual(tokens, [1, 0, 0]);
+});
+
+test('WK-05 the outputs of scope, and one unchanged condition on every gate', () => {
+  const lines = live(readRepo(JOBS));
+  const scope = jobOf(lines, 'scope', JOBS);
+  assert.ok(scope.includes('    timeout-minutes: 5'));
+  const outputs = block(scope, 'outputs', 4, JOBS).map((l) => l.trim());
+  assert.deepStrictEqual(outputs, [
+    `code: ${CODE}`,
+    'base: ${{ steps.classify.outputs.base }}',
+    'reason: ${{ steps.classify.outputs.reason }}',
+    'carry: ${{ steps.carry.outputs.carry }}',
+    'guard: ${{ steps.guard.outputs.guard }}',
+  ]);
+  const ids = block(lines, 'jobs', 0, JOBS).flatMap((l) => /^ {2}([\w-]+):$/.exec(l)?.[1] ?? []);
+  const gated = ids.filter((id) => jobOf(lines, id, JOBS).includes(`    if: ${GATE_IF}`));
+  const registry = JSON.parse(readRepo(inCi('t1-registry.json'))).jobs.map((j) => j.id);
+  assert.strictEqual(gated.length, 31);
+  assert.deepStrictEqual(gated.sort(), registry.filter((id) => !['scope', 't1-verdict'].includes(id)).sort());
+  assert.deepStrictEqual(ids.filter((id) => !gated.includes(id)), ['scope', 't1-verdict']);
+});
+
+test('WK-06 macOS, the scope script and ci-pr never look for a source', () => {
+  for (const f of ['.github/workflows/t1-macos.yml', inCi('t1-scope.sh'), inCi('ci-pr.sh')]) {
+    assert.ok(!readRepo(f).includes('t1-carry'), f);
+  }
+});
+
+// Every `run:` with its value, also a block scalar.
+function runs(text) {
+  const lines = text.split('\n').filter((l) => l.trim());
+  return lines.flatMap((l, i) => {
+    const m = /^(\s*(?:-\s+)?)['"]?run['"]?\s*:(.*)$/.exec(l);
+    if (!m) return [];
+    const end = lines.findIndex((x, j) => j > i && indentOf(x) <= m[1].length);
+    return [[m[2], ...lines.slice(i + 1, end < 0 ? undefined : end)].join('\n')];
+  });
+}
+
+test('WK-11 no expression inside a run:', () => {
+  // One per `run: just` line, so that the reader above misses none (shared step lists count once).
+  assert.strictEqual(runs(readRepo(JOBS)).length, live(readRepo(JOBS)).filter((l) => /\brun: just /.test(l)).length);
+  assert.ok(runs(readRepo(JOBS)).length > 20);
+  for (const f of [JOBS, PUSH, FORK_PR]) assert.deepStrictEqual(runs(readRepo(f)).filter((r) => r.includes('${{')), [], f);
+  const bad = 'steps:\n  - run: echo ${{ x }}\n  - id: a\n    run: |\n      echo\n\n      echo ${{ y }}\n    env:\n      A: ${{ z }}\n';
+  const found = runs(bad);
+  assert.deepStrictEqual(found.map((r) => r.includes('${{')), [true, true]);
+  assert.ok(!found.join().includes('z'));
+});
+
 // ---- the cache list and what it was derived from ----
 
 const CACHE_PATTERNS = [

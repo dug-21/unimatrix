@@ -48,6 +48,9 @@ function commit(dir, msg = 'c') {
 function repo({ files = {}, withOrigin = true, main = T1_MAIN, prefix = 'ci-fixture-' } = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), prefix));
   git(dir, 'init', '-q', '-b', main);
+  // Before the first commit: a detached repack would race a clone or the cleanup (#6313).
+  git(dir, 'config', 'gc.auto', '0');
+  git(dir, 'config', 'maintenance.auto', 'false');
   for (const [f, text] of Object.entries(files)) write(dir, f, text);
   commit(dir, 'base');
   if (withOrigin) git(dir, 'update-ref', `refs/remotes/origin/${main}`, 'HEAD');

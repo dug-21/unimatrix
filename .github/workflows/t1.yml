@@ -19,4 +19,7 @@ concurrency:
 
 jobs:
   t1:
+    permissions:
+      contents: read
+      actions: read # the scope job asks for it; a called workflow cannot hold more than its caller grants
     uses: ./.github/workflows/t1-jobs.yml

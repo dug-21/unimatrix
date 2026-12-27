@@ -237,7 +237,7 @@ test('VK-13 hostile text in carry, code or base: one marker, exit 1, no carry ec
 
 // main holds the base; HEAD's branch adds a code commit, which the source run tested, and a document.
 function world() {
-  const work = repo({ files: { ...ciFiles(), justfile: 'x\n', 'crates/a.rs': 'a\n' }, prefix: 'verdict-world-' });
+  const work = repo({ files: { ...ciFiles(), justfile: fs.readFileSync(path.join(REPO, 'justfile'), 'utf8'), 'crates/a.rs': 'a\n' }, prefix: 'verdict-world-' });
   const remote = `${work}.git`;
   const local = `${work}.clone`;
   dirs.push(work, remote, local);
@@ -283,7 +283,7 @@ test('VK-12 the carry line of a real lookup gives CARRIED', () => {
   const output = path.join(gh, 'output');
   dirs.push(gh);
   fs.writeFileSync(output, '');
-  const r = spawnSync('bash', [path.join(w.local, 'scripts', 'ci', 't1-carry.sh')], { cwd: w.local, encoding: 'utf8',
+  const r = spawnSync('just', ['t1-carry'], { cwd: w.local, encoding: 'utf8',
     env: cleanEnv({ PATH: `${gh}${path.delimiter}${process.env.PATH}`, T1_EVENT: 'push', T1_BASE: w.base, T1_REF: 'refs/heads/feature',
       GITHUB_SHA: w.head, GITHUB_RUN_ID: '900', GITHUB_RUN_ATTEMPT: '1', GITHUB_OUTPUT: output }) });
   const [, carry] = /^carry=(.*)\n$/.exec(fs.readFileSync(output, 'utf8')) || [];
