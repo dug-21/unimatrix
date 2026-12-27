@@ -3592,7 +3592,10 @@ def test_graph_subgraph_depth1_truncated_false_at_realistic_fanin(server):
         # Subjects [1..=30] are cross-domain distinct → each clears the 0.92 dedup cutoff.
         cap = _store_lc_entry(server, _SG_DISTINCT_SUBJECTS[i + 1])
         cap_ids.append(cap)
-        server.context_edge("add", cap, "Advances", goal, agent_id="human")
+        # A second agent: stores and edges share one per-agent write budget (60/hour, #1185).
+        assert_tool_success(
+            server.context_edge("add", cap, "Advances", goal, agent_id="lc-edge-agent")
+        )
 
     resp = server.context_graph(
         "subgraph",

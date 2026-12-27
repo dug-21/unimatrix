@@ -3988,7 +3988,6 @@ impl UnimatrixServer {
             }
         };
 
-        // Writes the edge and its one audit row (GH #1146).
         let change = self
             .mutate_edge(
                 params.source_id,
@@ -3996,6 +3995,7 @@ impl UnimatrixServer {
                 mutation,
                 created_at,
                 &ctx.audit_ctx,
+                &ctx.caller_id,
             )
             .await
             .map_err(rmcp::ErrorData::from)?;

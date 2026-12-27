@@ -13,7 +13,7 @@ use crate::infra::audit::{AuditEvent, Outcome};
 use crate::infra::registry::Capability;
 use crate::mcp::edge_write::EDGE_SOURCE_AGENT;
 use crate::server::UnimatrixServer;
-use crate::services::AuditContext;
+use crate::services::{AuditContext, CallerId};
 
 /// A `graph_edges` row without its `id`, values as stored.
 ///
@@ -153,9 +153,11 @@ pub(crate) async fn apply_edge_change(
 }
 
 impl UnimatrixServer {
-    /// Apply a validated `context_edge` mutation, then emit its one audit row.
+    /// Apply a validated `context_edge` mutation, then audit it in one row if it changed
+    /// anything.
     ///
-    /// A no-op writes a row with empty change lists; a SQL error writes none. The row is
+    /// Uses one unit of the caller's write budget, shared with store, correct and tag
+    /// (GH #1185). A rate-limited call, a no-op and a SQL error write no row. The row is
     /// emitted only after the commit: the write pool may hold a single connection.
     pub(crate) async fn mutate_edge(
         &self,
@@ -164,7 +166,13 @@ impl UnimatrixServer {
         mutation: EdgeMutation,
         created_at: u64,
         audit_ctx: &AuditContext,
+        caller_id: &CallerId,
     ) -> Result<EdgeChange, ServerError> {
+        self.services
+            .store_ops
+            .gateway
+            .check_write_rate(caller_id)?;
+
         let edge_type = edge_type.as_str();
         let (mode, target_id, new_target_id, remove, insert) = match mutation {
             EdgeMutation::Add { target_id } => ("add", target_id, None, None, Some(target_id)),
@@ -191,6 +199,11 @@ impl UnimatrixServer {
                 "context_edge: write failed");
             ServerError::Core(CoreError::Store(StoreError::Database(e.into())))
         })?;
+
+        // audit_log is append-only: it grows with real changes, not calls.
+        if change.is_empty() {
+            return Ok(change);
+        }
 
         let metadata = match serde_json::to_string(&EdgeAuditMetadata {
             mode,

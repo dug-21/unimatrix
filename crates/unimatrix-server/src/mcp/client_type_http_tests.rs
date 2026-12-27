@@ -13,6 +13,7 @@ use super::http_tests::{
 };
 use crate::error::ERROR_INTERNAL;
 use crate::mcp::client_type::tests::{assert_attributed, audit_rows};
+use crate::services::CallerId;
 use crate::services::status::bugfix_444_tests::HealTestProvider;
 
 async fn boot(dir: &std::path::Path) -> Fixture {
@@ -158,10 +159,10 @@ fn edge_args(mode: &str, edge_type: &str, ids: &[u64]) -> serde_json::Value {
     args
 }
 
-/// GH #1146: every successful `context_edge` call writes exactly one attributed row
-/// that states the actual change, no-op calls included.
+/// GH #1146, #1185: a `context_edge` call that changes the graph writes exactly one
+/// attributed row that states the change; a no-op writes none.
 #[tokio::test(flavor = "multi_thread")]
-async fn test_http_context_edge_one_attributed_audit_row_per_call() {
+async fn test_http_context_edge_one_attributed_audit_row_per_change() {
     const CLIENT: &str = "edge-client";
     let dir = tempfile::tempdir().expect("tempdir");
     let f = boot(dir.path()).await;
@@ -171,7 +172,7 @@ async fn test_http_context_edge_one_attributed_audit_row_per_call() {
     let sid = open(&f, CLIENT).await;
 
     // (mode, edge type, ids, rows removed, rows inserted)
-    let steps: [(&str, &str, &[u64], usize, usize); 10] = [
+    let steps: [(&str, &str, &[u64], usize, usize); 13] = [
         ("add", "Supports", &[a, b], 0, 1),
         ("add", "Supports", &[a, b], 0, 0),
         ("redirect", "Supports", &[a, b, c], 1, 1),
@@ -179,10 +180,15 @@ async fn test_http_context_edge_one_attributed_audit_row_per_call() {
         ("remove", "Supports", &[a, c], 1, 0),
         ("remove", "Supports", &[a, c], 0, 0),
         ("add", "Contradicts", &[a, b], 0, 2),
+        ("add", "Contradicts", &[a, b], 0, 0),
         ("redirect", "Contradicts", &[a, b, c], 2, 2),
+        ("redirect", "Contradicts", &[a, b, c], 0, 0),
         ("remove", "Contradicts", &[a, c], 2, 0),
         ("remove", "Contradicts", &[a, c], 0, 0),
+        // Closing change: a row written by the no-op before it would show up here.
+        ("add", "Supports", &[a, b], 0, 1),
     ];
+    let mut audited = 0;
     for (i, (mode, edge_type, ids, removed, inserted)) in steps.into_iter().enumerate() {
         let step = format!("step {i}: {mode} {edge_type}");
         let args = edge_args(mode, edge_type, ids);
@@ -193,10 +199,14 @@ async fn test_http_context_edge_one_attributed_audit_row_per_call() {
             removed + inserted == 0,
             "{step}: {resp}"
         );
+        if removed + inserted == 0 {
+            continue;
+        }
 
-        let rows = audit_rows(&f.server, "context_edge", i + 1).await;
-        assert_eq!(rows.len(), i + 1, "{step}: one row per call");
-        let row = &rows[i];
+        audited += 1;
+        let rows = audit_rows(&f.server, "context_edge", audited).await;
+        assert_eq!(rows.len(), audited, "{step}: one row per change");
+        let row = &rows[audited - 1];
         assert_eq!(row.agent_id, "human", "{step}");
         assert_eq!(row.agent_attribution, CLIENT, "{step}");
         assert_eq!(row.capability_used, "write", "{step}");
@@ -228,6 +238,103 @@ async fn test_http_context_edge_one_attributed_audit_row_per_call() {
     f.shutdown.cancel();
 }
 
+/// Calls that fail handler validation. `frozen` is a deprecated entry.
+fn invalid_edge_calls(a: u64, b: u64, c: u64, frozen: u64) -> [serde_json::Value; 6] {
+    [
+        edge_args("add", "Bogus", &[a, c]),
+        edge_args("merge", "Supports", &[a, c]),
+        edge_args("add", "Supports", &[frozen, c]),
+        edge_args("add", "Supports", &[a, a]),
+        edge_args("add", "Supports", &[a, 9999]),
+        edge_args("redirect", "Supports", &[a, b]),
+    ]
+}
+
+async fn seed_deprecated(f: &Fixture) -> u64 {
+    let id = seed_entry(&f.server, "edge-frozen").await;
+    f.server
+        .store
+        .update_status(id, unimatrix_core::Status::Deprecated)
+        .await
+        .expect("deprecate");
+    id
+}
+
+/// Use up `agent`'s remaining write budget; returns how many units were left.
+fn drain_write_budget(f: &Fixture, agent: &str) -> usize {
+    let gateway = &f.server.services.store_ops.gateway;
+    let caller = CallerId::Agent(agent.to_string());
+    std::iter::repeat_with(|| gateway.check_write_rate(&caller))
+        .take_while(Result::is_ok)
+        .count()
+}
+
+/// GH #1185: `context_edge` draws on the write budget shared with store, correct and tag.
+/// Once it is used up, every mode is rejected with no edge write and no audit row.
+#[tokio::test(flavor = "multi_thread")]
+async fn test_http_context_edge_rate_limited_in_every_mode() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let f = boot(dir.path()).await;
+    let a = seed_entry(&f.server, "edge-a").await;
+    let b = seed_entry(&f.server, "edge-b").await;
+    let c = seed_entry(&f.server, "edge-c").await;
+    let sid = open(&f, "edge-client").await;
+    let add = edge_args("add", "Supports", &[a, b]);
+    call_ok(&f, &sid, "context_edge", add).await;
+
+    drain_write_budget(&f, "human");
+    for args in [
+        edge_args("add", "Supports", &[a, c]),
+        edge_args("remove", "Supports", &[a, b]),
+        edge_args("redirect", "Supports", &[a, b, c]),
+    ] {
+        let resp = call(f.addr, &LEGACY, &sid, "context_edge", args.clone()).await;
+        assert!(!ok(&resp), "{args}: {resp}");
+        assert!(resp.to_string().contains("rate limited"), "{args}: {resp}");
+    }
+    let unchanged =
+        format!("SELECT COUNT(*) FROM graph_edges WHERE source_id = {a} AND target_id = {b}");
+    assert_eq!(scalar(&f.server, &unchanged).await, 1);
+    assert_eq!(
+        scalar(&f.server, "SELECT COUNT(*) FROM graph_edges").await,
+        1
+    );
+
+    // A closing change by an agent with its own budget brackets the rejected calls.
+    let mut closing = edge_args("remove", "Supports", &[a, b]);
+    closing["agent_id"] = json!("edge-closer");
+    call_ok(&f, &sid, "context_edge", closing).await;
+    let rows = audit_rows(&f.server, "context_edge", 2).await;
+    assert_eq!(rows.len(), 2, "{rows:?}");
+    assert_eq!(rows[1].agent_id, "edge-closer");
+    f.shutdown.cancel();
+}
+
+/// GH #1185: a change and a no-op use one unit each; failed validation uses none.
+#[tokio::test(flavor = "multi_thread")]
+async fn test_http_context_edge_failed_validation_uses_no_write_budget() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let f = boot(dir.path()).await;
+    let a = seed_entry(&f.server, "edge-a").await;
+    let b = seed_entry(&f.server, "edge-b").await;
+    let c = seed_entry(&f.server, "edge-c").await;
+    let frozen = seed_deprecated(&f).await;
+    let sid = open(&f, "edge-client").await;
+
+    for _ in 0..2 {
+        let add = edge_args("add", "Supports", &[a, b]);
+        call_ok(&f, &sid, "context_edge", add).await;
+    }
+    for args in invalid_edge_calls(a, b, c, frozen) {
+        let resp = call(f.addr, &LEGACY, &sid, "context_edge", args.clone()).await;
+        assert!(!ok(&resp), "{args}: {resp}");
+    }
+
+    let full = drain_write_budget(&f, "unused-agent");
+    assert_eq!(drain_write_budget(&f, "human"), full - 2);
+    f.shutdown.cancel();
+}
+
 /// GH #1146: rejected calls and SQL errors are tool errors, change nothing and write
 /// no audit row.
 #[tokio::test(flavor = "multi_thread")]
@@ -237,12 +344,7 @@ async fn test_http_context_edge_failed_calls_write_no_audit_row() {
     let a = seed_entry(&f.server, "edge-a").await;
     let b = seed_entry(&f.server, "edge-b").await;
     let c = seed_entry(&f.server, "edge-c").await;
-    let frozen = seed_entry(&f.server, "edge-frozen").await;
-    f.server
-        .store
-        .update_status(frozen, unimatrix_core::Status::Deprecated)
-        .await
-        .expect("deprecate");
+    let frozen = seed_deprecated(&f).await;
     let sid = open(&f, "edge-client").await;
     call_ok(
         &f,
@@ -252,15 +354,7 @@ async fn test_http_context_edge_failed_calls_write_no_audit_row() {
     )
     .await;
 
-    let rejected = [
-        edge_args("add", "Bogus", &[a, c]),
-        edge_args("merge", "Supports", &[a, c]),
-        edge_args("add", "Supports", &[frozen, c]),
-        edge_args("add", "Supports", &[a, a]),
-        edge_args("add", "Supports", &[a, 9999]),
-        edge_args("redirect", "Supports", &[a, b]),
-    ];
-    for args in rejected {
+    for args in invalid_edge_calls(a, b, c, frozen) {
         let resp = call(f.addr, &LEGACY, &sid, "context_edge", args.clone()).await;
         assert!(!ok(&resp), "{args}: {resp}");
     }

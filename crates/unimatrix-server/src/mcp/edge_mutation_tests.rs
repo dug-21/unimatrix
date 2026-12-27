@@ -59,8 +59,25 @@ async fn mutate(
     mutation: EdgeMutation,
 ) -> Result<EdgeChange, ServerError> {
     server
-        .mutate_edge(1, edge_type, mutation, NOW, &audit_ctx())
+        .mutate_edge(
+            1,
+            edge_type,
+            mutation,
+            NOW,
+            &audit_ctx(),
+            &CallerId::Agent("edge-agent".to_string()),
+        )
         .await
+}
+
+/// Assert the `context_edge` audit rows, in order, by their (removed, inserted) counts.
+async fn assert_audited(server: &UnimatrixServer, expected: &[(usize, usize)]) {
+    let rows = audit_rows(server, "context_edge", expected.len()).await;
+    assert_eq!(rows.len(), expected.len(), "{rows:?}");
+    for (row, (removed, inserted)) in rows.iter().zip(expected) {
+        let counts = format!("removed {removed}, inserted {inserted}");
+        assert!(row.detail.ends_with(&counts), "{counts}: {}", row.detail);
+    }
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -188,6 +205,67 @@ async fn test_mutate_edge_redirect_partial_changes_reported() {
     let change = mutate(&server, rel, redirect).await.expect("redirect");
     assert_eq!(change.removed, [agent_row(1, 2, "Supports")]);
     assert!(change.inserted.is_empty());
+    assert_audited(&server, &[(0, 1), (0, 1), (1, 0)]).await;
+}
+
+/// GH #1185: one missing `Contradicts` direction is a real change in every mode.
+#[tokio::test(flavor = "multi_thread")]
+async fn test_mutate_edge_contradicts_partial_changes_audited() {
+    let server = make_server().await;
+    let rel = RelationType::Contradicts;
+    let redirect = EdgeMutation::Redirect {
+        target_id: 2,
+        new_target_id: 3,
+    };
+    // (edges present, mutation, rows removed, rows inserted)
+    let cases = [
+        ("(1, 2)", EdgeMutation::Add { target_id: 2 }, 0, 1),
+        ("(2, 1)", EdgeMutation::Remove { target_id: 2 }, 1, 0),
+        ("(1, 3)", redirect, 0, 1),
+        ("(2, 1), (1, 3), (3, 1)", redirect, 1, 0),
+    ];
+    let mut expected = Vec::new();
+    for (present, mutation, removed, inserted) in cases {
+        exec(&server, "DELETE FROM graph_edges").await;
+        exec(
+            &server,
+            &format!(
+                "WITH present(s, t) AS (VALUES {present}) \
+                 INSERT INTO graph_edges (source_id, target_id, relation_type, created_at) \
+                 SELECT s, t, 'Contradicts', 1 FROM present"
+            ),
+        )
+        .await;
+        let change = mutate(&server, rel, mutation).await.expect("mutate");
+        assert_eq!(change.removed.len(), removed, "{present}: {mutation:?}");
+        assert_eq!(change.inserted.len(), inserted, "{present}: {mutation:?}");
+        expected.push((removed, inserted));
+        assert_audited(&server, &expected).await;
+    }
+}
+
+/// GH #1185: redirecting an edge to its own target overwrites its weight and source.
+#[tokio::test(flavor = "multi_thread")]
+async fn test_mutate_edge_redirect_to_same_target_audited() {
+    let server = make_server().await;
+    exec(
+        &server,
+        "INSERT INTO graph_edges (source_id, target_id, relation_type, weight, created_at, \
+         source) VALUES (1, 2, 'Supports', 0.25, 1, 'tick')",
+    )
+    .await;
+    let prior = stored(&server).await;
+
+    let redirect = EdgeMutation::Redirect {
+        target_id: 2,
+        new_target_id: 2,
+    };
+    let change = mutate(&server, RelationType::Supports, redirect)
+        .await
+        .expect("redirect");
+    assert_eq!(change.removed, prior);
+    assert_eq!(change.inserted, [agent_row(1, 2, "Supports")]);
+    assert_audited(&server, &[(1, 1)]).await;
 }
 
 /// A row that cannot be decoded must not be deleted without a record.
