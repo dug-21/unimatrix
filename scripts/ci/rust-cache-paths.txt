@@ -1,0 +1,13 @@
+# Inputs of the cache keys that main saves (nan-033 ADR-005 #6309). A push to main that touches one runs
+# T1 in full. One git :(glob) pathspec per line. Derived from Swatinem/rust-cache v2.9.3 (d1527c8f); the
+# last line is the model cache key (t1-provision). Raising the action's version: read its key rules again.
+**/Cargo.toml
+**/Cargo.lock
+**/.cargo/**
+**/rust-toolchain
+**/rust-toolchain.toml
+justfile
+.github/workflows/t1-jobs.yml
+.github/actions/**
+scripts/ci/ci-env.sh
+scripts/ci/model.lock

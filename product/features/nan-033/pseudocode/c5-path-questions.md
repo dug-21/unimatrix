@@ -44,7 +44,7 @@ hit  -> for each NUL-separated name: "  path: $(esc_path name)"; n = count_names
 *    -> fail_safe "unexpected match result"
 ```
 
-Outputs, reasons, markers and policy stay as they are. Names that git quotes today are printed by `esc_path` from the raw name instead (OVERVIEW OQ-P5).
+Outputs, reasons, markers and policy stay as they are. Names that git quotes today are printed by `esc_path` from the raw name instead (D-040): only those `path:` lines may differ.
 
 ## `t1-paths.sh <list-name> <base> <head>` (new, internal)
 

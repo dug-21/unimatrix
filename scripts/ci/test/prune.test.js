@@ -6,7 +6,7 @@ const assert = require('node:assert');
 const fs = require('fs');
 const path = require('path');
 const { spawnSync } = require('child_process');
-const { CI_DIR, REPO, cleanEnv, git, repo, assertDisposable, cleanup } = require('../test-support/git-fixture.js');
+const { CI_DIR, REPO, cleanEnv, git, write, commit, repo, assertDisposable, cleanup } = require('../test-support/git-fixture.js');
 
 const SCRIPT = path.join(CI_DIR, 'noncode-prune.sh');
 const ALLOW = 'scripts/ci/noncode-paths.txt';
@@ -137,6 +137,24 @@ test('PR-10 a second run passes with the same count', () => using(REAL, (d) => {
   assert.strictEqual(first.code, 0);
   assert.deepStrictEqual(prune(d), first);
 }));
+
+test('PR-11 process findings are non-code and pruned; with a code path the change is code', () => {
+  const findings = ['product/process-findings/sub/x.json', 'product/process-findings/x.md'];
+  for (const [extra, code] of [[[], 'false'], [['crates/x/a.rs'], 'true']]) {
+    using(REAL, (d) => {
+      for (const f of [...findings, 'product/features/x/SCOPE.md', ...extra]) write(d, f, 'changed');
+      commit(d);
+      const s = spawnSync('bash', [path.join(CI_DIR, 't1-scope.sh')], { cwd: d, encoding: 'utf8', env: cleanEnv() });
+      assert.strictEqual(s.status, 0, s.stdout + s.stderr);
+      assert.ok(s.stdout.split('\n').includes(`code=${code}`), s.stdout);
+      const r = prune(d);
+      const want = [...Object.keys(DOCS), ...findings].sort();
+      assert.strictEqual(r.code, 0, r.out + r.err);
+      assert.strictEqual(r.out, `T1-GATE t1-prune-noncode PASS pruned=${want.length}\n`);
+      assert.deepStrictEqual(missing(d).sort(), want);
+    });
+  }
+});
 
 test('SC-25 the prune, t1-scope and t1-range read an allowlist the same way', () => {
   const good = 'docs/research/**\n';
