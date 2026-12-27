@@ -1,6 +1,6 @@
 # nan-033 Test Plan Overview
 
-Sources: DECISIONS.md (D-001 to D-037, wins), SCOPE.md, SPECIFICATION.md, ARCHITECTURE.md, RISK-TEST-STRATEGY.md, ACCEPTANCE-MAP.md. ADRs #6303, #6308, #6277, #6278, #6309; amended #6283, #6285, #6288, #6310, #6311; #6105 and #6128 (proof method).
+Sources: DECISIONS.md (D-001 to D-040, wins), SCOPE.md, SPECIFICATION.md, ARCHITECTURE.md, RISK-TEST-STRATEGY.md, ACCEPTANCE-MAP.md. ADRs #6303, #6308, #6277, #6278, #6309; amended #6283, #6285, #6288, #6310, #6311; #6105 and #6128 (proof method).
 
 ## Evidence classes
 
@@ -118,11 +118,12 @@ A red `parity-layer2-uds` (#1161) in a proof run is a known flake. It voids sour
 
 | ID | Point | State |
 |---|---|---|
-| T-1, OQ-P1 | Source with a latency-only re-run: live attempt 2, record `run_attempt` 1 (R-15 s2) | **Open**: no register or ADR text. Plan and pseudocode accept it in all three callers: CY-28, EK-15, MK-10 |
+| T-1, OQ-P1 | Source with a latency-only re-run: live attempt 2, record `run_attempt` 1 (R-15 s2) | Closed, D-038: valid in the lookup and both readers when every other rule holds for the latest attempt. CY-28, EK-15, MK-10 |
 | T-2 | `T1_REGISTRY` in the lookup | Settled by ADR-001, FR-07 and AC-09: ignored. CY-03, RP-32 |
 | T-3 | Captured shortened-run fixture and freshness | Settled by #6105 and #6128: recorded as not repeated, with the reason (c12, Freshness) |
 | T-4 | When the PR branch is deleted | Before the checkout step (c12 S-4) |
 | OQ-P2 | `t1-paths.sh` fails in the lookup | Settled by ADR-002 and ARCHITECTURE section 6: full run, whatever `full_proof` says. "Needed" in R-09 s5 is older wording. CY-13 |
 | OQ-P3 | "Until now" is the local clock (ADR-002) | CY-29, EK-19. Limit, reported and not tested: a reader whose clock is slow, but later than the shortened run, does not see failures created after its own time |
 | OQ-P4 | No run on `event.before` | No cold-cache warning. CY-12 |
-| OQ-P5 | `negative-proof-scope.sh`, unusual file names | Default: only their `path:` lines may differ. PQ-06 |
+| OQ-P5 | `negative-proof-scope.sh`, unusual file names | Closed, D-040: only the `path:` lines of names that git quotes may differ. PQ-06 |
+| E-2 | Record of a skipped-looking `main` run not downloadable | Closed, D-039: exit 1 `main-skip` with the added text. EK-11. It takes precedence over FR-19's exit 2 for this one case |

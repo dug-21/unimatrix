@@ -8,6 +8,7 @@ product/workflow/**
 product/goals/**
 product/v2/**
 product/growth/**
+product/process-findings/**
 product/*.md
 .claude/agents/**
 .claude/protocols/**

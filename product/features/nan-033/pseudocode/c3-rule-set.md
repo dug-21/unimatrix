@@ -46,7 +46,7 @@ ageProblem(jobs, registry, asOfMs):                                        # Q5
 recordProblem(manifest, row, needsProof):                                  # Q3, Q7
   !manifestAgrees(manifest, row, 'full')        -> 't1-gates.json does not agree with the run'
   needsProof and manifest.full_proof !== true   -> 'source has no full negative proof'
-  # manifest.run_attempt is not compared (OVERVIEW OQ-P1).
+  # manifest.run_attempt is not compared (D-038): a latency-only re-run leaves it at 1.
 ```
 
 ### Disqualifying attempts (Q6)

@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # t1-range <from> <to> (nan-031 ADR-006 #6088): did code change between two commits?
 # Prints NUL-separated code=true|false, then the deciding paths, raw. Exit 0, or 2 on error.
-# Internal to t1-main-status.js: no recipe or workflow may call it, so it is no base override for
-# the scope gate. Uses the allowlist of <to>.
+# Internal to t1-main-status.js and t1-source-io.js (nan-033 ADR-002 #6308): no recipe or workflow may
+# call it, so it is no base override for the scope gate. Its SHAs come only from GitHub's run list and
+# the commit under test. Uses the allowlist of <to>.
 set -uo pipefail
 # shellcheck source=scripts/ci/gate-lib.sh
 source "$(dirname "${BASH_SOURCE[0]}")/gate-lib.sh"

@@ -415,7 +415,7 @@ test('t1-scope outside a git work tree -> code; unwritable output -> exit 2', ()
 const allow = (...lines) => ({ files: { [ALLOW]: `${lines.join('\n')}\n` } });
 const B1 = [
   'product/features/**', 'product/research/**', 'product/workflow/**', 'product/goals/**', 'product/v2/**',
-  'product/growth/**', 'product/*.md', '.claude/agents/**', '.claude/protocols/**', '.claude/skills/**',
+  'product/growth/**', 'product/process-findings/**', 'product/*.md', '.claude/agents/**', '.claude/protocols/**', '.claude/skills/**',
   '.claude/rules/**', '.agents/skills/**', '.opencode/agents/**', '.collective/**', 'protocols/**', 'skills/**',
   'docs/research/**', 'docs/testing/**', 'docs/workflows/**', 'docs/planning/**', 'CLAUDE.md', 'AGENTS.md',
 ];

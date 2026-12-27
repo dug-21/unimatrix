@@ -25,15 +25,7 @@ fail_safe() {
 top="$(git rev-parse --show-toplevel 2>/dev/null)" || fail_safe "not a git work tree"
 cd "$top" || fail_safe "cannot cd to repo root"
 P=scripts/ci/negative-proof-paths.txt
-[ -r "$P" ] || fail_safe "path file unreadable"
-
-specs=()
-while IFS= read -r line || [ -n "$line" ]; do
-  line="$(sed 's/^[[:space:]]*//; s/[[:space:]]*$//' <<<"$line")"
-  case "$line" in ''|'#'*) continue ;; esac
-  specs+=(":(glob)$line")
-done < "$P"
-[ "${#specs[@]}" -gt 0 ] || fail_safe "empty path file"
+read_path_specs "$P" || fail_safe "$MP_REASON"
 
 # Own policy, on purpose not the same as t1-scope.sh: a dispatch diffs against the merge-base
 # (a no-op on main) and an empty diff is run=false. t1-scope.sh treats both as code.
@@ -43,24 +35,30 @@ change_base "$ev" "${NP_REF:-}" "${NP_BEFORE:-}"
 [ "$CB_KIND" = base ] || fail_safe "$CB_REASON"
 base="$CB_BASE"
 
-changed="$(git diff --name-only --no-renames "$base" HEAD -- "${specs[@]}")" || fail_safe "git diff failed"
+tmp=""
+trap '[ -z "$tmp" ] || rm -f "$tmp"' EXIT
+tmp="$(mktemp)" || { tmp=""; fail_safe "mktemp failed"; }
+match_paths "$P" "$base" HEAD "$tmp"
+case "$MP_KIND" in
+  hit|none) ;;
+  error) fail_safe "$MP_REASON" ;;
+  *) fail_safe "unexpected match result" ;;
+esac
 
 echo "base: $base"
 echo "patterns:"
-for s in "${specs[@]}"; do echo "  pattern: $(gh_escape "$s")"; done
+for s in "${MP_SPECS[@]}"; do echo "  pattern: $(gh_escape "$s")"; done
 
-if [ -z "$changed" ]; then
+if [ "$MP_KIND" = none ]; then
   emit false "0 machinery paths"
   echo "T1-GATE negative-proof PASS no-op (base=$base, 0 machinery paths)"
   exit 0
 fi
 
 echo "changed machinery paths:"
-n=0
-while IFS= read -r l; do
+while IFS= read -r -d '' l; do
   echo "  path: $(esc_path "$l")"
-  n=$((n + 1))
-done <<<"$changed"
-emit true "$n machinery paths"
+done < "$tmp"
+emit true "$(count_names "$tmp") machinery paths"
 echo "T1-GATE negative-proof-scope PASS run=true"
 exit 0

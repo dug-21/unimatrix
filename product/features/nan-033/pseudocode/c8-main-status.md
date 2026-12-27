@@ -11,7 +11,7 @@ A shortened run is the answer, judged by its source. It is never passed over and
 ```
 status, conclusion and kind tests: unchanged
 if kind !== 'scope-skip': {state: kind}
-found = gh.manifest(id); found.error -> lib.error(GATE, 'manifest', lib.oneLine(found.error) + DISPATCH)   # exit 2 as today, fix added
+found = gh.manifest(id); found.error -> lib.error(GATE, 'manifest', lib.oneLine(found.error) + DISPATCH)   # exit 2 and check id as today (ADR-006); only the fix is added to the text
 if manifestAgrees(found.manifest, run, 'scope-skip'): {state: 'scope-skip'}
 if manifestAgrees(found.manifest, run, 'carried'):    {state: 'carried', jobs, manifest: found.manifest}
 {state: 'incomplete'}

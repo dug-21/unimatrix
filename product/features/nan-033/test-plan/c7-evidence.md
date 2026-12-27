@@ -14,11 +14,13 @@ Tests: `evidence-carry.test.js`, through `just t1-evidence` in a fixture reposit
 | EK-08 | Recorded base: equal to HEAD; not an ancestor; malformed; unknown commit; differs from the local merge-base because `origin/<main>` is stale; `event.before` that touched machinery, HEAD on main, source without the proof | exit 1 each, never 0. The stale case names `git fetch origin <main>`. `t1-paths.sh` failing: exit 2 |
 | EK-09 | Clone without the source commit: fetched; unknown to the remote; also with an equal tree id; remote unreachable | 0; 1; 1; 2 with the fix |
 | EK-10 | Shortened when the source was 6 d 23 h 59 min old; all times moved 30 days back | exit 0 |
-| EK-11 | The same, record of the source gone; record of the shortened run gone. Each with HEAD on a branch **and with HEAD on the main branch** | exit 2 in all four, names the dispatch. On the main branch never exit 1 `main-skip` (FR-19) |
+| EK-11 | The same, record of the **source** gone, record of the run on HEAD readable; HEAD on a branch and on the main branch | exit 2 in both, names the dispatch |
+| EK-11 | Record of the **run on HEAD** gone; HEAD on a branch | exit 2, names the dispatch |
+| EK-11 | Record of the **run on HEAD** gone; push to the main branch, once a scope-skip and once a shortened run (same job list, so the reader cannot tell them apart) | exit 1 `main-skip` in both, message adds `record not downloadable; dispatch T1` (D-039). Never 0. Control: with a readable `scope-skip` record, exit 1 `main-skip` with today's text, without the addition (AC-14) |
 | EK-12 | Record says `carried` but one gate ran; `run_attempt` or `decided_attempt` differs from the live attempt; earlier attempt ran a gate; `T1_EVIDENCE_FORK=1` | exit 1 each |
 | EK-13 | Shortened run re-run with all jobs, now full | treated as a full run, today's marker |
 | EK-14 | Source re-run completely after the shortened run: passed; failed; still running | 0, live attempt cited and recorded one printed; 1; 1 with "running" |
-| EK-15 | Source whose only repeated job is `latency`: live attempt 2, record `run_attempt` 1 | exit 0, attempt 2 cited: the same answer as the lookup in CY-28 (T-1) |
+| EK-15 | Source whose only repeated job is `latency`: live attempt 2, record `run_attempt` 1 | exit 0, attempt 2 cited: the same answer as the lookup in CY-28 (D-038) |
 | EK-16 | Records without `carry` and `run_attempt` (before nan-033), full and scope-skip; a `full` record with `carry` set | 0 and 3 as today; 1 |
 | EK-17 | Hostile values in the record, job names and run url | one marker line, escaped |
 | EK-18 | Incomplete run list, shortened run missing from the list, 1,000 runs since the shortened run | 2, 2, answered after a split |

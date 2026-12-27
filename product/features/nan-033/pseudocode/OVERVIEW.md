@@ -83,14 +83,12 @@ t1-gates.json v2  + run_attempt: int|null, carry: Carry|null; outcome and scope.
 
 ## Open questions
 
-None blocks wave 1. OQ-P2 (a `t1-paths.sh` error in the lookup) is closed: full run, by ADR-002 and ARCHITECTURE section 6; R-09 scenario 5 is older wording. Each has a default that the pseudocode follows until it is answered.
+None blocks wave 1. Closed: OQ-P1 (accept a source whose `latency` alone was re-run, D-038); OQ-P5 (`path:` lines for names git quotes may differ, nothing else, D-040); OQ-P2 (a `t1-paths.sh` error in the lookup): full run, by ADR-002 and ARCHITECTURE section 6; R-09 scenario 5 is older wording. Each remaining one has a default that the pseudocode follows until it is answered.
 
 | # | Question | Default used | Where |
 |---|---|---|---|
-| OQ-P1 | R-15 scenario 2: only report-only `latency` was re-run, so the source's record says `run_attempt` 1 and the live attempt is 2. The strategy asks for a "defined" result; no source says which | Accept: the attempt is not compared for a `full` record, in lookup and readers alike | C3, C4 |
 | OQ-P3 | "Until now" uses the local clock. A reader on a machine whose clock is behind misses the newest failures; only a clock behind the shortened run's creation is detected | `to` = local now, as ADR-002 says | C3 |
 | OQ-P4 | Cold-cache warning when no run exists on `event.before` (`[skip ci]`, or older than 7 days) | No warning: ADR-005 speaks of a run that did not succeed | C2 |
-| OQ-P5 | `negative-proof-scope.sh` prints git's quoted form of unusual file names today; `change_names -z` gives raw names, printed through `esc_path`. Is that "unchanged output"? | Yes for the outputs, reasons and markers; only such `path:` lines differ | C5 |
 
 Two clarifications of the integration surface, no change of behaviour:
 - `fetchCommits(shas)` needs the caller's error policy, which the listed signature has no place for: it is `fetchCommits(shas, gh)`. The first argument and the result are as listed.

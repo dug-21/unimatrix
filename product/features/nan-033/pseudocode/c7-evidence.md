@@ -13,8 +13,10 @@ unchanged up to: kind = runKind(jobs, registry); print macosLine
 
 if kind === 'scope-skip' and no blockers:
   found = gh.manifest(id)                                   # read once, handed on
-  if found.error:                                           # FR-19: the run may be shortened, also on the main branch
-    lib.error(GATE, 'manifest', lib.oneLine(`${found.error}; dispatch T1`))
+  if found.error:                                           # scope-skip and shortened look the same without it
+    if run.event === 'push' and run.headBranch === T1_MAIN:                 # D-039: exit 1 stays
+      lib.fail(GATE, 'main-skip', `a skipped push to ${T1_MAIN} is not evidence; run: just t1-main-status; record not downloadable; dispatch T1`)
+    lib.error(GATE, 'manifest', lib.oneLine(`${found.error}; dispatch T1`)) # FR-19
   if found.manifest and found.manifest.outcome === 'carried':
     carriedPath({run, info, jobs, found, head, registry, machinery})        # always exits
   scopeSkipPath(run, attempt, head, found)                  # always exits
@@ -24,7 +26,7 @@ if kind === 'scope-skip' and no blockers:
 
 Without the record a scope-skip and a shortened run look the same, so `t1-evidence` cannot say which it is:
 - Off the main branch: exit 2 as today; the message now names the dispatch.
-- On the main branch: exit 2 naming the dispatch, instead of today's exit 1 `main-skip`. With a readable `scope-skip` record it stays exit 1 `main-skip`. Never exit 0 in either case. This is the one deliberate change to a scope-skip result; no existing test covers it.
+- On the main branch: exit 1 `main-skip` as today; the message adds `record not downloadable; dispatch T1` (D-039). With a readable `scope-skip` record the message is today's. No scope-skip result changes (AC-14).
 
 ## `carriedPath`
 
@@ -59,7 +61,8 @@ lib.pass(GATE, `run=${s.databaseId} attempt=${s.attempt} sha=${s.headSha} head=$
 |---|---|
 | Rule not met, missing source commit, disagreeing record or attempt, bad base | 1, `source` or `manifest` |
 | `git fetch` failure, API error, incomplete list | 2, names the dispatch |
-| Record of the source, or of the run on HEAD, not downloadable (main branch included) | 2, names the dispatch |
+| Record of the source, or of a run on HEAD off the main branch, not downloadable | 2, names the dispatch |
+| Record of a skipped-looking push to the main branch not downloadable (D-039) | 1, `main-skip`, adds `record not downloadable; dispatch T1` |
 | Fork mode with a `carried` record | 1, `fork` |
 
 A stale `origin/<main>` is exit 1 and its reason names `git fetch origin <main>` (ADR-004).
@@ -70,7 +73,7 @@ A stale `origin/<main>` is exit 1 and its reason names `git fetch origin <main>`
 - One green shortened run per broken rule Q1 to Q7: exit 1.
 - Disqualifying run after the shortened run: exit 1. Its passing re-run: exit 0. A dispatch on HEAD: exit 0 on the new full run.
 - Read 30 days later: exit 0. Source record gone: exit 2.
-- Record of the shortened run gone, HEAD on a branch and on the main branch: exit 2, names the dispatch.
+- Record of the shortened run gone: on a branch exit 2, names the dispatch; on the main branch exit 1 `main-skip` with `record not downloadable; dispatch T1`.
 - Recorded base unknown to the remote: exit 1. Remote unreachable while the base is fetched: exit 2.
 - Source re-run completely after the shortened run: exit 0, both attempts printed. The same, failed or running: exit 1.
 - HEAD on the main branch: works, with the recorded base.

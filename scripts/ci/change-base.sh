@@ -116,6 +116,34 @@ count_names() {
   echo "$(($(LC_ALL=C tr -cd '\000' < "$1" | wc -c)))"
 }
 
+# read_path_specs <list-file>: sets MP_SPECS (one ":(glob)<line>" per pattern). On failure sets
+# MP_REASON and returns non-zero.
+read_path_specs() {
+  local file="$1" line
+  MP_SPECS=() MP_REASON=""
+  if [ ! -r "$file" ]; then MP_REASON="path file unreadable"; return 2; fi
+  while IFS= read -r line || [ -n "$line" ]; do
+    line="${line#"${line%%[![:space:]]*}"}"
+    line="${line%"${line##*[![:space:]]}"}"
+    case "$line" in ''|'#'*) continue ;; esac
+    MP_SPECS+=(":(glob)$line")
+  done < "$file"
+  [ "${#MP_SPECS[@]}" -gt 0 ] || { MP_REASON="empty path file"; return 2; }
+  return 0
+}
+
+# match_paths <list-file> <base> <head> <out-file>: did a path of this list change? Run from the repo
+# top. Sets MP_KIND (hit | none | error) and MP_REASON; writes the matching paths, NUL-separated, to
+# <out-file>. Decides no policy; always returns 0.
+match_paths() {
+  local list="$1" base="$2" head="$3" out="$4"
+  MP_KIND=error
+  read_path_specs "$list" || return 0
+  change_names "$base" "$head" -- "${MP_SPECS[@]}" > "$out" || { MP_REASON="git diff failed"; return 0; }
+  if [ -s "$out" ]; then MP_KIND=hit; else MP_KIND=none; fi
+  return 0
+}
+
 # classify_range <base> <head> <pattern-file> <out-file>: run from the repo top. Sets CL_KIND
 # (empty | always-code | allowlist-bad | code | non-code | error) and CL_REASON; writes the deciding
 # paths, NUL-separated, to <out-file>. Callers treat every kind they do not name as code.

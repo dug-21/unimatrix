@@ -23,12 +23,10 @@ Must land together: C1 to C8, with C1 never pushed before the others. All script
 
 | # | Question | Default used |
 |---|---|---|
-| OQ-P1 | Only `latency` was re-run: the source's record says attempt 1, the live attempt is 2. No source says whether that counts | Accept, in the lookup and both readers |
 | OQ-P3 | Readers list runs "until now" by the local clock; a slow clock can hide the newest failures | Local clock, as ADR-002 says |
 | OQ-P4 | Cold-cache warning when no run exists on `event.before` | No warning |
-| OQ-P5 | `negative-proof-scope.sh` would print unusual file names raw and escaped, not in git's quoted form. Is that unchanged output? | Yes; only those `path:` lines differ |
 
-OQ-P2 is closed: a `t1-paths.sh` error in the lookup is a full run (ADR-002, ARCHITECTURE section 6). OQ-P1 agrees with test plan T-1.
+Closed: OQ-P1 (accept, D-038), OQ-P2 (full run, ADR-002 and ARCHITECTURE section 6), OQ-P5 (`path:` lines only, D-040).
 
 ## Notes for implementers
 
@@ -43,7 +41,7 @@ OQ-P2 is closed: a `t1-paths.sh` error in the lookup is a full run (ADR-002, ARC
 | Item | Change |
 |---|---|
 | F-1 | c3: `finished` is `status === 'completed'`; a completed attempt without a conclusion counts unless every gate is `skipped` |
-| F-2 | c7: record of the run on HEAD not downloadable is exit 2 naming the dispatch, off and on the main branch. On the main branch this replaces exit 1 `main-skip` for a scope-skip whose record is gone; no existing test covers that. c8: same exit 2, dispatch added to the message |
+| F-2 | c7: record of the run on HEAD not downloadable: off the main branch exit 2 naming the dispatch; on the main branch exit 1 `main-skip` as today, with "record not downloadable; dispatch T1" added (D-039, AC-14). c8: exit 2 as today, dispatch added to the message |
 | F-5 | c12 follows the test plan's step ids: branch deleted before checkout, CAN-2, S-6, S-7, captured fixture, six branches; P-2 to P-6 listed as not repeated, with reason, under the existing #6105 rule |
 | W-1, W-2 | c11: 500 line cap, `testing/red-proof.md` |
 | W-3 | c7 states it: unknown recorded base is exit 1, unreachable remote is exit 2 |
