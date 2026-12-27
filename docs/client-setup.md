@@ -253,14 +253,14 @@ Give both files back to the server user. The image is distroless: it has no shel
 
   ```bash
   docker run --rm -v <mount>:/data busybox \
-    chown 65532:65532 /data/.unimatrix/<hash>/tokens.lock \
+    chown -h 65532:65532 /data/.unimatrix/<hash>/tokens.lock \
       /data/.unimatrix/<hash>/tokens.json
   ```
 
 - Bind mount (`bind`), on the host:
 
   ```bash
-  sudo chown 65532:65532 <mount>/.unimatrix/<hash>/tokens.lock \
+  sudo chown -h 65532:65532 <mount>/.unimatrix/<hash>/tokens.lock \
     <mount>/.unimatrix/<hash>/tokens.json
   ```
 

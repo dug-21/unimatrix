@@ -196,15 +196,27 @@ fn existing_data_dir(project_dir: Option<&Path>) -> Result<PathBuf, ServerError>
     let data_dir = project::resolve_paths(project_dir, None)
         .map_err(init_err)?
         .data_dir;
-    if !data_dir.is_dir() {
-        return Err(ServerError::Config(format!(
+    require_directory(&data_dir, fs::metadata(&data_dir).map(|m| m.is_dir()))?;
+    project::ensure_data_directory(project_dir, None).map_err(init_err)?;
+    Ok(data_dir)
+}
+
+/// Refuse unless `is_dir` (the stat result for `data_dir`) says it is a directory.
+/// Only a missing one gets the advice to create it; any other stat error, such as
+/// a parent the caller may not search, is reported as itself.
+fn require_directory(data_dir: &Path, is_dir: std::io::Result<bool>) -> Result<(), ServerError> {
+    match is_dir {
+        Ok(true) => Ok(()),
+        Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(ServerError::Config(format!(
+            "cannot access the data directory at {}: {e}; nothing was changed",
+            data_dir.display()
+        ))),
+        _ => Err(ServerError::Config(format!(
             "no data directory at {}. Check --project-dir (in the container: --project-dir /data), \
              or start the server once or run `unimatrix project register <slug>` to create it.",
             data_dir.display()
-        )));
+        ))),
     }
-    project::ensure_data_directory(project_dir, None).map_err(init_err)?;
-    Ok(data_dir)
 }
 
 /// Validate the `<slug>` at the edge (no default-aliased bundle, ADR-001/004).

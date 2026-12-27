@@ -432,6 +432,30 @@ fn rotate_host_token_recovers_malformed_and_fails_when_missing() {
     assert!(!path.exists(), "a wrong directory is not provisioned");
 }
 
+/// A symlink loop stands in for a permission error: its stat also fails with
+/// something other than "not found", and it does so for root too (#1112).
+#[test]
+fn inaccessible_data_directory_is_not_reported_as_missing() {
+    let env = Env::new();
+    let base = env.home.join(".unimatrix");
+    fs::remove_dir_all(&base).unwrap();
+    symlink(&base, &base).unwrap();
+    for args in [
+        &["client-bundle", "alpha"][..],
+        &["client-bundle", "alpha", "--list"],
+        &["client-bundle", "alpha", "--revoke", "x"],
+    ] {
+        let o = env.cmd(args).output().unwrap();
+        assert_eq!(o.status.code(), Some(1), "{args:?}");
+        assert!(o.stdout.is_empty(), "{args:?}");
+        let err = stderr(&o);
+        assert!(err.contains("cannot access the data directory"), "{err}");
+        assert!(err.contains(&env.data_dir.display().to_string()), "{err}");
+        assert!(!err.contains("no data directory"), "{err}");
+    }
+    assert_eq!(fs::read_link(&base).unwrap(), base, "nothing was created");
+}
+
 /// #1113: `docker exec` can run with umask 0000. The server refuses a
 /// world-writable config and then starts without HTTP.
 #[test]
