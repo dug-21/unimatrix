@@ -388,7 +388,7 @@ Collect all knowledge base changes from Phases 2-3.
 
 - [ ] `{file}:{line}` — {symptom} → {proposed fix}
 ```
-One line per finding. uni-zero ticks `[x]` when addressed.
+One line per finding. uni-zero writes each finding's disposition on its line (`/uni-zero` → *Review Process Findings*).
 
 **Commit retro artifacts** before recording outcome:
 ```bash
@@ -396,6 +396,11 @@ git add product/features/{id}/agents/ product/process-findings/
 git commit -m "chore: add retro artifacts ({feature-id})"
 git push origin main
 ```
+
+**Check main** — the last step of the cycle. Wait for T1 on the pushed SHA with one background waiter (`gh run watch <id> --exit-status`, #6253), then run `just t1-main-status`:
+- Exit 0 → report the line.
+- Exit 1 → dispatch T1 once (`gh workflow run t1.yml --ref main`) and check again; a flake on the same code voids the cited run until a dispatch (nan-033 D-022, D-031).
+- Still red → file a `bug` issue with the run link and the failing gate. The cycle stays closed.
 
 **Return format:**
 ```
@@ -418,6 +423,8 @@ Knowledge curated:
 - Lessons learned: {count} new ({count} from hotspots, {count} from gate failures)
 - ADRs validated: {count}
 - ADRs superseded: {count}
+
+Main T1: {t1-main-status line | dispatched, then line | issue #N}
 
 Details:
 {list each entry with Unimatrix ID, title, and whether new or updated}

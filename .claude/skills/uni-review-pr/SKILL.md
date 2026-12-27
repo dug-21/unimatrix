@@ -84,6 +84,7 @@ After security review returns, check all criteria:
 - [ ] Security review completed — no blocking findings
 - [ ] PR description references GH Issue
 - [ ] No merge conflicts with main
+- [ ] PR head contains `origin/main` (`git fetch origin main && git merge-base --is-ancestor origin/main {head-sha}`); if not, BLOCKED: re-gate per procedure #6350
 
 If all pass → `Merge readiness: READY`
 If any blocking item → `Merge readiness: BLOCKED` with specific items listed

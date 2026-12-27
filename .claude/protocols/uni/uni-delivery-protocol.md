@@ -361,7 +361,8 @@ Task(subagent_type: "uni-tester",
     - product/features/{id}/ACCEPTANCE-MAP.md
     - product/test/infra-001/USAGE-PROTOCOL.md
 
-    Push the branch. Run `just ci-pr` (all Linux gates incl. `rust-test` and
+    Merge `origin/main` into the branch first (`git fetch origin main && git merge origin/main`),
+    so the tested code is the code that merges. Push the branch. Run `just ci-pr` (all Linux gates incl. `rust-test` and
     `infra-smoke`) and the feature suites with `just infra-suite "<suites>"`
     per test-plan/OVERVIEW.md. Write new integration tests identified in that
     plan. Triage any integration failures per USAGE-PROTOCOL.md rules. When
@@ -546,6 +547,10 @@ GH Issue: {URL} (updated)
 
 Human action required: {Approve and merge | Address blocking items}.
 ```
+
+**Everything the cycle produces before merge goes in the PR**: gate reports and their delta notes,
+security and re-review reports, docs, `DECISIONS.md`, `STALLS.md`. Commit them to the branch before this
+escalation. After merge, only `/uni-retro` commits to `main`.
 
 After returning this escalation to the primary, **KEEP the pr-review phase OPEN. Do NOT stop the cycle yet.**
 The human merge gate is unchanged — the merge/rework activity must be attributed to the still-open cycle.

@@ -142,7 +142,7 @@ At each `★ HUMAN CHECKPOINT ★` or return-to-human step the protocol defines:
 |------|------|------------|
 | After branch creation / initialization, before first agent spawn | `context_cycle(type: "start")` | `topic: "{feature-id}"`, `next_phase: "{first-phase-for-session}"` |
 | At each phase boundary (end of phase, before next begins) | `context_cycle(type: "phase-end")` | `phase: "{completed-phase}"`, `next_phase: "{next-phase}"` |
-| At session end, after presenting artifacts to human | `context_cycle(type: "stop")` | `topic: "{feature-id}"`, `outcome: "{brief summary}"` |
+| Design: after presenting artifacts to the human. Delivery and bugfix: only after the human merges (merge → close → retro), never earlier, even if asked | `context_cycle(type: "stop")` | `topic: "{feature-id}"`, `outcome: "{brief summary}"` |
 
 - `topic` = the feature ID from your spawn prompt (e.g., `col-022`, `nxs-005`, `142-null-crash`)
 - `next_phase` on `start` = the first active phase for this session (e.g., `scope` for design, `spec` for delivery, `discovery` for bugfix)

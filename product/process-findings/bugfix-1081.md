@@ -1,7 +1,7 @@
 # Process findings — bugfix-1081
 
-- [ ] `.claude/protocols/uni/uni-bugfix-protocol.md:309` — nothing requires the branch to contain `origin/main` before `ci-pr`, T1 and Gate 3 (size gate failed only on the merged tree) → merge `origin/main` first; repeat if main moves before merge.
-- [ ] `.claude/skills/uni-review-pr/SKILL.md:86` — merge readiness checks only for conflicts → also require the PR head to contain `origin/main`.
+- [x] `.claude/protocols/uni/uni-bugfix-protocol.md:309` — nothing requires the branch to contain `origin/main` before `ci-pr`, T1 and Gate 3 (size gate failed only on the merged tree) → merge `origin/main` first; repeat if main moves before merge. — fixed: uni-bugfix-protocol.md Phase 3 tester step 2, uni-delivery-protocol.md Stage 3c
+- [x] `.claude/skills/uni-review-pr/SKILL.md:86` — merge readiness checks only for conflicts → also require the PR head to contain `origin/main`. — fixed: uni-review-pr/SKILL.md Step 3
 - [ ] `.claude/protocols/uni/uni-bugfix-protocol.md:562` and `.claude/agents/uni/uni-scrum-master.md:230` — a subagent coordinator that ends its turn to await a child reads as a stall (13 respawns, 54 sleep loops) → define a background waiter (Unimatrix #6185).
 - [ ] `.claude/protocols/uni/uni-primary-authority.md:65` — the stall message does not say how to wait → add "start a background waiter, then end the turn".
 - [ ] `.claude/protocols/uni/uni-bugfix-protocol.md:128` — design review does not ask what an accepted gap triggers → require trigger, duration and next action; any re-send goes to the human.

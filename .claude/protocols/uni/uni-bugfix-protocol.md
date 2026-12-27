@@ -306,7 +306,8 @@ Task(subagent_type: "uni-tester",
 
     Execute:
     1. The new bug-specific tests written by the developer (`cargo test -p <crate> <filter>`)
-    2. Push the branch; run `just ci-pr` (fmt, clippy, rust-test, infra-smoke, ...)
+    2. Merge `origin/main` into the branch first (`git fetch origin main && git merge origin/main`),
+       so the tested code is the code that merges. Push the branch; run `just ci-pr` (fmt, clippy, rust-test, infra-smoke, ...)
     3. Integration suites relevant to the bug area via `just infra-suite "<suites>"` (see USAGE-PROTOCOL.md suite table)
     4. Wait for T1 on HEAD, then `just t1-evidence` and post the run ID and the `just t1-macos-status` line
 
@@ -429,6 +430,10 @@ Task(subagent_type: "uni-zero-reviewer",
 
 Product Review Rules apply (see Phase 1c). The reviewer posts an advisory comment with recommended actions; reviewer failure → note "product review failed" and proceed.
 
+**Everything the cycle produces before merge goes in the PR**: gate reports and their delta notes,
+security and re-review reports, `DECISIONS.md`, `STALLS.md`. Commit them to the branch before the merge
+escalation. After merge, only `/uni-retro` commits to `main`.
+
 When the security review returns with no blocking findings, **KEEP the bug-review phase OPEN and proceed
 to Phase 5 (Human Review & Merge). Do NOT stop the cycle yet** — the merge/rework activity must be
 attributed to the still-open cycle. If the review returns blocking findings, resolve them before
@@ -489,8 +494,9 @@ Human action required: Review PR and approve merge.
 ```
 
 **On resume with the human's approval to merge**, the Bugfix Manager:
-1. Merges the PR with `gh pr merge --squash --delete-branch` (if human requests it) — squash preferred: one commit = one revert target if backout is needed
-2. Closes the GH Issue with reference to the PR (if applicable)
+1. Checks the branch is current: `gh pr view {pr} --json mergeStateStatus,headRefOid`. If `BEHIND`, or HEAD is not the SHA the gate cited, re-gate per procedure #6350 (rebase or merge `origin/main`, push, `just t1-evidence` on the new SHA, re-gate section in the report) and return to the primary before merging.
+2. Merges the PR with `gh pr merge --squash --delete-branch` (if human requests it) — squash preferred: one commit = one revert target if backout is needed
+3. Closes the GH Issue with reference to the PR (if applicable)
 
 ---
 

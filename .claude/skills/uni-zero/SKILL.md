@@ -81,7 +81,7 @@ On invocation, orient yourself before engaging. Do all of this in parallel:
    delivered). A capability is `proven` only on attached behavioral evidence; **⚪ `asserted`** = claimed in the
    goal but never behaviorally tested — surface it as the honest gap, never as done. ("claimable" ≠ "asserted":
    opposite valence — claimable is floor-met and good; asserted is evidence-free and a warning.)
-7. **Check open process findings** — Grep `- \[ \]` in `product/process-findings/`. Retros file defects in our own protocols, agent definitions, skills, and tooling there (not in Unimatrix). You own them: fix under *Maintain Process Definitions*, then tick `[x]`.
+7. **Check open process findings** — Grep `- \[ \]` in `product/process-findings/`. Retros file defects in our own protocols, agent definitions, skills, and tooling there (not in Unimatrix). You own them: triage under *Review Process Findings*. At orientation, only count open items (`deferred` included) and the target files with the most.
 
 After orientation, present a concise **situation summary** (not a dump — synthesize):
 
@@ -100,7 +100,7 @@ Next to build: {next unblocked + unproven FLOOR capability for the goal in focus
 
 Security: {N} open alerts ({critical}, {high}, {moderate}, {low})
 Codebase health: {N} unlabeled issues (tech debt / hardening)
-Process findings: {N} open across {cycles}
+Process findings: {N} open ({D} deferred) · most-hit targets: {file (count)}, ...
 
 What would you like to explore?
 ```
@@ -428,6 +428,25 @@ When a conversation surfaces a workflow gap — a retro blind spot, a protocol s
 - Keep edits surgical: fix the named gap; don't restructure opportunistically.
 - `/uni-release` mirrors protocols and the uni-retro skill into the published package — edit only the `.claude/` source; mirrors sync at release.
 - Commit process-definition changes directly (docs-only commits to `main` are in scope for this session type); reference the conversation's driving finding in the commit message.
+
+### Review Process Findings
+
+Retros write defects in our protocols, agent definitions, skills and tooling to `product/process-findings/{cycle}.md`. You own them until each has a disposition.
+
+**When:** the human asks, or a retro has added a findings file since the last review.
+
+**How:**
+1. Grep `- \[ \]` in `product/process-findings/`. Group open items by the file they target, not by cycle — the same defect filed by several retros is one item.
+2. Check each against the current file: it may already be fixed, or overtaken by a later change.
+3. Propose a disposition per item to the human: fix now (process definition — under *Maintain Process Definitions*), issue (code, CI, `justfile`, `scripts/` — those go through an issue), decline, or defer.
+4. Write the disposition on the line, in every file that carries the same defect:
+   - `- [x] … — fixed: {file(s) edited}` (the commit that ticks it is the fix)
+   - `- [x] … — issue #N`
+   - `- [x] … — declined: {reason}`
+   - `- [ ] … — deferred: {reason}` (stays open; re-check at the next review)
+5. Commit the ticked lines in the same commit as the edit that resolves them.
+
+Never leave an item reviewed but unmarked: an unmarked item is reviewed again every session.
 
 ---
 
