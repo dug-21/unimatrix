@@ -128,7 +128,10 @@ The snapshot is the fixed input for all subsequent eval steps — it must not ch
 between runs.
 
 ```bash
-unimatrix snapshot --out /tmp/eval/snap.db
+# A new directory for each snapshot: its index is stored next to it in vector/.
+SNAP_DIR=/tmp/eval/$(date +%Y%m%d-%H%M%S)
+mkdir -p /tmp/eval && mkdir -m 700 "$SNAP_DIR" &&
+  unimatrix snapshot --out "$SNAP_DIR/snap.db"
 ```
 
 This runs `VACUUM INTO` against the active database and writes a read-only SQLite
@@ -145,10 +148,20 @@ live index is empty or has never been dumped, the `vector/` directory is omitted
 and `eval run` falls back to a fresh empty index (backward-compatible with
 pre-fix snapshots).
 
+**Use a new, empty directory for each snapshot.** The index is always written to
+`vector/` next to the snapshot file, whatever the file is called. A second snapshot in
+the same directory replaces the index of the first, so `eval run` on the first can
+silently find nothing by vector search, or use the wrong vectors. If you move a
+snapshot, move its `vector/` directory with it. If you already have several snapshots
+in one directory, do not rely on eval results from them; take a new snapshot in its
+own directory. If `snapshot` fails, delete the directory and start again.
+
+The later steps use `$SNAP_DIR`. In a new shell, set it to the existing directory; do
+not run the `date` line again.
+
 `snapshot` refuses an `--out` in a project's data directory, because the `vector/`
 files would replace the index of that project. It recognizes such a directory by a
-file named `unimatrix.db`, so do not give a snapshot that name if you want to write
-another one next to it.
+file named `unimatrix.db`.
 
 **Flags:**
 
@@ -176,8 +189,8 @@ retrieved results recorded as soft ground truth.
 
 ```bash
 unimatrix eval scenarios \
-  --db /tmp/eval/snap.db \
-  --out /tmp/eval/scenarios.jsonl
+  --db $SNAP_DIR/snap.db \
+  --out $SNAP_DIR/scenarios.jsonl
 ```
 
 **Flags:**
@@ -269,10 +282,10 @@ model, different confidence weights, etc.). One of the profiles should be the
 
 ```bash
 unimatrix eval run \
-  --db       /tmp/eval/snap.db \
-  --scenarios /tmp/eval/scenarios.jsonl \
+  --db       $SNAP_DIR/snap.db \
+  --scenarios $SNAP_DIR/scenarios.jsonl \
   --configs  /tmp/eval/baseline.toml,/tmp/eval/candidate.toml \
-  --out      /tmp/eval/results/ \
+  --out      $SNAP_DIR/results/ \
   --k        5
 ```
 
@@ -386,9 +399,9 @@ Aggregate the per-scenario result files into a human-readable Markdown report.
 
 ```bash
 unimatrix eval report \
-  --results   /tmp/eval/results/ \
-  --out       /tmp/eval/report.md \
-  --scenarios /tmp/eval/scenarios.jsonl   # optional: annotates queries with text
+  --results   $SNAP_DIR/results/ \
+  --out       $SNAP_DIR/report.md \
+  --scenarios $SNAP_DIR/scenarios.jsonl   # optional: annotates queries with text
 ```
 
 **Flags:**
@@ -892,15 +905,18 @@ integration test environment, not in offline CI.
 cargo build --release --workspace
 
 # 1. Snapshot — take a copy while the daemon is running normally
-unimatrix snapshot --out /tmp/eval/$(date +%Y%m%d)-snap.db
+# A new directory for each snapshot: its index is stored next to it in vector/.
+SNAP_DIR=/tmp/eval/$(date +%Y%m%d-%H%M%S)
+mkdir -p /tmp/eval && mkdir -m 700 "$SNAP_DIR" &&
+  unimatrix snapshot --out "$SNAP_DIR/snap.db"
 
 # 2. Extract scenarios from query_log
 unimatrix eval scenarios \
-  --db /tmp/eval/$(date +%Y%m%d)-snap.db \
-  --out /tmp/eval/scenarios.jsonl
+  --db $SNAP_DIR/snap.db \
+  --out $SNAP_DIR/scenarios.jsonl
 
 # Check how many you got
-wc -l /tmp/eval/scenarios.jsonl
+wc -l $SNAP_DIR/scenarios.jsonl
 
 # 3. Write your profile TOMLs (see "Writing profile TOMLs" above)
 #    /tmp/eval/baseline.toml     -- empty, compiled defaults
@@ -908,23 +924,23 @@ wc -l /tmp/eval/scenarios.jsonl
 
 # 4. Run evaluation
 unimatrix eval run \
-  --db        /tmp/eval/$(date +%Y%m%d)-snap.db \
-  --scenarios /tmp/eval/scenarios.jsonl \
+  --db        $SNAP_DIR/snap.db \
+  --scenarios $SNAP_DIR/scenarios.jsonl \
   --configs   /tmp/eval/baseline.toml,/tmp/eval/candidate.toml \
-  --out       /tmp/eval/results/ \
+  --out       $SNAP_DIR/results/ \
   --k         5
 
 # 5. Generate report
 unimatrix eval report \
-  --results   /tmp/eval/results/ \
-  --scenarios /tmp/eval/scenarios.jsonl \
-  --out       /tmp/eval/report.md
+  --results   $SNAP_DIR/results/ \
+  --scenarios $SNAP_DIR/scenarios.jsonl \
+  --out       $SNAP_DIR/report.md
 
 # 6. Review the report — focus on section 5 (Zero-Regression Check or Distribution Gate)
 #    Section 5 renders as Distribution Gate when the candidate profile declares distribution_change = true.
 #    Section 6 (Phase-Stratified Metrics) is present when your corpus has phase data.
 #    Section 7 (Distribution Analysis) shows CC@k and ICD distributions.
-cat /tmp/eval/report.md
+cat $SNAP_DIR/report.md
 
 # 7. Record the baseline (always — even for baseline-only runs)
 echo '{"date":"'$(date +%Y-%m-%d)'","scenarios":<N>,"p_at_k":<value>,"mrr":<value>,"avg_latency_ms":<value>,"cc_at_k":<value>,"icd":<value>,"feature_cycle":"<feature>","snapshot_hash":"<12 chars>","scenarios_date":"<ISO date>","note":"<short description>"}' \
