@@ -11,14 +11,17 @@ use std::fs::{File, OpenOptions};
 use std::io::{self, Write};
 use std::os::unix::fs::{MetadataExt, OpenOptionsExt, fchown};
 use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
 
-use fs2::FileExt;
+use nix::libc::O_DIRECTORY;
 
 use crate::error::ServerError;
 use crate::http::token::TOKEN_FILE_NAME;
 
-/// Exclusive lock shared by every credential-file writer.
-pub(crate) const TOKENS_LOCK: &str = "tokens.lock";
+/// How long a writer waits for another one to finish.
+const LOCK_WAIT: Duration = Duration::from_secs(30);
+
+const LOCK_RETRY: Duration = Duration::from_millis(50);
 
 /// Mode of the credential files.
 const SECRET_MODE: u32 = 0o600;
@@ -82,7 +85,8 @@ impl StateOwner {
     }
 }
 
-/// Holds the exclusive lock for its lifetime.
+/// Holds the exclusive lock on the data directory for its lifetime. Versions up to
+/// 0.12.x lock `tokens.lock` in it instead; that file is never touched.
 #[derive(Debug)]
 pub(crate) struct StateWriter {
     data_dir: PathBuf,
@@ -92,16 +96,14 @@ pub(crate) struct StateWriter {
 }
 
 impl StateWriter {
-    /// Check the caller, then take the lock (blocking).
+    /// Check the caller, then take the lock, waiting up to [`LOCK_WAIT`].
     pub(crate) fn acquire(data_dir: &Path) -> Result<Self, ServerError> {
         Self::acquire_as(data_dir, nix::unistd::geteuid().as_raw())
     }
 
     fn acquire_as(data_dir: &Path, euid: u32) -> Result<Self, ServerError> {
         let give_to = StateOwner::recipient_as(data_dir, euid)?;
-        let lock = open_lock(&data_dir.join(TOKENS_LOCK), give_to)?;
-        lock.lock_exclusive()
-            .map_err(|e| io_err("tokens.lock lock", e))?;
+        let lock = lock_dir(data_dir, LOCK_WAIT)?;
         Ok(StateWriter {
             data_dir: data_dir.to_path_buf(),
             give_to,
@@ -161,23 +163,41 @@ pub(crate) fn give(file: &File, to: Option<StateOwner>) -> io::Result<()> {
     }
 }
 
-/// Open the lock file, creating it for the server's user if it is missing.
-/// Only a file created here is chowned, so a planted link is never followed.
-fn open_lock(path: &Path, give_to: Option<StateOwner>) -> Result<File, ServerError> {
-    match create_exclusive(path, SECRET_MODE) {
-        Ok(f) => {
-            if let Err(e) = give(&f, give_to) {
-                let _ = std::fs::remove_file(path);
-                return Err(io_err("tokens.lock chown", e));
-            }
-            Ok(f)
+/// Take the exclusive lock on the data directory itself, waiting at most `wait`.
+///
+/// There is no lock file, so no lock file can have the wrong owner (#1117): who may
+/// write the credentials can open the directory. The lock is advisory and does not
+/// stop anyone from editing files in it. A symlinked data directory is supported.
+/// The wait is bounded because a server holds a shared lock on every directory it
+/// serves as a project, which could be this one.
+fn lock_dir(dir: &Path, wait: Duration) -> Result<File, ServerError> {
+    let failed = |e| io_err(&format!("locking the data directory {}", dir.display()), e);
+    let file = OpenOptions::new()
+        .read(true)
+        .custom_flags(O_DIRECTORY)
+        .open(dir)
+        .map_err(failed)?;
+    let start = Instant::now();
+    loop {
+        // Fully qualified: std has a method of the same name (#189).
+        match fs2::FileExt::try_lock_exclusive(&file) {
+            Ok(()) => return Ok(file),
+            Err(e) if e.kind() != io::ErrorKind::WouldBlock => return Err(failed(e)),
+            Err(_) if start.elapsed() >= wait => return Err(still_locked(dir, wait)),
+            Err(_) => std::thread::sleep(LOCK_RETRY),
         }
-        Err(e) if e.kind() == io::ErrorKind::AlreadyExists => OpenOptions::new()
-            .write(true)
-            .open(path)
-            .map_err(|e| io_err("tokens.lock open", e)),
-        Err(e) => Err(io_err("tokens.lock create", e)),
     }
+}
+
+fn still_locked(dir: &Path, wait: Duration) -> ServerError {
+    let name = dir.file_name().unwrap_or(dir.as_os_str()).display();
+    ServerError::Config(format!(
+        "the data directory {} is still locked after {} s. Either another credential \
+         command is running: run this command again when it has finished. Or a server has a \
+         project named '{name}': run `unimatrix project delete {name}` and restart that server.",
+        dir.display(),
+        wait.as_secs()
+    ))
 }
 
 #[cfg(test)]

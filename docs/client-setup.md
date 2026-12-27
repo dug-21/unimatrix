@@ -141,7 +141,7 @@ docker start <container>
 - Purge prints the label of each token it revokes. A token that also covers other projects is revoked entirely, and purge names those projects.
 - Purge covers every `tokens.json` under `/data/.unimatrix/`, not only the one of the given `--project-dir`. If one of them cannot be read, purge names it and changes nothing.
 - If purge fails partway, fix the reported error and run it again. It also works when only tokens are left and the data is already gone.
-- A failure such as `failed to revoke the client tokens in <path>/tokens.json` means that table's owner does not match the user that ran purge. The project's stanza is already removed, and the tokens in earlier tables are already revoked and printed. Re-run the purge as root, as in the [root-owned `tokens.lock`](#root-owned-tokenslock) steps (`docker exec -u 0 ...`). The re-run revokes only tokens that are still active, so it is safe.
+- A failure such as `failed to revoke the client tokens in <path>/tokens.json` means that table's owner does not match the user that ran purge. The project's stanza is already removed, and the tokens in earlier tables are already revoked and printed. Re-run the purge as root (`docker exec -u 0 <container> unimatrix --project-dir /data project delete <slug> --purge --confirm <slug>`). The re-run revokes only tokens that are still active, so it is safe.
 - If `config.toml` cannot be written (read-only, or bind-mounted as a single file), the command stops before it changes anything. Remove the project's `[[projects]]` stanza by hand, restart the server, then run the command again.
 - `project register <slug>` refuses a slug that has no store while tokens of an earlier project with that name are active. It lists their labels. Run the purge command above, then register again.
 - To rebuild a lost store with `project register` and `import` on the same host, purge first, then issue new bundles. Restoring the project's directory from a backup keeps the old bundles working.
@@ -213,8 +213,6 @@ Do this before step 4 so that no client keeps a token from before the purge.
    docker exec <container> unimatrix --project-dir /data rotate-host-token
    ```
 
-   If this fails with `tokens.lock open failed`, see [Root-owned `tokens.lock`](#root-owned-tokenslock).
-
 4. **Re-issue a bundle for every client of every project**, and attach it:
 
    ```bash
@@ -241,36 +239,32 @@ Restoring the backup has two side effects:
 
 Tokens issued after the backup are lost, so re-issue those bundles.
 
-### Root-owned `tokens.lock`
+### Root-owned `tokens.lock` (0.12.x only)
 
-Running `--headless` or `--revoke` as root on 0.12.x can leave `{data_dir}/tokens.lock` owned by root with mode `0600`. The server user (UID 65532) then cannot open it: `rotate-host-token` (step 3) fails, and every `client-bundle` run (step 4 included) and `project delete --purge` of a project with active tokens fail, with `tokens.lock open failed`. Re-running the command as the default container user does not clear it, because the lock is opened as it is and not re-owned.
+This applies while you run 0.12.x, including after a rollback to it. Newer versions lock the data directory itself and ignore `tokens.lock`: they neither read, change nor remove a leftover one, and it needs no repair unless you roll back.
 
-**Step A: complete the command as root.** Running the command with `-u 0` succeeds against the running container, and `tokens.json` and `token` stay owned by UID 65532 with mode `0600`. This applies to step 3 (`rotate-host-token`), step 4 (`client-bundle`) and `project delete --purge`:
+Do not run credential commands (`client-bundle`, `client-bundle --revoke`, `rotate-host-token`, `project delete --purge`) from 0.12.x and a newer version against the same data directory at the same time. They do not lock each other out, so a token or a revocation can be lost.
 
-```bash
-docker exec -u 0 <container> unimatrix --project-dir /data rotate-host-token
-docker exec -u 0 <container> unimatrix --project-dir /data client-bundle <slug> --label <client>-<slug>
-docker exec -u 0 <container> unimatrix --project-dir /data project delete <slug> --purge --confirm <slug>
-```
+Running `client-bundle --headless` or `--revoke` as root on 0.12.x leaves `{data_dir}/tokens.lock` and `tokens.json` owned by root with mode `0600`. The server user (UID 65532) can then open neither: the server refuses every headless token, and `client-bundle --headless` and `--revoke` fail with `tokens.json lock open failed`. Running them as root again does not help, because 0.12.x never hands the files over.
 
-This does not repair the lock. Later non-root commands keep failing until the lock is chowned.
-
-**Step B: fix the lock ownership.** The image is distroless: it has no shell, `chown` or `rm`, so the fix runs outside the container. Use the `<mount>` from step 1's `docker inspect`:
+Give both files back to the server user. The image is distroless: it has no shell or `chown`, so this runs outside the container. Use the `<mount>` from the `docker inspect` in step 1 of the upgrade above:
 
 - Named volume (`volume`):
 
   ```bash
   docker run --rm -v <mount>:/data busybox \
-    chown 65532:65532 /data/.unimatrix/<hash>/tokens.lock
+    chown 65532:65532 /data/.unimatrix/<hash>/tokens.lock \
+      /data/.unimatrix/<hash>/tokens.json
   ```
 
 - Bind mount (`bind`), on the host:
 
   ```bash
-  sudo chown 65532:65532 <mount>/.unimatrix/<hash>/tokens.lock
+  sudo chown 65532:65532 <mount>/.unimatrix/<hash>/tokens.lock \
+    <mount>/.unimatrix/<hash>/tokens.json
   ```
 
-After this, the default container user can run `client-bundle`, `rotate-host-token` and `project delete --purge` again.
+After this, the default container user can run the commands again. A root-owned `tokens.json` also has to be repaired this way if you upgrade.
 
 ---
 

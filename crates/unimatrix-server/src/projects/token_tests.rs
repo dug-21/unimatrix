@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 
 use super::tests::{Fixture, write_entry};
 use super::*;
-use crate::http::state_owner::TOKENS_LOCK;
+use crate::http::state_owner::StateWriter;
 use crate::http::token_table::tests::{tok, write_table};
 use crate::http::token_table::{TOKENS_FILE, TokenTable};
 
@@ -67,12 +67,13 @@ fn test_purge_revokes_in_tables_of_other_project_dirs() {
     write_table(&a, &[("one", tok(1), "admin", &["alpha"], false)]);
     write_table(&b, &[("two", tok(2), "admin", &["beta"], false)]);
 
+    // Purge would fail if it wanted these locks: neither directory has a match.
+    let held = [&b, &fx.config_data_dir].map(|dir| StateWriter::acquire(dir).unwrap());
     purge(&fx, "alpha").unwrap();
+    drop(held);
 
     assert!(!accepted(&a, 1));
     assert!(accepted(&b, 2));
-    assert!(!b.join(TOKENS_LOCK).exists(), "unrelated dir not touched");
-    assert!(!fx.config_data_dir.join(TOKENS_LOCK).exists());
 }
 
 #[test]

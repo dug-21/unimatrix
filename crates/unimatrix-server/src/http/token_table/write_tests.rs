@@ -10,7 +10,6 @@ use super::super::tests::{tok, write_table};
 use super::super::{TOKENS_FILE, TokenTable};
 use crate::http::principal::TokenMode;
 use crate::http::router::ProjectSlug;
-use crate::http::state_owner::TOKENS_LOCK;
 
 const TOKENS_TMP: &str = "tokens.json.tmp";
 
@@ -225,11 +224,10 @@ fn file_and_tmp_mode_0600() {
     r.unwrap();
     assert_eq!(*seen.lock().unwrap(), vec![0o600]);
     assert_eq!(mode_of(&dir.join(TOKENS_FILE)), 0o600);
-    assert_eq!(mode_of(&dir.join(TOKENS_LOCK)), 0o600);
 }
 
 #[test]
-fn no_tmp_left_after_write_and_lock_file_created_if_missing() {
+fn no_tmp_and_no_lock_file_left_after_write() {
     let (d, t) = table();
     std::fs::write(d.path().join(TOKENS_TMP), b"stale").unwrap();
     t.mint("ci", TokenMode::Read, &slug("alpha")).unwrap();
@@ -238,7 +236,7 @@ fn no_tmp_left_after_write_and_lock_file_created_if_missing() {
         .map(|e| e.unwrap().file_name().into_string().unwrap())
         .collect();
     names.sort();
-    assert_eq!(names, [TOKENS_FILE, TOKENS_LOCK]);
+    assert_eq!(names, [TOKENS_FILE]);
 }
 
 #[test]
