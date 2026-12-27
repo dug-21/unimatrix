@@ -14,7 +14,7 @@ Only uni-architect creates, corrects, or deprecates ADRs, or edits this file. If
 | ADR | Unimatrix ID | Title | Decision (one line) | Status |
 |-----|--------------|-------|---------------------|--------|
 | ADR-001 | 6303 | The lookup step | A separate, time-limited step in the scope job either proves a source (`code=carried`) or ends in a full run; it can never make the check red | active |
-| ADR-002 | 6308 | One source rule set | The lookup and both readers share one rule set; a failure on the same code disqualifies, per attempt, unless shown to be older than the source; runs created more than 7 days before are not searched; an incomplete run list proves nothing | active |
+| ADR-002 | 6328 | One source rule set | The lookup and both readers share one rule set; a failure on the same code disqualifies, per attempt, unless shown to be older than the source; runs created more than 7 days before are not searched; an incomplete run list proves nothing. Known gap: a hung gate reported as `cancelled` does not disqualify (D-044, #1177) | active |
 | ADR-003 | 6277 | Re-runs | A shortened run is valid only in the attempt that chose its source; a run that once started gates stays full; its moment is the scope job's start | active |
 | ADR-004 | 6278 | Negative-proof base | Readers use the base the shortened run recorded, after checking it; a base equal to the commit fails | active |
 | ADR-005 | 6309 | Cache-key inputs | A `main` push that touches a path in `rust-cache-paths.txt` runs in full; compared with the previous push | active |
@@ -26,6 +26,14 @@ Only uni-architect creates, corrects, or deprecates ADRs, or edits this file. If
 | ADR-001 | 6276 (then 6282) | 6303 | Wrong job count; alignment W-3: D-017 also changes the macOS scope decision for `product/process-findings/**` |
 | ADR-002 | 6281 (then 6293, 6295, 6299, 6302) | 6308 | Risk strategy GAP-1, 2, 3, 5, 6: attempts, missing commits, conclusion classes, status list. GAP-7: a failure without listed gate jobs is placed in time by the attempt's last update. Alignment V-2, V-4, W-4: directions of the readings; a source with a missing commit is refused also with an equal tree id. Design review: D-025 to D-029 (readings accepted), D-030 (7 to 30 day run search dropped, residual recorded) |
 | ADR-005 | 6280 (then 6294, 6296) | 6309 | Risk strategy GAP-4: evicted caches, accepted in D-031. Design review: `scripts/ci/model.lock` added (D-024); warning and pin test kept (D-033) |
+
+## Corrected during delivery
+
+| ADR | Was | Now | Reason |
+|-----|-----|-----|--------|
+| ADR-002 | 6308 | 6328 | D-044, security F-1: records the known gap that a hung gate is probably reported as `cancelled`, not `timed_out` (run 47467633388), and so does not disqualify a source, short of D-027. Rules unchanged; follow-up #1177 |
+
+Other nan-033 documents and code comments cite ADR-002 as #6308. `context_get` resolves it.
 
 The corrected ADRs below cite ADR-001 as #6276, ADR-002 as #6281 and ADR-005 as #6280. `context_get` resolves them.
 

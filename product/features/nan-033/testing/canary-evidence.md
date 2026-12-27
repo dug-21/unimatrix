@@ -91,6 +91,23 @@ All three canary PRs were merged into `canary/nan-033-main` only. Nothing was pu
 | CAN-1 | `d582280d` | [52066199954](https://github.com/dug-21/unimatrix/actions/runs/52066199954) | `just t1-carry` exits 1: log line `##[error]Process completed with exit code 1.`; job `scope` green; `one-method-guard PASS`; `scope success code=true` in the verdict; 45 executed; `T1-GATE t1-verdict PASS 30 gates success` | as expected, see note |
 | CAN-2 | `502f9f3b` | [52066200179](https://github.com/dug-21/unimatrix/actions/runs/52066200179) | step ended in 120 s: `T1-GATE t1-carry PASS carried=false reason=lookup reached its time limit of 120 s`; scope job 134 s; 45 executed; `T1-GATE t1-verdict PASS 30 gates success` | as expected, see note |
 
+The breaks that ran, one changed file per branch, cut from `d735eaa1` (D-043). The branches are deleted; the commits were read back through the GitHub API.
+
+CAN-1, line 2 of `scripts/ci/t1-carry.sh` (`d582280d`):
+
+```bash
+[ "${GITHUB_JOB:-}" != scope ] || exit 1
+```
+
+CAN-2, after `'use strict';` in `scripts/ci/t1-carry.js` (`502f9f3b`):
+
+```js
+if (process.env.GITHUB_JOB === 'scope') {
+  require('child_process').spawn('bash', ['-c', "trap '' TERM; while :; do sleep 5; done"], { stdio: 'inherit' });
+  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0);
+}
+```
+
 Notes: the jobs API shows a step with `continue-on-error` by its conclusion, `success`; that the step of CAN-1 failed is read from its log. The same line in the run summary of CAN-2 was not read, because the summary text is not available through the API; CY-14 and CY-18 cover it.
 
 ## Lookup times

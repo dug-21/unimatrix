@@ -59,8 +59,25 @@ Cut from a feature tip whose own run is green; each changes one file.
 
 | Step | Branch | Break | Expect |
 |---|---|---|---|
-| CAN-1 | `canary/nan-033-01-lookup-fails` | `exit 1` at the top of `t1-carry.sh` | step red, `scope` job green, guard ran, `code=true`, every gate runs, `t1-verdict PASS`. Proves `continue-on-error` and the output expression |
-| CAN-2 | `canary/nan-033-02-lookup-hangs` | `t1-carry.js` starts a child that ignores TERM, then waits forever | step ends in 120 to 125 s, `carried=false` with the limit as reason, also in the summary; every gate runs; verdict PASS; scope job under 5 min. Proves AC-20 on the runner, UA-5 |
+| CAN-1 | `canary/nan-033-01-lookup-fails` | `exit 1` at the top of `t1-carry.sh`, only if `GITHUB_JOB` is `scope` | step red, `scope` job green, guard ran, `code=true`, every gate runs, `t1-verdict PASS`. Proves `continue-on-error` and the output expression |
+| CAN-2 | `canary/nan-033-02-lookup-hangs` | `t1-carry.js` starts a child that ignores TERM, then waits forever, only if `GITHUB_JOB` is `scope` | step ends in 120 to 125 s, `carried=false` with the limit as reason, also in the summary; every gate runs; verdict PASS; scope job under 5 min. Proves AC-20 on the runner, UA-5 |
+
+The breaks as they ran. They are limited to the `scope` job because `ci-selftest` runs the same two scripts and would turn the verdict red (D-043).
+
+CAN-1, line 2 of `scripts/ci/t1-carry.sh` (`d582280d`):
+
+```bash
+[ "${GITHUB_JOB:-}" != scope ] || exit 1
+```
+
+CAN-2, after `'use strict';` in `scripts/ci/t1-carry.js` (`502f9f3b`):
+
+```js
+if (process.env.GITHUB_JOB === 'scope') {
+  require('child_process').spawn('bash', ['-c', "trap '' TERM; while :; do sleep 5; done"], { stdio: 'inherit' });
+  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0);
+}
+```
 
 **Branch count: 6.** `canary/nan-033-main`, `-pr1`, `-pr2`, `-key`, `-01-lookup-fails`, `-02-lookup-hangs`. The human approves this number before the first push (#6128); a further branch needs a new approval. About eleven full runs in all (P-1, P-6, P-7, P-8; S-1, S-2, S-7, K and its merge; CAN-1, CAN-2). Cancel macOS runs of canaries by hand.
 

@@ -7,7 +7,7 @@ Test code under proof: `d735eaa1` (later commits are documents only). Details: [
 | Risk ID | Risk Description | Priority | Test(s) | Real run | Result | Coverage |
 |---|---|---|---|---|---|---|
 | R-01 | A source rule is missing, wrong or bypassed, so untested code gets a green check | Critical | SQ-01..07, SQ-10..14, CY-02..04, CY-07, CY-27; red RP-01..09 | P-3, P-6, P-7 | PASS | Full |
-| R-02 | A failure on the same code is hidden because only the latest attempt of a run is read | High | SQ-20..25, CY-08, EK-05, EK-06, MK-04 | none planned | PASS | Full |
+| R-02 | A failure on the same code is hidden because only the latest attempt of a run is read | High | SQ-20..25, CY-08, EK-05, EK-06, MK-04 | none planned. A hung gate reported as `cancelled` is not covered (D-044, #1177) | PASS | Partial |
 | R-03 | The run list is incomplete or stale, so a newer failure is missed | High | RA-03..06, CY-09 | none planned | PASS | Full |
 | R-04 | A lookup error, hang or partial output makes the check red or selects a shortened run | Critical | CY-14..19; one-time: scope job without the lookup 9 to 17 s against a limit of 175 s | CAN-1, CAN-2 | PASS | Full |
 | R-05 | The permission change stops runs from starting, or does not allow the record download | High | WK-01..03 | P-1, P-2 (record download), P-6. Fork start open | PASS | Partial |
@@ -120,11 +120,13 @@ T1-GATE t1-macos-status PASS run=52066149374 attempt=1 sha=286e43d5368d8dc9dbd71
 
 ## Gaps
 
-- R-05, R-16 and R-17 are Partial: see the next section.
+- R-02 is Partial: see security F-1 below. R-05, R-16 and R-17 are Partial: see the next section.
 - Accepted residuals without a test: D-016, D-030, D-031.
 - A reader whose clock is slow, but later than the shortened run, does not see failures created after its own time (OQ-P3).
-- The run summary text was not read on a real run.
-- `actionlint` and `shellcheck` are not installed here, so neither was run.
+- The run summary text was not read on a real run. Accepted, D-046; VK-10 covers the summary of AC-03.
+- `actionlint` and `shellcheck` are not installed here, so neither was run. Accepted, D-046.
+- Security F-1: a hung gate that GitHub reports as `cancelled` does not disqualify a source, which falls short of D-027. No test or real run here covers it, so R-02 is Partial. Accepted for this merge, D-044; follow-up #1177.
+- Security F-2: the `size-ratchet` result depends on the merge-base, so the result of a source need not hold for HEAD. No effect while the mode is `warn`. Accepted, D-045; to be fixed in #1177 before the mode becomes `enforce`.
 
 ## Unproven until merge
 
