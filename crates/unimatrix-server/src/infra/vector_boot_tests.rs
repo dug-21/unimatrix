@@ -19,11 +19,34 @@ async fn open_store(dir: &Path) -> Arc<SqlxStore> {
 async fn test_open_vector_index_without_dump_is_empty() {
     let dir = tempfile::TempDir::new().unwrap();
     let store = open_store(dir.path()).await;
-    let index = open_vector_index(&store, &dir.path().join("vector"))
-        .await
-        .unwrap();
+    let vector_dir = dir.path().join("vector");
+    for state in ["missing", "empty"] {
+        let index = open_vector_index(&store, &vector_dir).await.unwrap();
+        assert_eq!(index.point_count(), 0, "{state}");
+        assert!(!index.needs_rebuild(), "{state}");
+        assert!(!index.reembed_pending(), "{state}");
+        std::fs::create_dir_all(&vector_dir).unwrap();
+    }
+}
+
+/// Graph and data files without the metadata are a damaged index, not a new project. A crash
+/// before the last rename of a first save leaves them (GH #1119).
+#[tokio::test]
+async fn test_open_vector_index_without_metadata_requests_reembed() {
+    let dir = tempfile::TempDir::new().unwrap();
+    let vector_dir = dir.path().join("vector");
+    let store = open_store(dir.path()).await;
+    let index = VectorIndex::new(Arc::clone(&store), VectorConfig::default()).unwrap();
+    let vectors = seeded_unit_vectors(1, 4, index.config().dimension);
+    for (id, vector) in (1..).zip(&vectors) {
+        index.insert(id, vector).await.unwrap();
+    }
+    index.dump(&vector_dir).unwrap();
+    std::fs::remove_file(vector_dir.join("unimatrix-vector.meta")).unwrap();
+
+    let index = open_vector_index(&store, &vector_dir).await.unwrap();
     assert_eq!(index.point_count(), 0);
-    assert!(!index.needs_rebuild());
+    assert!(index.reembed_pending());
 }
 
 /// The start does not wait for the rebuild: here it cannot run until the test allows it.

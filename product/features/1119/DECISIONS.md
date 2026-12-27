@@ -14,3 +14,4 @@
 | D-010 | diagnosis | Repair duplicate data IDs in this PR | Yes | human | — | Host index already affected (288/2,858) |
 | D-011 | diagnosis | #828 (crash between renames) | Out of scope; note on PR. Crash now yields empty index, not bad load | human | — | Safe failure mode |
 | D-012 | diagnosis | Correct ADR #6161; update #6159, #6160, #66, #5695; two new ADRs | Architect-owned; proceed | uni-zero-bugfix | memory: ADR corrections architect-owned | Stale ADR fixes need no human approval |
+| D-013 | test | parity-layer2 intermittent failure (test_frozen_rust_hook_precompact_byte_identical_to_ts_client) | Accepted as pre-existing (H8); tracked in #1170 | human | #1170 | Reproduced on pre-fix binary under load (1/25) |

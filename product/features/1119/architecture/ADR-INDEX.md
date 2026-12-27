@@ -13,8 +13,8 @@ Only uni-architect creates, corrects, or deprecates ADRs, or edits this file. If
 
 | ADR | Unimatrix ID | Title | Decision (one line) | Status |
 |-----|--------------|-------|---------------------|--------|
-| ADR-001 | 6268 | Vector index files are checked completely before hnsw_rs reads them, and before a save publishes them | Structure check on every load, `graph_sha256` and `data_sha256` in the metadata, content check for older files; any problem is an `Err`; gaps D-006 and D-007 accepted | active |
-| ADR-002 | 6270 | Vector data IDs are never reused; the index is saved after each compaction, and old or rejected indexes are embedded again once | IDs only go up; shared IDs dropped at load; save after compaction; "re-embedding needed" mark saved on disk, cleared only by a completed compaction | active (replaces 6269, a factual fix on the same day) |
+| ADR-001 | 6300 | Vector index files are checked completely before hnsw_rs reads them, and before a save publishes them | Structure check on every load, `graph_sha256` and `data_sha256` in the metadata, content check for older files; any problem is an `Err`; gaps D-006 and D-007 accepted | active (replaces 6268: lower norm limit for older files, as implemented) |
+| ADR-002 | 6301 | Vector data IDs are never reused; the index is saved after each compaction, and old or rejected indexes are embedded again once | IDs only go up; shared IDs dropped at load; save after compaction; "re-embedding needed" mark saved on disk, cleared only by a completed compaction | active (replaces 6270: compaction in its own task, one per process, as implemented; measured cost) |
 
 ## Cross-feature corrections made in this pass
 

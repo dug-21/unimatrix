@@ -26,7 +26,7 @@ pub async fn open_vector_index(
     vector_dir: &Path,
 ) -> Result<Arc<VectorIndex>, ServerError> {
     let config = VectorConfig::default();
-    let has_files = vector_dir.join("unimatrix-vector.meta").exists();
+    let has_files = has_index_files(vector_dir);
     let mut loaded = None;
     if has_files {
         tracing::info!(vector_dir = %vector_dir.display(), "loading existing vector index");
@@ -58,6 +58,17 @@ pub async fn open_vector_index(
     let index = Arc::new(index);
     index.start_background_rebuild();
     Ok(index)
+}
+
+/// Whether `vector_dir` holds any file of a saved index. Graph or data files without the
+/// metadata file are a damaged index, not a new project (GH #1119). The temporary files of an
+/// unfinished save start with a dot and do not count.
+fn has_index_files(vector_dir: &Path) -> bool {
+    std::fs::read_dir(vector_dir).is_ok_and(|files| {
+        files
+            .flatten()
+            .any(|file| file.file_name().to_string_lossy().starts_with("unimatrix"))
+    })
 }
 
 #[cfg(test)]
