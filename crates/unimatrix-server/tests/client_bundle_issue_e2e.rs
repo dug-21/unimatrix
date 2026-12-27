@@ -6,7 +6,7 @@
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Output};
+use std::process::{Command, Output, Stdio};
 
 use sha2::{Digest, Sha256};
 use tempfile::TempDir;
@@ -213,6 +213,94 @@ fn slug_declared_only_in_unimatrix_config_works() {
         .output()
         .unwrap();
     assert_eq!(decoded(&o).mcp_url, format!("{PUBLIC_URL}/v1/delta"));
+}
+
+fn listing(dir: &Path) -> Vec<PathBuf> {
+    let mut v: Vec<_> = fs::read_dir(dir)
+        .unwrap()
+        .map(|e| e.unwrap().path())
+        .collect();
+    v.sort();
+    v
+}
+
+/// #1112: the directory a mistyped root run left behind blocked `register` and
+/// `delete --purge` for every slug.
+#[test]
+fn wrong_project_dir_creates_nothing() {
+    let env = Env::new();
+    let extra = env.home.join("extra.toml");
+    fs::write(&extra, "[[projects]]\nslug = \"delta\"\n").unwrap();
+    let wrong = env.home.join("wrong");
+    fs::create_dir(&wrong).unwrap();
+    let base = env.home.join(".unimatrix");
+    let before = listing(&base);
+    for args in [
+        &["rotate-host-token"][..],
+        &["client-bundle", "delta", "--trust", "ca"],
+        &["client-bundle", "delta", "--list"],
+        &["client-bundle", "delta", "--revoke", "x"],
+    ] {
+        let o = Command::new(env!("CARGO_BIN_EXE_unimatrix"))
+            .arg("--project-dir")
+            .arg(&wrong)
+            .args(args)
+            .env("HOME", &env.home)
+            .env("UNIMATRIX_CONFIG", &extra)
+            .output()
+            .unwrap();
+        assert_refused(&env, &o, "--project-dir");
+        assert_eq!(listing(&base), before, "{args:?}");
+    }
+}
+
+/// The credential commands still correct the modes of an existing data directory.
+#[test]
+fn credential_commands_tighten_the_data_directory() {
+    let env = Env::new();
+    for args in [&["rotate-host-token"][..], &["client-bundle", "alpha"]] {
+        fs::set_permissions(&env.data_dir, fs::Permissions::from_mode(0o777)).unwrap();
+        assert!(env.cmd(args).output().unwrap().status.success());
+        let mode = fs::metadata(&env.data_dir).unwrap().permissions().mode();
+        assert_eq!(mode & 0o777, 0o700, "{args:?}");
+    }
+}
+
+/// The write end of a pipe nobody reads.
+fn closed_pipe() -> Stdio {
+    let (reader, writer) = std::io::pipe().unwrap();
+    drop(reader);
+    writer.into()
+}
+
+/// #1112: the token is saved before the bundle is written.
+#[test]
+fn closed_stdout_reports_the_issued_token_and_its_revoke_command() {
+    let env = Env::new();
+    let o = env
+        .cmd(&["client-bundle", "alpha", "--label", "lost"])
+        .stdout(closed_pipe())
+        .stderr(Stdio::piped())
+        .output()
+        .unwrap();
+    let err = stderr(&o);
+    assert_eq!(o.status.code(), Some(1), "{err}");
+    assert!(err.contains("token 'lost' was issued but"), "{err}");
+    assert!(err.contains("client-bundle alpha --revoke lost"), "{err}");
+    assert!(!err.to_lowercase().contains("panic"), "{err}");
+    assert!(env.records()[0]["revoked_at"].is_null());
+}
+
+#[test]
+fn closed_stderr_does_not_fail_a_delivered_bundle() {
+    let env = Env::new();
+    let o = env
+        .cmd(&["client-bundle", "alpha"])
+        .stdout(Stdio::piped())
+        .stderr(closed_pipe())
+        .output()
+        .unwrap();
+    assert_eq!(decoded(&o).mcp_url, format!("{PUBLIC_URL}/v1/alpha"));
 }
 
 fn token_file(env: &Env) -> String {
