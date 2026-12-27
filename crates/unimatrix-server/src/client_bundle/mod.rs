@@ -147,7 +147,7 @@ fn compose_route_urls(public_base: &str, slug: &ProjectSlug) -> (String, String)
 /// # Errors
 ///
 /// Returns [`ServerError`] (naming the path/slug + a fix) when the slug is invalid
-/// or not registered, or the data directory, config, cert, or token table cannot be read/updated.
+/// or not registered, the data directory does not exist, or the data directory, config, cert, or token table cannot be read/updated.
 pub fn run_client_bundle(
     project_dir: Option<PathBuf>,
     args: ClientBundleArgs,
@@ -161,11 +161,9 @@ pub fn run_client_bundle(
     };
     let slug = parse_slug(&args.slug)?;
 
-    let paths = project::ensure_data_directory(project_dir.as_deref(), None)
-        .map_err(|e| ServerError::ProjectInit(e.to_string()))?;
-    let data_dir = paths.data_dir;
-
     let project_dir = project_dir.as_deref();
+    let data_dir = existing_data_dir(project_dir)?;
+
     match action {
         Action::Client { label, trust } => {
             let label = label.unwrap_or_else(tokens_cli::generated_label);
@@ -189,6 +187,24 @@ pub fn run_client_bundle(
         Action::List => tokens_cli::run_list(&data_dir, &slug),
         Action::Revoke { label } => tokens_cli::run_revoke(&data_dir, &slug, &label),
     }
+}
+
+/// The data directory, with its modes corrected. A missing one is refused and not
+/// created: `--project-dir` is probably wrong (#1112).
+fn existing_data_dir(project_dir: Option<&Path>) -> Result<PathBuf, ServerError> {
+    let init_err = |e: std::io::Error| ServerError::ProjectInit(e.to_string());
+    let data_dir = project::resolve_paths(project_dir, None)
+        .map_err(init_err)?
+        .data_dir;
+    if !data_dir.is_dir() {
+        return Err(ServerError::Config(format!(
+            "no data directory at {}. Check --project-dir (in the container: --project-dir /data), \
+             or start the server once or run `unimatrix project register <slug>` to create it.",
+            data_dir.display()
+        )));
+    }
+    project::ensure_data_directory(project_dir, None).map_err(init_err)?;
+    Ok(data_dir)
 }
 
 /// Validate the `<slug>` at the edge (no default-aliased bundle, ADR-001/004).

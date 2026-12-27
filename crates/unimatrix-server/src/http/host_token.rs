@@ -94,9 +94,13 @@ impl HostTokenFile {
 /// [`ServerError`] when no token file exists in the resolved data directory,
 /// the caller is not the server's user or root, or the file cannot be replaced.
 pub fn run_rotate_host_token(project_dir: Option<&Path>) -> Result<(), ServerError> {
-    let data_dir = project::ensure_data_directory(project_dir, None)
-        .map_err(|e| ServerError::ProjectInit(e.to_string()))?
+    let init_err = |e: std::io::Error| ServerError::ProjectInit(e.to_string());
+    let data_dir = project::resolve_paths(project_dir, None)
+        .map_err(init_err)?
         .data_dir;
+    // Before anything is created, so a wrong --project-dir leaves no directory (#1112).
+    existing_token_file(&data_dir)?;
+    project::ensure_data_directory(project_dir, None).map_err(init_err)?;
     let path = rotate(&data_dir)?;
     eprintln!(
         "host token rotated: {}\n\
@@ -107,16 +111,27 @@ pub fn run_rotate_host_token(project_dir: Option<&Path>) -> Result<(), ServerErr
     Ok(())
 }
 
-fn rotate(data_dir: &Path) -> Result<PathBuf, ServerError> {
+/// The path of the token file, which must exist.
+fn existing_token_file(data_dir: &Path) -> Result<PathBuf, ServerError> {
     let path = data_dir.join(TOKEN_FILE_NAME);
-    // Checked before the lock is opened so a wrong directory is left untouched.
-    if !path.is_file() {
-        return Err(ServerError::Config(format!(
+    match std::fs::metadata(&path) {
+        Ok(meta) if meta.is_file() => Ok(path),
+        Err(e) if e.kind() == std::io::ErrorKind::PermissionDenied => {
+            Err(ServerError::Config(format!(
+                "cannot access the host token at {}: {e}; nothing was rotated",
+                path.display()
+            )))
+        }
+        _ => Err(ServerError::Config(format!(
             "no host token at {}; nothing was rotated. Check --project-dir \
              (in the container: --project-dir /data), or start the server once to create it.",
             path.display()
-        )));
+        ))),
     }
+}
+
+fn rotate(data_dir: &Path) -> Result<PathBuf, ServerError> {
+    let path = existing_token_file(data_dir)?;
     let mut secret = [0u8; 32];
     rand::rngs::OsRng
         .try_fill_bytes(&mut secret)

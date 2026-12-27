@@ -137,17 +137,13 @@ pub fn compute_project_hash(project_root: &Path) -> String {
     format!("{digest:x}")[..16].to_string()
 }
 
-/// Ensure the project data directory exists, creating it if needed.
+/// Compute the project's paths without creating or changing anything.
 ///
 /// `override_dir` overrides the project root (input to the path hash).
 /// `base_dir` overrides the parent directory for data storage. When `None`,
 /// defaults to `~/.unimatrix/`. Pass a tempdir here in tests to avoid
 /// leaking directories into the real home directory.
-///
-/// Existing directories lose group and other write access (#1113).
-///
-/// Returns `ProjectPaths` with all resolved paths.
-pub fn ensure_data_directory(
+pub fn resolve_paths(
     override_dir: Option<&Path>,
     base_dir: Option<&Path>,
 ) -> io::Result<ProjectPaths> {
@@ -165,30 +161,35 @@ pub fn ensure_data_directory(
     };
 
     let data_dir = unimatrix_base.join(&project_hash);
-    let db_path = data_dir.join("unimatrix.db");
-    let vector_dir = data_dir.join("vector");
-    let pid_path = data_dir.join("unimatrix.pid");
-    let socket_path = data_dir.join("unimatrix.sock");
-    let mcp_socket_path = data_dir.join("unimatrix-mcp.sock");
-    let log_path = data_dir.join("unimatrix.log");
-
-    state_dirs::ensure(&unimatrix_base)?;
-    state_dirs::create(&data_dir)?;
-    #[cfg(unix)]
-    fs::set_permissions(&data_dir, fs::Permissions::from_mode(0o700))?;
-    state_dirs::ensure(&vector_dir)?;
-
     Ok(ProjectPaths {
         project_root,
         project_hash,
+        db_path: data_dir.join("unimatrix.db"),
+        vector_dir: data_dir.join("vector"),
+        pid_path: data_dir.join("unimatrix.pid"),
+        socket_path: data_dir.join("unimatrix.sock"),
+        mcp_socket_path: data_dir.join("unimatrix-mcp.sock"),
+        log_path: data_dir.join("unimatrix.log"),
         data_dir,
-        db_path,
-        vector_dir,
-        pid_path,
-        socket_path,
-        mcp_socket_path,
-        log_path,
     })
+}
+
+/// [`resolve_paths`], then create the data directory if needed.
+///
+/// Existing directories lose group and other write access (#1113).
+pub fn ensure_data_directory(
+    override_dir: Option<&Path>,
+    base_dir: Option<&Path>,
+) -> io::Result<ProjectPaths> {
+    let paths = resolve_paths(override_dir, base_dir)?;
+    if let Some(unimatrix_base) = paths.data_dir.parent() {
+        state_dirs::ensure(unimatrix_base)?;
+    }
+    state_dirs::create(&paths.data_dir)?;
+    #[cfg(unix)]
+    fs::set_permissions(&paths.data_dir, fs::Permissions::from_mode(0o700))?;
+    state_dirs::ensure(&paths.vector_dir)?;
+    Ok(paths)
 }
 
 #[cfg(test)]

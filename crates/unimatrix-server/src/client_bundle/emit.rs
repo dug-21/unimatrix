@@ -1,6 +1,7 @@
 //! Bundle output for `client-bundle` (ADR-008 vnc-038): stdout is the opaque
 //! blob only; stderr is a token-free echo.
 
+use std::io::Write as _;
 use std::path::Path;
 
 use super::{BUNDLE_VERSION, compose_route_urls, encode_bundle};
@@ -56,9 +57,15 @@ pub(super) fn emit_for(
     let (stdout_line, stderr_block) =
         render_output(&blob, &mcp_url, &observe_url, fp, issued, slug);
     // stdout: the opaque blob, nothing else (pipeable). The token is inside it only.
-    println!("{stdout_line}");
-    // stderr: human echo. Token never printed.
-    eprint!("{stderr_block}");
+    // Not `println!`: it panics on a closed pipe, and the caller must still say how
+    // to revoke the token (#1112).
+    let mut stdout = std::io::stdout().lock();
+    writeln!(stdout, "{stdout_line}")
+        .and_then(|()| stdout.flush())
+        .map_err(|e| ServerError::Config(format!("cannot write to stdout: {e}")))?;
+    // stderr: human echo. Token never printed. The bundle is already delivered, so a
+    // failed echo is no error.
+    let _ = std::io::stderr().write_all(stderr_block.as_bytes());
     Ok(())
 }
 
