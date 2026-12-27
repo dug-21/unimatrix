@@ -42,7 +42,7 @@ Gather all evidence about the shipped feature:
    opt in to verbatim candidates via the read-only scoped `transcript: {}` block — a bare call returns
    the summary report with NO candidates:
    ```
-   mcp__unimatrix__context_cycle_review({"feature_cycle": "{feature-id}", "format": "markdown", "transcript": {}})
+   mcp__unimatrix__context_cycle_review({"feature_cycle": "{feature-id}", "agent_id": "uni-scrum-master", "format": "markdown", "transcript": {}})
    ```
    This returns structured data: metrics, hotspots, baseline comparisons, narratives, and recommendations,
    PLUS the scoped `transcript_candidates` section (candidates + per-session `SessionLossInfo`).

@@ -8,7 +8,10 @@ use std::sync::Arc;
 
 use serde_json::json;
 
-use super::http_tests::{Fixture, LEGACY, boot_with, call, ok, open_as, post, seed_entry};
+use super::http_tests::{
+    Fixture, LEGACY, boot_with, call, err_code, ok, open_as, post, scalar, seed_entry,
+};
+use crate::error::ERROR_INTERNAL;
 use crate::mcp::client_type::tests::{assert_attributed, audit_rows};
 use crate::services::status::bugfix_444_tests::HealTestProvider;
 
@@ -142,4 +145,181 @@ async fn test_http_service_built_audit_rows_attributed() {
         CLIENT,
     );
     f.shutdown.cancel();
+}
+
+fn edge_args(mode: &str, edge_type: &str, ids: &[u64]) -> serde_json::Value {
+    let mut args = json!({
+        "mode": mode, "edge_type": edge_type, "source_id": ids[0], "target_id": ids[1],
+        "agent_id": "human"
+    });
+    if let Some(new_target) = ids.get(2) {
+        args["new_target_id"] = json!(new_target);
+    }
+    args
+}
+
+/// GH #1146: every successful `context_edge` call writes exactly one attributed row
+/// that states the actual change, no-op calls included.
+#[tokio::test(flavor = "multi_thread")]
+async fn test_http_context_edge_one_attributed_audit_row_per_call() {
+    const CLIENT: &str = "edge-client";
+    let dir = tempfile::tempdir().expect("tempdir");
+    let f = boot(dir.path()).await;
+    let a = seed_entry(&f.server, "edge-a").await;
+    let b = seed_entry(&f.server, "edge-b").await;
+    let c = seed_entry(&f.server, "edge-c").await;
+    let sid = open(&f, CLIENT).await;
+
+    // (mode, edge type, ids, rows removed, rows inserted)
+    let steps: [(&str, &str, &[u64], usize, usize); 10] = [
+        ("add", "Supports", &[a, b], 0, 1),
+        ("add", "Supports", &[a, b], 0, 0),
+        ("redirect", "Supports", &[a, b, c], 1, 1),
+        ("redirect", "Supports", &[a, b, c], 0, 0),
+        ("remove", "Supports", &[a, c], 1, 0),
+        ("remove", "Supports", &[a, c], 0, 0),
+        ("add", "Contradicts", &[a, b], 0, 2),
+        ("redirect", "Contradicts", &[a, b, c], 2, 2),
+        ("remove", "Contradicts", &[a, c], 2, 0),
+        ("remove", "Contradicts", &[a, c], 0, 0),
+    ];
+    for (i, (mode, edge_type, ids, removed, inserted)) in steps.into_iter().enumerate() {
+        let step = format!("step {i}: {mode} {edge_type}");
+        let args = edge_args(mode, edge_type, ids);
+        let resp = call(f.addr, &LEGACY, &sid, "context_edge", args).await;
+        assert!(ok(&resp), "{step}: {resp}");
+        assert_eq!(
+            resp.to_string().contains("no change"),
+            removed + inserted == 0,
+            "{step}: {resp}"
+        );
+
+        let rows = audit_rows(&f.server, "context_edge", i + 1).await;
+        assert_eq!(rows.len(), i + 1, "{step}: one row per call");
+        let row = &rows[i];
+        assert_eq!(row.agent_id, "human", "{step}");
+        assert_eq!(row.agent_attribution, CLIENT, "{step}");
+        assert_eq!(row.capability_used, "write", "{step}");
+        assert_eq!(row.target_ids, ids, "{step}");
+        assert!(
+            row.detail
+                .ends_with(&format!("removed {removed}, inserted {inserted}")),
+            "{step}: {}",
+            row.detail
+        );
+
+        // Shape is additive-only (ADR #6304): all seven keys, no client name.
+        let metadata: serde_json::Map<String, serde_json::Value> =
+            serde_json::from_str(&row.metadata).expect("json");
+        assert_eq!(metadata.len(), 7, "{step}: {metadata:?}");
+        assert_eq!(metadata["mode"], mode);
+        assert_eq!(metadata["edge_type"], edge_type);
+        assert_eq!(metadata["source_id"], ids[0]);
+        assert_eq!(metadata["target_id"], ids[1]);
+        assert_eq!(metadata["new_target_id"], json!(ids.get(2)));
+        for (key, count) in [("removed", removed), ("inserted", inserted)] {
+            assert_eq!(
+                metadata[key].as_array().map(Vec::len),
+                Some(count),
+                "{step}: {key}"
+            );
+        }
+    }
+    f.shutdown.cancel();
+}
+
+/// GH #1146: rejected calls and SQL errors are tool errors, change nothing and write
+/// no audit row.
+#[tokio::test(flavor = "multi_thread")]
+async fn test_http_context_edge_failed_calls_write_no_audit_row() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let f = boot(dir.path()).await;
+    let a = seed_entry(&f.server, "edge-a").await;
+    let b = seed_entry(&f.server, "edge-b").await;
+    let c = seed_entry(&f.server, "edge-c").await;
+    let frozen = seed_entry(&f.server, "edge-frozen").await;
+    f.server
+        .store
+        .update_status(frozen, unimatrix_core::Status::Deprecated)
+        .await
+        .expect("deprecate");
+    let sid = open(&f, "edge-client").await;
+    call_ok(
+        &f,
+        &sid,
+        "context_edge",
+        edge_args("add", "Supports", &[a, b]),
+    )
+    .await;
+
+    let rejected = [
+        edge_args("add", "Bogus", &[a, c]),
+        edge_args("merge", "Supports", &[a, c]),
+        edge_args("add", "Supports", &[frozen, c]),
+        edge_args("add", "Supports", &[a, a]),
+        edge_args("add", "Supports", &[a, 9999]),
+        edge_args("redirect", "Supports", &[a, b]),
+    ];
+    for args in rejected {
+        let resp = call(f.addr, &LEGACY, &sid, "context_edge", args.clone()).await;
+        assert!(!ok(&resp), "{args}: {resp}");
+    }
+
+    // Inserts fail, so redirect fails after its delete and must roll back.
+    let pool = f.server.store.write_pool_server();
+    sqlx::query(
+        "CREATE TRIGGER edge_fail_insert BEFORE INSERT ON graph_edges \
+         BEGIN SELECT RAISE(ABORT, 'injected'); END",
+    )
+    .execute(pool)
+    .await
+    .expect("insert trigger");
+    let add = edge_args("add", "Contradicts", &[a, c]);
+    let redirect = edge_args("redirect", "Supports", &[a, b, c]);
+    for args in [add, redirect] {
+        assert_storage_error(&f, &sid, args).await;
+    }
+    sqlx::query(
+        "CREATE TRIGGER edge_fail_delete BEFORE DELETE ON graph_edges \
+         BEGIN SELECT RAISE(ABORT, 'injected'); END",
+    )
+    .execute(pool)
+    .await
+    .expect("delete trigger");
+    assert_storage_error(&f, &sid, edge_args("remove", "Supports", &[a, b])).await;
+    assert_eq!(
+        scalar(&f.server, "SELECT COUNT(*) FROM graph_edges").await,
+        1,
+        "the seeded edge is untouched"
+    );
+
+    // A closing audited call brackets the failures: exactly two rows in total.
+    for trigger in [
+        "DROP TRIGGER edge_fail_insert",
+        "DROP TRIGGER edge_fail_delete",
+    ] {
+        sqlx::query(trigger)
+            .execute(pool)
+            .await
+            .expect("drop trigger");
+    }
+    let remove = edge_args("remove", "Supports", &[a, b]);
+    call_ok(&f, &sid, "context_edge", remove).await;
+    let rows = audit_rows(&f.server, "context_edge", 2).await;
+    assert_eq!(rows.len(), 2, "{rows:?}");
+    assert!(rows[1].detail.contains("remove"), "{:?}", rows[1]);
+    f.shutdown.cancel();
+}
+
+async fn assert_storage_error(f: &Fixture, sid: &str, args: serde_json::Value) {
+    let resp = call(f.addr, &LEGACY, sid, "context_edge", args.clone()).await;
+    assert_eq!(
+        err_code(&resp),
+        Some(ERROR_INTERNAL.0 as i64),
+        "{args}: {resp}"
+    );
+    assert!(
+        !resp.to_string().contains("injected"),
+        "SQL detail leaked: {resp}"
+    );
 }

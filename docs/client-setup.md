@@ -299,6 +299,8 @@ unimatrix client-bundle alpha --revoke ci-read
 | `read-write` | Read + Search + Write + SessionWrite | accepted | recorded |
 | `admin` | `read-write` + Admin | accepted | recorded |
 
+`context_cycle_review` requires Write, because it stores the review it derives: a `read` token cannot run it.
+
 `admin` is the mode of a default bundle and cannot be requested with `--headless`. It allows Admin only to an `agent_id` that holds Admin in that project. `read` and `read-write` never grant Admin. A token bound to `alpha` gets `403` on every `/v1/<other-slug>/…` route.
 
 Residual gap: within a token's ceiling the `agent_id` argument is self-asserted (a `read-write` token with no `agent_id` writes as `anonymous`). The ceiling, not `agent_id`, is the security boundary.

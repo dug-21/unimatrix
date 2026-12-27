@@ -7,6 +7,7 @@ use serde_json::{Value, json};
 use super::http_tests::{Fixture, boot_with, call, err_code, ok, open, scalar, seed_entry};
 use crate::error::{ERROR_CAPABILITY_DENIED, ERROR_INVALID_PARAMS};
 use crate::infra::registry::{Capability, TrustLevel};
+use crate::mcp::client_type::tests::audit_rows;
 
 const READ: [u8; 32] = [0x21; 32];
 const RW: [u8; 32] = [0x22; 32];
@@ -61,11 +62,28 @@ async fn fingerprint(f: &Fixture) -> Vec<i64> {
         "SELECT COUNT(*) FROM entry_tags",
         "SELECT COUNT(*) FROM graph_edges",
         "SELECT COUNT(*) FROM cycle_events",
+        "SELECT COUNT(*) FROM cycle_review_index",
+        "SELECT COUNT(*) FROM goal_clusters",
         "SELECT COUNT(*) FROM agent_registry",
     ] {
         v.push(scalar(&f.server, sql).await);
     }
     v
+}
+
+/// One observed session, so `context_cycle_review` of `cc-review` has data.
+async fn seed_review_cycle(f: &Fixture) {
+    for sql in [
+        "INSERT INTO sessions (session_id, feature_cycle, started_at, status) \
+         VALUES ('cc-s', 'cc-review', 1700000000, 0)",
+        "INSERT INTO observations (session_id, ts_millis, hook, tool, input) \
+         VALUES ('cc-s', 1700000000000, 'PreToolUse', 'Read', '{}')",
+    ] {
+        sqlx::query(sql)
+            .execute(f.server.store.write_pool_server())
+            .await
+            .expect("seed cycle");
+    }
 }
 
 /// The write-tool batch (Write and Admin gated) for one agent_id variant.
@@ -97,6 +115,10 @@ fn write_calls(a: u64, b: u64, agent: Option<&str>) -> Vec<(&'static str, Value)
             "context_cycle",
             json!({"type": "start", "topic": "cc-cycle"}),
         ),
+        (
+            "context_cycle_review",
+            json!({"feature_cycle": "cc-review", "auto_close": true}),
+        ),
     ];
     if let Some(id) = agent {
         for (_, args) in &mut calls {
@@ -110,6 +132,7 @@ fn write_calls(a: u64, b: u64, agent: Option<&str>) -> Vec<(&'static str, Value)
 async fn read_token_write_tool_agent_id_table() {
     let dir = tempfile::tempdir().expect("tempdir");
     let f = fixture(dir.path(), false).await;
+    seed_review_cycle(&f).await;
     let a = seed_entry(&f.server, "cc-a").await;
     let b = seed_entry(&f.server, "cc-b").await;
     let sid = open(f.addr, &READ).await;
@@ -162,6 +185,7 @@ async fn read_token_read_tools_succeed() {
 async fn rw_token_write_tools_succeed() {
     let dir = tempfile::tempdir().expect("tempdir");
     let f = fixture(dir.path(), false).await;
+    seed_review_cycle(&f).await;
     let a = seed_entry(&f.server, "cc-a").await;
     let b = seed_entry(&f.server, "cc-b").await;
     let sid = open(f.addr, &RW).await;
@@ -297,6 +321,38 @@ async fn narrow_only_intersection() {
     f.shutdown.cancel();
 }
 
+/// GH #1115: `context_cycle_review` needs Write, on the full and the cached path.
+#[tokio::test(flavor = "multi_thread")]
+async fn cycle_review_requires_write() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let f = fixture(dir.path(), false).await;
+    seed_review_cycle(&f).await;
+    let rw = open(f.addr, &RW).await;
+    let read = open(f.addr, &READ).await;
+    let args =
+        |agent: &str| json!({"feature_cycle": "cc-review", "agent_id": agent, "auto_close": true});
+
+    for path in ["full", "cached"] {
+        let before = fingerprint(&f).await;
+        for (token, sid, agent) in [(&READ, &read, WRITER), (&RW, &rw, READER)] {
+            let v = call(f.addr, token, sid, "context_cycle_review", args(agent)).await;
+            assert!(denied(&v), "{path}: {agent} must be denied: {v}");
+        }
+        assert_eq!(fingerprint(&f).await, before, "{path}: no write on denial");
+
+        let v = call(f.addr, &RW, &rw, "context_cycle_review", args(WRITER)).await;
+        assert!(ok(&v), "{path}: rw token + Write agent: {v}");
+        assert_eq!(
+            scalar(&f.server, "SELECT COUNT(*) FROM cycle_review_index").await,
+            1,
+            "{path}: review stored"
+        );
+    }
+    let rows = audit_rows(&f.server, "context_cycle_review", 1).await;
+    assert_eq!(rows[0].capability_used, "write");
+    f.shutdown.cancel();
+}
+
 /// Parts without a `BearerPrincipal`: the router's guard fails closed (500)
 /// before any MCP dispatch, so the tool-level empty ceiling (unit-tested in
 /// `ceiling_from_empty_when_parts_without_principal`) is defence in depth.
@@ -337,8 +393,30 @@ async fn r22_rw_omitted_agent_id_resolves_anonymous_no_token_row() {
     f.shutdown.cancel();
 }
 
+/// The capability each MCP tool requires. A new tool must be listed here.
+const TOOL_CAPABILITIES: [(&str, &str); 15] = [
+    ("context_briefing", "Search"),
+    ("context_correct", "Write"),
+    ("context_cycle", "Write"),
+    ("context_cycle_review", "Write"),
+    ("context_deprecate", "Write"),
+    ("context_edge", "Write"),
+    ("context_enroll", "Admin"),
+    ("context_get", "Read"),
+    ("context_graph", "Read"),
+    ("context_lookup", "Read"),
+    ("context_quarantine", "Admin"),
+    ("context_search", "Search"),
+    ("context_status", "Read"),
+    ("context_store", "Write"),
+    ("context_tag", "Write"),
+];
+
+/// Every `#[tool]` handler checks its listed capability exactly once, before it
+/// touches the store or a service (GH #1115: a bare count hid an ungated tool).
 #[test]
 fn require_cap_single_check_point() {
+    const GATE: &str = "self.require_cap(&ctx, Capability::";
     let src = include_str!("tools.rs");
     assert!(!src.contains("require_cap(&ctx.agent_id"), "old signature");
     assert!(
@@ -349,14 +427,39 @@ fn require_cap_single_check_point() {
         !src.contains("require_capability("),
         "direct registry check (R-02.5)"
     );
-    assert_eq!(
-        src.matches("self.require_cap(&ctx, Capability::").count(),
-        14,
-        "one check per tool; update this count with any new tool"
-    );
-    assert_eq!(
-        src.matches("require_cap(&ctx, Capability::Admin)").count(),
-        2,
-        "Admin sites changed: add them to admin_calls"
-    );
+
+    let mut found = Vec::new();
+    for tool in src.split("\n    #[tool(").skip(1) {
+        let name = tool
+            .split_once("name = \"")
+            .and_then(|(_, rest)| rest.split_once('"'))
+            .map(|(name, _)| name)
+            .expect("tool name");
+        // The handler ends at the first method-level closing brace.
+        let (handler, _) = tool.split_once("\n    }\n").expect("handler end");
+        let gates: Vec<_> = handler.match_indices(GATE).collect();
+        assert_eq!(gates.len(), 1, "{name}: exactly one require_cap");
+        let gate = gates[0].0;
+        for access in ["self.store", "self.entry_store", "self.services"] {
+            assert!(
+                handler.find(access).is_none_or(|at| gate < at),
+                "{name}: {access} used before require_cap"
+            );
+        }
+        let (capability, _) = handler[gate + GATE.len()..]
+            .split_once(')')
+            .expect("capability");
+        found.push((name, capability));
+    }
+    found.sort_unstable();
+    assert_eq!(found, TOOL_CAPABILITIES);
+
+    let admin: Vec<_> = TOOL_CAPABILITIES
+        .iter()
+        .filter(|(_, capability)| *capability == "Admin")
+        .map(|(name, _)| *name)
+        .collect();
+    let mut covered = admin_calls(0, "human").map(|(name, _)| name);
+    covered.sort_unstable();
+    assert_eq!(admin, covered, "add new Admin tools to admin_calls");
 }

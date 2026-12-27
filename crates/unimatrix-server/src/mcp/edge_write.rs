@@ -20,6 +20,7 @@ use unimatrix_core::{Status, Store};
 use unimatrix_engine::graph::RelationType;
 use unimatrix_store::StoreError;
 
+use crate::mcp::edge_mutation::apply_edge_change;
 use crate::mcp::tools::EdgeInput;
 use crate::services::nli_detection::write_graph_edge;
 
@@ -68,7 +69,7 @@ impl Display for EdgeValidationError {
     }
 }
 
-/// Infrastructure error from `delete_graph_edge`.
+/// Infrastructure error from `delete_agent_edges_for_entry`.
 ///
 /// A zero-row DELETE is NOT an error (idempotent). Only a pool/SQL failure
 /// produces this variant.
@@ -80,7 +81,7 @@ pub(crate) enum EdgeDeleteError {
 impl Display for EdgeDeleteError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            EdgeDeleteError::StoreError(e) => write!(f, "delete_graph_edge store error: {e}"),
+            EdgeDeleteError::StoreError(e) => write!(f, "edge delete store error: {e}"),
         }
     }
 }
@@ -233,55 +234,6 @@ pub(crate) async fn validate_and_write_edges(
 }
 
 // ---------------------------------------------------------------------------
-// delete_graph_edge
-// ---------------------------------------------------------------------------
-
-/// Delete a single graph edge by `(source_id, target_id, relation_type)` triplet.
-///
-/// Idempotent: zero rows affected is success (AC-25, NFR-03).
-///
-/// For `Contradicts`, both directions are deleted in sequence before returning.
-pub(crate) async fn delete_graph_edge(
-    store: &Store,
-    source_id: u64,
-    target_id: u64,
-    relation_type: &str,
-) -> Result<(), EdgeDeleteError> {
-    let pool = store.write_pool_server();
-
-    // Delete primary direction
-    sqlx::query(
-        "DELETE FROM graph_edges \
-         WHERE source_id = ?1 AND target_id = ?2 AND relation_type = ?3",
-    )
-    .bind(source_id as i64)
-    .bind(target_id as i64)
-    .bind(relation_type)
-    .execute(pool)
-    .await
-    .map_err(|e| EdgeDeleteError::StoreError(StoreError::Database(e.into())))?;
-
-    // rows_affected = 0 is NOT an error — idempotent delete (AC-25)
-
-    // Bidirectional Contradicts: delete the reverse direction
-    if relation_type == "Contradicts" {
-        sqlx::query(
-            "DELETE FROM graph_edges \
-             WHERE source_id = ?1 AND target_id = ?2 AND relation_type = ?3",
-        )
-        .bind(target_id as i64) // reversed
-        .bind(source_id as i64) // reversed
-        .bind("Contradicts")
-        .execute(pool)
-        .await
-        .map_err(|e| EdgeDeleteError::StoreError(StoreError::Database(e.into())))?;
-        // 0 rows affected on reverse is still success (idempotent)
-    }
-
-    Ok(())
-}
-
-// ---------------------------------------------------------------------------
 // delete_agent_edges_for_entry (crt-058 — eager agent-authored edge cleanup)
 // ---------------------------------------------------------------------------
 
@@ -389,17 +341,8 @@ pub(crate) async fn delete_agent_edges_for_entry(
 
 /// Atomically redirect an edge from `old_target_id` to `new_target_id`.
 ///
-/// Uses a RAII `sqlx::Transaction` — **not raw BEGIN/COMMIT SQL strings**.
-/// This is mandatory: lesson #2269 confirms that raw SQL transaction strings
-/// lose atomicity under `write_max_connections >= 2` because the pool may
-/// allocate different connections for each statement.
-///
-/// # Transaction scope
-/// - Non-`Contradicts`: 2 SQL statements (DELETE old, INSERT new)
-/// - `Contradicts`: 4 SQL statements (DELETE A→B, DELETE B→A, INSERT A→B', INSERT B'→A)
-///
-/// All statements execute against `&mut *txn` — same connection.
-/// Dropping `txn` without calling `commit()` triggers automatic ROLLBACK.
+/// For callers that need no record of the changed rows; see [`apply_edge_change`] for
+/// the transaction and `Contradicts` semantics.
 ///
 /// # Caller contract
 /// Target validation for `new_target_id` (existence + quarantine check) MUST be
@@ -413,105 +356,17 @@ pub(crate) async fn redirect_graph_edge(
     relation_type: &str,
     created_at: u64,
 ) -> Result<(), EdgeRedirectError> {
-    // CRITICAL: RAII transaction — all statements on same connection (lesson #2269)
-    let pool = store.write_pool_server();
-    let mut txn = pool
-        .begin()
-        .await
-        .map_err(EdgeRedirectError::TransactionError)?;
-
-    if relation_type == "Contradicts" {
-        // ── Contradicts: 4-row atomic operation ─────────────────────────────
-
-        // 1. Delete A→B (old forward direction)
-        sqlx::query(
-            "DELETE FROM graph_edges \
-             WHERE source_id = ?1 AND target_id = ?2 AND relation_type = 'Contradicts'",
-        )
-        .bind(source_id as i64)
-        .bind(old_target_id as i64)
-        .execute(&mut *txn)
-        .await
-        .map_err(EdgeRedirectError::TransactionError)?;
-
-        // 2. Delete B→A (old reverse direction)
-        sqlx::query(
-            "DELETE FROM graph_edges \
-             WHERE source_id = ?1 AND target_id = ?2 AND relation_type = 'Contradicts'",
-        )
-        .bind(old_target_id as i64)
-        .bind(source_id as i64)
-        .execute(&mut *txn)
-        .await
-        .map_err(EdgeRedirectError::TransactionError)?;
-
-        // 3. Insert A→B' (new forward direction; INSERT OR IGNORE for idempotency)
-        sqlx::query(
-            "INSERT OR IGNORE INTO graph_edges \
-             (source_id, target_id, relation_type, weight, created_at, created_by, source, \
-              bootstrap_only, metadata) \
-             VALUES (?1, ?2, 'Contradicts', 1.0, ?3, ?4, ?4, 0, '')",
-        )
-        .bind(source_id as i64)
-        .bind(new_target_id as i64)
-        .bind(created_at as i64)
-        .bind(EDGE_SOURCE_AGENT)
-        .execute(&mut *txn)
-        .await
-        .map_err(EdgeRedirectError::TransactionError)?;
-
-        // 4. Insert B'→A (new reverse direction)
-        sqlx::query(
-            "INSERT OR IGNORE INTO graph_edges \
-             (source_id, target_id, relation_type, weight, created_at, created_by, source, \
-              bootstrap_only, metadata) \
-             VALUES (?1, ?2, 'Contradicts', 1.0, ?3, ?4, ?4, 0, '')",
-        )
-        .bind(new_target_id as i64)
-        .bind(source_id as i64)
-        .bind(created_at as i64)
-        .bind(EDGE_SOURCE_AGENT)
-        .execute(&mut *txn)
-        .await
-        .map_err(EdgeRedirectError::TransactionError)?;
-    } else {
-        // ── Non-Contradicts: 2-row atomic operation ──────────────────────────
-
-        // 1. Delete old edge
-        sqlx::query(
-            "DELETE FROM graph_edges \
-             WHERE source_id = ?1 AND target_id = ?2 AND relation_type = ?3",
-        )
-        .bind(source_id as i64)
-        .bind(old_target_id as i64)
-        .bind(relation_type)
-        .execute(&mut *txn)
-        .await
-        .map_err(EdgeRedirectError::TransactionError)?;
-
-        // 2. Insert new edge (INSERT OR IGNORE for idempotency)
-        sqlx::query(
-            "INSERT OR IGNORE INTO graph_edges \
-             (source_id, target_id, relation_type, weight, created_at, created_by, source, \
-              bootstrap_only, metadata) \
-             VALUES (?1, ?2, ?3, 1.0, ?4, ?5, ?5, 0, '')",
-        )
-        .bind(source_id as i64)
-        .bind(new_target_id as i64)
-        .bind(relation_type)
-        .bind(created_at as i64)
-        .bind(EDGE_SOURCE_AGENT)
-        .execute(&mut *txn)
-        .await
-        .map_err(EdgeRedirectError::TransactionError)?;
-    }
-
-    // Commit: dropping txn without commit triggers automatic ROLLBACK (RAII)
-    txn.commit()
-        .await
-        .map_err(EdgeRedirectError::TransactionError)?;
-
-    Ok(())
+    apply_edge_change(
+        store,
+        source_id,
+        Some(old_target_id),
+        Some(new_target_id),
+        relation_type,
+        created_at,
+    )
+    .await
+    .map(|_| ())
+    .map_err(EdgeRedirectError::TransactionError)
 }
 
 // ---------------------------------------------------------------------------

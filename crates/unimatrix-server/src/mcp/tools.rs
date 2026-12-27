@@ -2439,7 +2439,7 @@ impl UnimatrixServer {
 
     #[tool(
         name = "context_cycle_review",
-        description = "Analyze observation data for a work cycle. Three orthogonal, non-destructive axes: (1) format = render the report as \"markdown\" (default) or \"json\" (render-only); (2) force = recompute fresh telemetry instead of returning the cached report (recompute-only); (3) transcript = a read-only, AND-composed scoped retrieval { phase?, anchor?, match?, window? } that returns selected transcript candidates plus per-session loss/search-status. Omit transcript for the lean default. The tool has NO purge verb — it never destroys transcript buffers; in-memory reclamation is delegated entirely to the TTL/cap/session-close backstops."
+        description = "Analyze observation data for a work cycle. Three orthogonal, non-destructive axes: (1) format = render the report as \"markdown\" (default) or \"json\" (render-only); (2) force = recompute fresh telemetry instead of returning the cached report (recompute-only); (3) transcript = a read-only, AND-composed scoped retrieval { phase?, anchor?, match?, window? } that returns selected transcript candidates plus per-session loss/search-status. Omit transcript for the lean default. The tool has NO purge verb — it never destroys transcript buffers; in-memory reclamation is delegated entirely to the TTL/cap/session-close backstops. Requires Write capability."
     )]
     async fn context_cycle_review(
         &self,
@@ -2460,6 +2460,7 @@ impl UnimatrixServer {
                 None,
             )
             .await?;
+        self.require_cap(&ctx, Capability::Write).await?;
 
         // 2. Validation
         crate::infra::validation::validate_retrospective_params(&params)
@@ -2674,7 +2675,7 @@ impl UnimatrixServer {
                                     feature_cycle
                                 ),
                                 credential_type: "none".to_string(),
-                                capability_used: Capability::Read.as_audit_str().to_string(),
+                                capability_used: Capability::Write.as_audit_str().to_string(),
                                 agent_attribution: ctx.client_type.clone().unwrap_or_default(),
                                 metadata: metadata_json,
                             });
@@ -3634,7 +3635,7 @@ impl UnimatrixServer {
                 outcome: Outcome::Success,
                 detail: format!("retrospective for {} (memoization hit)", feature_cycle),
                 credential_type: "none".to_string(),
-                capability_used: Capability::Read.as_audit_str().to_string(),
+                capability_used: Capability::Write.as_audit_str().to_string(),
                 agent_attribution: ctx.client_type.clone().unwrap_or_default(),
                 metadata: metadata_json,
             });
@@ -3697,7 +3698,7 @@ impl UnimatrixServer {
             outcome: Outcome::Success,
             detail: format!("retrospective for {}", feature_cycle),
             credential_type: "none".to_string(),
-            capability_used: Capability::Read.as_audit_str().to_string(),
+            capability_used: Capability::Write.as_audit_str().to_string(),
             agent_attribution: ctx.client_type.clone().unwrap_or_default(),
             metadata: metadata_json,
         });
@@ -3831,11 +3832,8 @@ impl UnimatrixServer {
         Parameters(params): Parameters<EdgeParams>,
         request_context: rmcp::service::RequestContext<rmcp::RoleServer>,
     ) -> Result<CallToolResult, rmcp::ErrorData> {
-        use crate::mcp::edge_write::{
-            EDGE_SOURCE_AGENT, EdgeValidationError, delete_graph_edge, redirect_graph_edge,
-            validate_target,
-        };
-        use crate::services::nli_detection::write_graph_edge;
+        use crate::mcp::edge_mutation::EdgeMutation;
+        use crate::mcp::edge_write::{EdgeValidationError, validate_target};
         use unimatrix_engine::graph::RelationType;
 
         // ── Step 1: Capability gate ───────────────────────────────────────────
@@ -3958,109 +3956,58 @@ impl UnimatrixServer {
             .unwrap_or_default()
             .as_millis() as u64;
 
-        match params.mode.as_str() {
-            "add" => {
-                // ── THREE-CASE CONTRACT FOR write_graph_edge (Pattern #4041) ──
-                // write_graph_edge returns bool, NOT Result<bool, _>:
-                //   true  → row inserted (rows_affected = 1)
-                //   false → INSERT OR IGNORE hit UNIQUE — idempotent, not an error
-                //   false (from Err) → SQL error logged inside write_graph_edge; not surfaced
-                // Never treat false as a hard failure.
-                let _inserted = write_graph_edge(
-                    &self.entry_store,
-                    params.source_id,
-                    params.target_id,
-                    rel_type.as_str(),
-                    1.0,
-                    created_at,
-                    EDGE_SOURCE_AGENT,
-                    "",
-                )
-                .await;
-
-                // Bidirectional Contradicts: write reverse direction before returning (AC-06)
-                if rel_type == RelationType::Contradicts {
-                    let _rev = write_graph_edge(
-                        &self.entry_store,
-                        params.target_id,
-                        params.source_id,
-                        "Contradicts",
-                        1.0,
-                        created_at,
-                        EDGE_SOURCE_AGENT,
-                        "",
-                    )
-                    .await;
-                }
-
-                Ok(CallToolResult::success(vec![rmcp::model::Content::text(
-                    "edge added".to_string(),
-                )]))
-            }
-
-            "remove" => {
-                // Idempotent: 0-row DELETE is success (AC-25)
-                // Contradicts: delete_graph_edge handles both directions internally
-                delete_graph_edge(
-                    &self.entry_store,
-                    params.source_id,
-                    params.target_id,
-                    rel_type.as_str(),
-                )
-                .await
-                .map_err(|e| {
-                    rmcp::ErrorData::from(crate::error::ServerError::InvalidInput {
-                        field: "source_id".to_string(),
-                        reason: e.to_string(),
-                    })
-                })?;
-
-                Ok(CallToolResult::success(vec![rmcp::model::Content::text(
-                    "edge removed".to_string(),
-                )]))
-            }
-
+        let target_id = params.target_id;
+        let (mutation, done) = match params.mode.as_str() {
+            "add" => (EdgeMutation::Add { target_id }, "edge added"),
+            "remove" => (EdgeMutation::Remove { target_id }, "edge removed"),
             "redirect" => {
-                let new_target = params.new_target_id.ok_or_else(|| {
+                let new_target_id = params.new_target_id.ok_or_else(|| {
                     rmcp::ErrorData::from(crate::error::ServerError::InvalidInput {
                         field: "new_target_id".to_string(),
                         reason: "required for redirect mode".to_string(),
                     })
                 })?;
-
-                // RAII transaction — atomically removes old edge and inserts new (R-05, lesson #2269)
-                // Contradicts: redirect_graph_edge handles all 4 rows atomically (ADR-009)
-                redirect_graph_edge(
-                    &self.entry_store,
-                    params.source_id,
-                    params.target_id,
-                    new_target,
-                    rel_type.as_str(),
-                    created_at,
+                (
+                    EdgeMutation::Redirect {
+                        target_id,
+                        new_target_id,
+                    },
+                    "edge redirected",
                 )
-                .await
-                .map_err(|e| {
-                    rmcp::ErrorData::from(crate::error::ServerError::InvalidInput {
-                        field: "source_id".to_string(),
-                        reason: e.to_string(),
-                    })
-                })?;
-
-                Ok(CallToolResult::success(vec![rmcp::model::Content::text(
-                    "edge redirected".to_string(),
-                )]))
             }
+            _ => {
+                return Err(rmcp::ErrorData::from(
+                    crate::error::ServerError::InvalidInput {
+                        field: "mode".to_string(),
+                        reason: format!(
+                            "mode must be one of: add, remove, redirect (got '{}')",
+                            params.mode
+                        ),
+                    },
+                ));
+            }
+        };
 
-            _ => Err(rmcp::ErrorData::from(
-                crate::error::ServerError::InvalidInput {
-                    field: "mode".to_string(),
-                    reason: format!(
-                        "mode must be one of: add, remove, redirect (got '{}')",
-                        params.mode
-                    ),
-                },
-            )),
-        }
+        // Writes the edge and its one audit row (GH #1146).
+        let change = self
+            .mutate_edge(
+                params.source_id,
+                rel_type,
+                mutation,
+                created_at,
+                &ctx.audit_ctx,
+            )
+            .await
+            .map_err(rmcp::ErrorData::from)?;
+
+        let text = if change.is_empty() {
+            "no change: the graph already matches the request"
+        } else {
+            done
+        };
+        Ok(CallToolResult::success(vec![rmcp::model::Content::text(
+            text.to_string(),
+        )]))
     }
 
     // -- col-022: context_cycle --
@@ -11934,14 +11881,14 @@ mod vnc014_audit_field_tests {
     #[test]
     fn test_tool_u04_capability_used_read_tools() {
         assert_eq!(Capability::Read.as_audit_str(), "read");
-        // context_lookup, context_get, context_status, context_retrospective (cycle_review)
+        // context_lookup, context_get, context_status, context_graph
         assert_eq!(Capability::Read.as_audit_str().to_string(), "read");
     }
 
     #[test]
     fn test_tool_u04_capability_used_write_tools() {
         assert_eq!(Capability::Write.as_audit_str(), "write");
-        // context_store, context_correct, context_deprecate, context_cycle
+        // context_store, context_correct, context_deprecate, context_cycle, context_cycle_review
         assert_eq!(Capability::Write.as_audit_str().to_string(), "write");
     }
 
