@@ -5,6 +5,7 @@ use std::collections::HashMap;
 use rmcp::model::{CallToolResult, Content};
 use serde::Serialize;
 
+use super::graph_state::{self, GraphRebuildStatus};
 use super::{ResponseFormat, format_timestamp};
 
 /// Aggregated health metrics for format_status_report.
@@ -63,6 +64,8 @@ pub struct StatusReport {
     pub graph_stale_ratio: f64,
     /// Whether graph compaction was performed this call.
     pub graph_compacted: bool,
+    /// Whether an old HNSW graph still has to be rebuilt.
+    pub graph_rebuild: GraphRebuildStatus,
     // --- Graph Cohesion Metrics (col-029) ---
     /// Fraction of active entries with at least one non-bootstrap edge. Range [0.0, 1.0].
     /// 0.0 when no active entries exist or when compute_graph_cohesion_metrics() fails.
@@ -173,6 +176,7 @@ impl Default for StatusReport {
             confidence_refreshed_count: 0,
             graph_stale_ratio: 0.0,
             graph_compacted: false,
+            graph_rebuild: GraphRebuildStatus::default(),
             // --- Graph Cohesion Metrics (col-029) ---
             graph_connectivity_rate: 0.0,
             isolated_entry_count: 0,
@@ -264,15 +268,7 @@ pub fn format_status_report(report: &StatusReport, format: ResponseFormat) -> Ca
                     report.confidence_refreshed_count
                 ));
             }
-            if report.graph_stale_ratio > 0.0 {
-                text.push_str(&format!(
-                    "\nGraph stale ratio: {:.2}%",
-                    report.graph_stale_ratio * 100.0
-                ));
-            }
-            if report.graph_compacted {
-                text.push_str("\nGraph compacted: yes");
-            }
+            text.push_str(&graph_state::summary_lines(report));
             // Graph cohesion summary (col-029)
             // Suppress when all discriminating metrics are zero (empty/bootstrap-only store).
             if report.isolated_entry_count > 0
@@ -510,14 +506,7 @@ pub fn format_status_report(report: &StatusReport, format: ResponseFormat) -> Ca
                 "Confidence refreshed: {}\n",
                 report.confidence_refreshed_count
             ));
-            text.push_str(&format!(
-                "Graph stale ratio: {:.2}%\n",
-                report.graph_stale_ratio * 100.0
-            ));
-            text.push_str(&format!(
-                "Graph compacted: {}\n",
-                if report.graph_compacted { "yes" } else { "no" }
-            ));
+            text.push_str(&graph_state::markdown_lines(report));
             // Graph Cohesion sub-section (col-029)
             // Always present inside ### Coherence. Shows all six metrics regardless of
             // whether they are zero — operators on a fresh store see the sub-section header
@@ -832,6 +821,8 @@ struct StatusReportJson {
     confidence_refreshed_count: u64,
     graph_stale_ratio: f64,
     graph_compacted: bool,
+    #[serde(flatten)]
+    graph_rebuild: GraphRebuildStatus,
     // Graph Cohesion Metrics (col-029)
     graph_connectivity_rate: f64,
     isolated_entry_count: u64,
@@ -1174,6 +1165,7 @@ impl From<&StatusReport> for StatusReportJson {
             confidence_refreshed_count: r.confidence_refreshed_count,
             graph_stale_ratio: r.graph_stale_ratio,
             graph_compacted: r.graph_compacted,
+            graph_rebuild: r.graph_rebuild.clone(),
             // Graph Cohesion Metrics (col-029)
             graph_connectivity_rate: r.graph_connectivity_rate,
             isolated_entry_count: r.isolated_entry_count,

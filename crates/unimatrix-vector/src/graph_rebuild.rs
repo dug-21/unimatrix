@@ -58,6 +58,21 @@ impl VectorIndex {
         self.graph_read().outdated
     }
 
+    /// Whether a rebuild is waiting, running or failed, and why the last one failed since the
+    /// index was loaded. The text has no entry contents or paths.
+    pub fn rebuild_status(&self) -> (bool, Option<String>) {
+        let state = self.graph_read();
+        (state.outdated, state.rebuild_error.clone())
+    }
+
+    /// Record a failure, unless a compaction has replaced the graph meanwhile.
+    fn set_rebuild_error(&self, error: String) {
+        let mut state = self.graph_write();
+        if state.outdated {
+            state.rebuild_error = Some(error);
+        }
+    }
+
     /// Rebuild a flagged graph on a detached thread. Returns at once.
     ///
     /// The old graph serves searches until the swap. A failed rebuild keeps it and logs a
@@ -78,6 +93,7 @@ impl VectorIndex {
         spawned
             .inspect_err(|e| {
                 warn!(error = %e, "cannot start the vector graph rebuild; keeping the old graph");
+                self.set_rebuild_error(format!("cannot start the rebuild thread: {e}"));
             })
             .ok()
     }
@@ -141,6 +157,7 @@ impl VectorIndex {
             check_count(state.hnsw.get_nb_point(), rebuilt.get_nb_point())?;
             replaced = std::mem::replace(&mut state.hnsw, rebuilt);
             state.outdated = false;
+            state.rebuild_error = None;
         }
         // Free the old graph after the write lock is released.
         drop(replaced);
@@ -161,17 +178,17 @@ fn check_count(expected: usize, got: usize) -> Result<()> {
 /// vectors and the replaced graph are freed.
 fn rebuild_gated(index: &Weak<VectorIndex>) -> Outcome {
     let _gate = lock_gate();
-    match catch_unwind(AssertUnwindSafe(|| rebuild(index))) {
-        Ok(Ok(outcome)) => outcome,
-        Ok(Err(e)) => {
-            warn!(error = %e, "vector graph rebuild failed; keeping the old graph");
-            Outcome::Failed
-        }
-        Err(_) => {
-            warn!("vector graph rebuild panicked; keeping the old graph");
-            Outcome::Failed
-        }
+    let error = match catch_unwind(AssertUnwindSafe(|| rebuild(index))) {
+        Ok(Ok(outcome)) => return outcome,
+        Ok(Err(e)) => e.to_string(),
+        // Not the panic message: it goes to clients through `context_status`.
+        Err(_) => "the rebuild panicked; see the server log".to_string(),
+    };
+    warn!(error, "vector graph rebuild failed; keeping the old graph");
+    if let Some(index) = index.upgrade() {
+        index.set_rebuild_error(error);
     }
+    Outcome::Failed
 }
 
 fn rebuild(index: &Weak<VectorIndex>) -> Result<Outcome> {

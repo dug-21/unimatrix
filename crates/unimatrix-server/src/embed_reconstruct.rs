@@ -69,8 +69,13 @@ pub fn reconstruct_embeddings(
 
     // Step 3: Build VectorIndex
     let vector_config = VectorConfig::default();
-    let vector_index = VectorIndex::new(Arc::clone(store), vector_config)
-        .map_err(|e| format!("failed to create vector index: {e}"))?;
+    // The files of the old index stay until the dump, so its data IDs must not be reused (#1118).
+    let vector_index = block_sync_raw(VectorIndex::empty_for_store(
+        Arc::clone(store),
+        vector_config,
+        vector_dir,
+    ))
+    .map_err(|e| format!("failed to create vector index: {e}"))?;
 
     // Step 4: Batch embed (64 entries per batch)
     let num_batches = total.div_ceil(EMBED_BATCH_SIZE);

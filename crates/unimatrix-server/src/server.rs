@@ -1069,13 +1069,6 @@ impl UnimatrixServer {
         // Only attempt if embedding_dim > 0 (entry was embedded before quarantine)
         // and the entry is not already present in the index.
         if record.embedding_dim > 0 && !self.vector_index.contains(entry_id) {
-            // Get or allocate a VECTOR_MAP entry
-            let data_id_opt = self
-                .store
-                .get_vector_mapping(entry_id)
-                .await
-                .map_err(|e| ServerError::Core(CoreError::Store(e)))?;
-
             match self.embed_service.get_adapter().await {
                 Ok(adapter) => {
                     match adapter.embed_entries(&[(record.title.clone(), record.content.clone())]) {
@@ -1087,31 +1080,13 @@ impl UnimatrixServer {
                                     Some(&record.topic),
                                 );
                                 let embedding = unimatrix_embed::l2_normalized(&adapted);
-                                let data_id = match data_id_opt {
-                                    Some(existing) => existing,
-                                    None => {
-                                        let new_id = self.vector_index.allocate_data_id();
-                                        if let Err(e) =
-                                            self.store.put_vector_mapping(entry_id, new_id).await
-                                        {
-                                            tracing::warn!(
-                                                entry_id,
-                                                error = %e,
-                                                "restore: put_vector_mapping failed; heal pass will retry"
-                                            );
-                                            return Ok(record);
-                                        }
-                                        new_id
-                                    }
-                                };
-                                if let Err(e) = self
-                                    .vector_index
-                                    .insert_hnsw_only(entry_id, data_id, &embedding)
+                                // Always under a new data ID (#1118)
+                                if let Err(e) = self.vector_index.insert(entry_id, &embedding).await
                                 {
                                     tracing::warn!(
                                         entry_id,
                                         error = %e,
-                                        "restore: insert_hnsw_only failed; heal pass will retry"
+                                        "restore: insert failed; heal pass will retry"
                                     );
                                 }
                             }
@@ -1918,7 +1893,7 @@ pub(crate) mod tests {
             ..crate::infra::audit::AuditEvent::default()
         };
 
-        let embedding = vec![0.1; 384];
+        let embedding = vec![0.05; 384];
         let (entry_id, _record) = server
             .insert_with_audit(entry, embedding, audit_event)
             .await

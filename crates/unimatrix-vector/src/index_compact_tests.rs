@@ -1,7 +1,9 @@
 //! crt-005: vector compaction tests of `index.rs`, declared there via `#[path]`.
 
 use super::*;
-use crate::test_helpers::{TestVectorIndex, random_normalized_embedding, seed_vectors};
+use crate::test_helpers::{
+    TestVectorIndex, random_normalized_embedding, seed_vectors, seeded_unit_vectors, wrong_entries,
+};
 
 // IT-C3-01: Compact eliminates stale nodes
 #[tokio::test]
@@ -112,15 +114,74 @@ async fn test_compact_vector_map_updated() {
         .collect();
     tvi.vi().compact(embeddings).await.unwrap();
 
-    // Verify VECTOR_MAP has sequential data_ids
+    // Verify VECTOR_MAP continues after the 5 data_ids that were used before (GH #1118)
     for (idx, &entry_id) in ids.iter().enumerate() {
         let data_id = tvi.store().get_vector_mapping(entry_id).await.unwrap();
-        assert_eq!(
-            data_id,
-            Some(idx as u64),
-            "data_id should be sequential starting from 0"
-        );
+        assert_eq!(data_id, Some(5 + idx as u64), "a data_id is never reused");
     }
+    assert_eq!(tvi.vi().allocate_data_id(), 10);
+}
+
+/// GH #1118: a point of an insert that overlaps a compaction may get lost, but never ends up
+/// under another entry, and `contains()` tells that it is lost.
+#[tokio::test]
+async fn test_insert_overlapping_compaction_is_not_misassigned() {
+    let tvi = TestVectorIndex::new().await;
+    let index = tvi.vi();
+    let vectors = seeded_unit_vectors(21, 60, 384);
+    let entries: Vec<(u64, Vec<f32>)> = (1..).zip(vectors).collect();
+    for (id, vector) in &entries[..40] {
+        index.insert(*id, vector).await.unwrap();
+    }
+
+    let (early, late) = (&entries[40], &entries[41]);
+    let compacted = index.build_compacted(&entries[..40]).unwrap();
+    index.insert(early.0, &early.1).await.unwrap();
+    let data_id = index.allocate_data_id();
+    tvi.store()
+        .put_vector_mapping(late.0, data_id)
+        .await
+        .unwrap();
+    index.commit_compaction(compacted).await.unwrap();
+    index.insert_hnsw_only(late.0, data_id, &late.1).unwrap();
+    for (id, vector) in &entries[42..] {
+        index.insert(*id, vector).await.unwrap();
+    }
+
+    assert_eq!(wrong_entries(index, &entries), Vec::<u64>::new());
+    assert!(!index.contains(early.0), "healed by maintenance");
+    assert!(index.contains(late.0));
+}
+
+#[tokio::test]
+async fn test_only_one_compaction_at_a_time() {
+    let dir = tempfile::TempDir::new().unwrap();
+    let store = SqlxStore::open(&dir.path().join("test.db"), Default::default()).await;
+    let index = VectorIndex::new(Arc::new(store.unwrap()), VectorConfig::default());
+    let index = Arc::new(index.unwrap());
+    let permit = index.start_compaction().expect("none runs");
+    assert!(index.start_compaction().is_none());
+    drop(permit);
+    assert!(index.start_compaction().is_some());
+}
+
+/// `dump` must never write a vector that `load` rejects.
+#[tokio::test]
+async fn test_too_long_vector_is_rejected() {
+    let tvi = TestVectorIndex::new().await;
+    let mut vector = random_normalized_embedding(384);
+    for value in &mut vector {
+        *value *= 1.001;
+    }
+    let data_id = tvi.vi().allocate_data_id();
+    for result in [
+        tvi.vi().insert(1, &vector).await,
+        tvi.vi().insert_hnsw_only(1, data_id, &vector),
+        tvi.vi().compact(vec![(1, vector)]).await,
+    ] {
+        assert!(matches!(result, Err(VectorError::InvalidEmbedding(_))));
+    }
+    assert_eq!(tvi.vi().point_count(), 0);
 }
 
 // IT-C3-04: point_count equals active entries after compaction
