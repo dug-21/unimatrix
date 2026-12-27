@@ -6,7 +6,7 @@ use std::sync::Arc;
 use tokio::sync::Semaphore;
 use unimatrix_adapt::AdaptationService;
 use unimatrix_core::{EmbedAdapter, EmbedService, VectorIndex};
-use unimatrix_store::EntryRecord;
+use unimatrix_store::SqlxStore;
 
 use super::StatusService;
 use crate::infra::rayon_pool::RayonPool;
@@ -23,22 +23,20 @@ struct Input {
 }
 
 struct Job {
+    store: Arc<SqlxStore>,
     index: Arc<VectorIndex>,
     adapter: Arc<EmbedAdapter>,
     adapt_service: Arc<AdaptationService>,
     pool: Arc<RayonPool>,
-    entries: Vec<Input>,
-    /// Title and content, in the order of `entries`.
-    texts: Vec<(String, String)>,
 }
 
 impl StatusService {
-    /// Rebuild the index from `active_entries` and save it. Returns whether that happened.
+    /// Rebuild the index from the active entries and save it. Returns whether that happened.
     ///
     /// The work runs in its own task: the tick has a timeout, and a compaction dropped after
     /// it wrote VECTOR_MAP would leave the graph without valid mappings. If the tick ends
     /// first, the task goes on, and later ticks do not start a second one.
-    pub(super) async fn compact_index(&self, active_entries: &[EntryRecord]) -> bool {
+    pub(super) async fn compact_index(&self) -> bool {
         let Ok(adapter) = self.embed_service.get_adapter().await else {
             tracing::debug!("graph compaction: embed adapter unavailable, skipping");
             return false;
@@ -48,22 +46,11 @@ impl StatusService {
             return false;
         };
         let job = Job {
+            store: Arc::clone(&self.store),
             index: Arc::clone(&self.vector_index),
             adapter,
             adapt_service: Arc::clone(&self.adapt_service),
             pool: Arc::clone(&self.rayon_pool),
-            entries: active_entries
-                .iter()
-                .map(|entry| Input {
-                    id: entry.id,
-                    category: entry.category.clone(),
-                    topic: entry.topic.clone(),
-                })
-                .collect(),
-            texts: active_entries
-                .iter()
-                .map(|entry| (entry.title.clone(), entry.content.clone()))
-                .collect(),
         };
         let task = tokio::spawn(async move {
             let _permit = permit;
@@ -84,7 +71,26 @@ impl Job {
     async fn run(self) -> Result<(), String> {
         let _slot = COMPACTION_SLOT.acquire().await.map_err(|e| e.to_string())?;
         let start = std::time::Instant::now();
-        let points = self.entries.len();
+        // Read only now: a waiting job would keep every text in memory, embed entries that are
+        // no longer active, and drop the vectors of those stored meanwhile (GH #1182).
+        let active = self
+            .store
+            .load_active_entries_with_tags()
+            .await
+            .map_err(|e| format!("reading the active entries failed: {e}"))?;
+        // `texts` holds title and content, in the order of `entries`.
+        let (entries, texts): (Vec<Input>, Vec<(String, String)>) = active
+            .into_iter()
+            .map(|entry| {
+                let input = Input {
+                    id: entry.id,
+                    category: entry.category,
+                    topic: entry.topic,
+                };
+                (input, (entry.title, entry.content))
+            })
+            .unzip();
+        let points = entries.len();
         tracing::info!(points, "graph compaction: embedding all active entries");
 
         let index = Arc::clone(&self.index);
@@ -93,13 +99,12 @@ impl Job {
             .spawn(move || {
                 let raw = self
                     .adapter
-                    .embed_entries(&self.texts)
+                    .embed_entries(&texts)
                     .map_err(|e| format!("re-embedding failed: {e}"))?;
-                if raw.len() != self.entries.len() {
+                if raw.len() != entries.len() {
                     return Err("re-embedding returned a wrong number of vectors".to_string());
                 }
-                let embeddings: Vec<(u64, Vec<f32>)> = self
-                    .entries
+                let embeddings: Vec<(u64, Vec<f32>)> = entries
                     .iter()
                     .zip(raw)
                     .map(|(entry, raw)| {

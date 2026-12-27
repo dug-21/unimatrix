@@ -635,3 +635,156 @@ async fn test_load_numbered_basename() {
     std::fs::write(&meta_path, outside).unwrap();
     assert!(load().await.is_err());
 }
+
+// -- GH #1182: failed saves --
+
+fn file_names(dir: &Path) -> Vec<String> {
+    let mut names: Vec<String> = std::fs::read_dir(dir)
+        .unwrap()
+        .map(|file| file.unwrap().file_name().into_string().unwrap())
+        .collect();
+    names.sort();
+    names
+}
+
+const PUBLISHED: [&str; 3] = [
+    "unimatrix-vector.meta",
+    "unimatrix.hnsw.data",
+    "unimatrix.hnsw.graph",
+];
+
+/// `hnsw_rs` never overwrites the files of a loaded index: it picks a new name each time.
+#[tokio::test]
+async fn test_failed_dumps_leave_no_temp_files() {
+    let tvi = TestVectorIndex::new().await;
+    seed_vectors(tvi.vi(), tvi.store(), 10).await;
+    let dump_dir = tvi.dir().join("index");
+    tvi.vi().dump(&dump_dir).unwrap();
+    let load = || VectorIndex::load(tvi.store().clone(), VectorConfig::default(), &dump_dir);
+    let loaded = load().await.unwrap();
+
+    // A directory in the place of a staged file makes the first rename fail.
+    let obstacle = dump_dir.join(".unimatrix.hnsw.graph.tmp");
+    std::fs::create_dir(&obstacle).unwrap();
+    for index in [tvi.vi(), &loaded] {
+        for _ in 0..3 {
+            assert!(index.dump(&dump_dir).is_err());
+            let mut expected = vec![".unimatrix.hnsw.graph.tmp"];
+            expected.extend(PUBLISHED);
+            assert_eq!(file_names(&dump_dir), expected);
+        }
+    }
+    assert_eq!(load().await.unwrap().point_count(), 10);
+
+    std::fs::remove_dir(&obstacle).unwrap();
+    loaded.dump(&dump_dir).unwrap();
+    assert_eq!(file_names(&dump_dir), PUBLISHED);
+}
+
+/// Leftovers of a killed save are removed by the next one, also by an empty one. Everything
+/// else stays, whether the save succeeds or fails.
+#[tokio::test]
+async fn test_dump_removes_only_exact_temp_names() {
+    let leftovers = [
+        ".unimatrix.hnsw.graph.tmp",
+        ".unimatrix.hnsw.data.tmp",
+        ".unimatrix-vector.meta.tmp",
+        ".unimatrix.tmp.hnsw.graph",
+        ".unimatrix.tmp.hnsw.data",
+        ".unimatrix.tmp-42.hnsw.graph",
+        ".unimatrix.tmp-42.hnsw.data",
+    ];
+    let unrelated = [
+        ".unimatrix.tmp",
+        ".unimatrix.tmp-.hnsw.data",
+        ".unimatrix.tmp-4x.hnsw.data",
+        ".unimatrix.tmp-42.hnsw.data.bak",
+        ".unimatrix.tmp2.hnsw.graph",
+        "unimatrix-7.hnsw.data",
+        "unimatrix-7.hnsw.graph",
+    ];
+    let tvi = TestVectorIndex::new().await;
+    let dump_dir = tvi.dir().join("index");
+    let empty = VectorIndex::new(tvi.store().clone(), VectorConfig::default()).unwrap();
+    let write = |names: &[&str]| {
+        for name in names {
+            std::fs::write(dump_dir.join(name), name).unwrap();
+        }
+    };
+    let assert_unrelated = || {
+        for name in unrelated {
+            let content = std::fs::read_to_string(dump_dir.join(name)).unwrap();
+            assert_eq!(content, name);
+        }
+    };
+    std::fs::create_dir(&dump_dir).unwrap();
+    write(&unrelated);
+
+    write(&leftovers);
+    empty.dump(&dump_dir).unwrap();
+    assert_unrelated();
+    assert_eq!(file_names(&dump_dir).len(), unrelated.len() + 1);
+
+    seed_vectors(tvi.vi(), tvi.store(), 5).await;
+    write(&leftovers);
+    tvi.vi().dump(&dump_dir).unwrap();
+    assert_unrelated();
+    assert_eq!(file_names(&dump_dir).len(), unrelated.len() + 3);
+
+    let published = || PUBLISHED.map(|name| std::fs::read(dump_dir.join(name)).unwrap());
+    let before = published();
+    write(&leftovers[1..]);
+    std::fs::create_dir(dump_dir.join(leftovers[0])).unwrap();
+    assert!(tvi.vi().dump(&dump_dir).is_err());
+    assert_unrelated();
+    assert!(published() == before, "published files changed");
+    assert_eq!(file_names(&dump_dir).len(), unrelated.len() + 4);
+}
+
+/// `hnsw_rs` panics when it cannot open a file. A directory in its place has that effect for
+/// every user, root included.
+#[tokio::test]
+async fn test_dump_returns_err_when_files_cannot_be_opened() {
+    let tvi = TestVectorIndex::new().await;
+    seed_vectors(tvi.vi(), tvi.store(), 5).await;
+    let dump_dir = tvi.dir().join("index");
+    for (obstacle, reason) in [
+        (".unimatrix-vector.meta.tmp", "metadata temp"),
+        (".unimatrix.tmp.hnsw.graph", "panicked"),
+    ] {
+        let obstacle = dump_dir.join(obstacle);
+        std::fs::create_dir_all(&obstacle).unwrap();
+        let error = tvi.vi().dump(&dump_dir).unwrap_err().to_string();
+        assert!(error.contains(reason), "{error}");
+        assert_eq!(file_names(&dump_dir).len(), 1);
+        std::fs::remove_dir(&obstacle).unwrap();
+    }
+    tvi.vi().dump(&dump_dir).unwrap();
+    assert_eq!(file_names(&dump_dir), PUBLISHED);
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn test_dump_into_unwritable_directory_returns_err() {
+    use std::os::unix::fs::PermissionsExt;
+    let tvi = TestVectorIndex::new().await;
+    seed_vectors(tvi.vi(), tvi.store(), 5).await;
+    let dump_dir = tvi.dir().join("index");
+    std::fs::create_dir(&dump_dir).unwrap();
+    let set_mode = |mode| {
+        std::fs::set_permissions(&dump_dir, std::fs::Permissions::from_mode(mode)).unwrap();
+    };
+    set_mode(0o555);
+    // Root may write anyway; then the save has to work.
+    let probe = dump_dir.join("probe");
+    let writable = std::fs::write(&probe, b"").is_ok();
+    if writable {
+        std::fs::remove_file(&probe).unwrap();
+    }
+    let result = tvi.vi().dump(&dump_dir);
+    set_mode(0o755);
+
+    assert_eq!(result.is_ok(), writable, "{result:?}");
+    let expected: &[&str] = if writable { &PUBLISHED } else { &[] };
+    assert_eq!(file_names(&dump_dir), expected);
+}

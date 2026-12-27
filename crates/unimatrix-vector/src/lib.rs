@@ -20,3 +20,4 @@ pub use compaction::{CompactedGraph, CompactionPermit};
 pub use config::VectorConfig;
 pub use error::{Result, VectorError};
 pub use index::{SearchResult, VectorIndex};
+pub use metadata::saved_basename;

@@ -10,6 +10,10 @@
 //! * The output path is resolved via [`std::fs::canonicalize`] and compared against
 //!   the active DB path before any I/O. Symlinks that point back to the live database
 //!   are rejected (AC-02, R-06, NFR-06).
+//! * An output directory that belongs to a project is refused, because the index files are
+//!   written next to the output file (GH #1183).
+//! * Everything is checked before `VACUUM INTO`, so that a refused snapshot leaves no
+//!   database without its index.
 //! * `SqlxStore::open()` is never called here — doing so would trigger schema
 //!   migrations against a potentially stale snapshot or produce spurious writes
 //!   (R-02, C-02).
@@ -27,11 +31,15 @@ use std::path::{Path, PathBuf};
 use sqlx::SqlitePool;
 use sqlx::sqlite::SqliteConnectOptions;
 use tracing::info;
+use unimatrix_vector::saved_basename;
 
 use crate::export::block_export_sync;
 use crate::project;
 
 const VECTOR_META_FILENAME: &str = "unimatrix-vector.meta";
+const VECTOR_DIR: &str = "vector";
+/// The database name in the data directory of every project.
+const PROJECT_DB_NAME: &str = "unimatrix.db";
 
 /// Produce a full-fidelity SQLite snapshot of the active database at `out`.
 ///
@@ -46,6 +54,10 @@ const VECTOR_META_FILENAME: &str = "unimatrix-vector.meta";
 /// - The active DB path cannot be resolved via `canonicalize` (DB not initialised).
 /// - The parent directory of `out` does not exist.
 /// - `out` (after canonicalization) resolves to the same path as the active DB.
+/// - The directory of `out` belongs to a project, or its `vector` entry leads into one. This
+///   includes a directory with an earlier snapshot named `unimatrix.db`.
+/// - The index metadata names a file that is not an index file, or an index file is not a
+///   regular file.
 /// - The sqlx pool cannot be opened (permissions, disk, etc.).
 /// - `VACUUM INTO` fails (disk full, target path not writable, etc.).
 pub fn run_snapshot(
@@ -95,20 +107,25 @@ fn run_snapshot_inner(
         .into());
     }
 
-    // 3. Bridge to async via block_export_sync (C-09, ADR-001).
+    // 3. Guard the directory of the index files, and check them, before anything is written.
+    //    Not the parent of `out_resolved`: that is another directory if `out` is a link.
+    let out_parent = match out.parent() {
+        Some(parent) if parent.as_os_str().is_empty() => Path::new("."),
+        Some(parent) => parent,
+        None => return Err("snapshot --out path has no parent directory".into()),
+    };
+    refuse_project_directory(out_parent, &paths)?;
+    let vector_files = find_vector_files(&paths.vector_dir)?;
+
+    // 4. Bridge to async via block_export_sync (C-09, ADR-001).
     let source = paths.db_path.clone();
     block_export_sync(async move { do_snapshot(source, out).await })?;
 
-    // 4. Copy HNSW vector files into a sibling `vector/` directory next to `out`
+    // 5. Copy HNSW vector files into a sibling `vector/` directory next to `out`
     //    (FR-new, GH-323). The vector dir is a sibling of out, not nested inside it.
-    //    Silently skipped when the source vector dir has no meta file (empty index).
-    let src_vector_dir = paths.vector_dir.clone();
-    let out_parent = out
-        .parent()
-        .ok_or("snapshot --out path has no parent directory")?;
-    copy_vector_files(&src_vector_dir, out_parent)?;
+    copy_vector_files(&paths.vector_dir, &vector_files, out_parent)?;
 
-    // 5. Report success.
+    // 6. Report success.
     eprintln!("snapshot written to {}", out.display());
 
     Ok(())
@@ -167,45 +184,113 @@ async fn do_snapshot(source: PathBuf, out: &Path) -> Result<(), Box<dyn std::err
     Ok(())
 }
 
-/// Copy the HNSW vector files from `src_vector_dir` into `{out_parent}/vector/`.
+/// Refuse an `--out` whose files would land in the data directory of a project.
 ///
-/// Reads the `unimatrix-vector.meta` file to discover the actual basename, then
-/// copies `{basename}.hnsw.graph`, `{basename}.hnsw.data`, and
-/// `unimatrix-vector.meta` into the output vector directory.
-///
-/// Silently does nothing when `src_vector_dir/unimatrix-vector.meta` is absent —
-/// this is the valid case where the live index is empty or has never been dumped.
-///
-/// The output vector directory is `{out_parent}/vector/` — a sibling of the
-/// snapshot db file, not a subdirectory of it.
-fn copy_vector_files(
-    src_vector_dir: &Path,
+/// The index files go to `{out_parent}/vector`. There they would replace the index of that
+/// project, and one from another project loads without an error (ADR #6377, #6374).
+fn refuse_project_directory(
     out_parent: &Path,
+    paths: &project::ProjectPaths,
 ) -> Result<(), Box<dyn std::error::Error>> {
-    let meta_src = src_vector_dir.join(VECTOR_META_FILENAME);
-
-    // Silently skip if no meta file — empty or never-dumped index.
-    if !meta_src.exists() {
-        return Ok(());
+    let resolve = |path: &Path| {
+        std::fs::canonicalize(path)
+            .map_err(|e| format!("cannot resolve directory '{}': {e}", path.display()))
+    };
+    let mut targets = vec![resolve(out_parent)?];
+    let vector = out_parent.join(VECTOR_DIR);
+    // Without following links, so that a dangling one is an error and not "absent".
+    if exists(&vector)? {
+        let vector = resolve(&vector)?;
+        if !vector.is_dir() {
+            return Err(format!("'{}' is not a directory", vector.display()).into());
+        }
+        targets.extend(vector.parent().map(Path::to_path_buf));
+        targets.push(vector);
     }
 
-    // Parse basename from meta file.
-    let meta_content = std::fs::read_to_string(&meta_src).map_err(|e| {
+    let active = [resolve(&paths.data_dir)?, resolve(&paths.vector_dir)?];
+    for target in &targets {
+        let db = target.join(PROJECT_DB_NAME);
+        let reason = if active.contains(target) {
+            format!("'{}' belongs to the active project", target.display())
+        } else if exists(&db)? {
+            format!("a project database exists at '{}'", db.display())
+        } else {
+            continue;
+        };
+        return Err(format!(
+            "snapshot --out would write index files into a project directory: {reason}\n  \
+             refusing to overwrite its vector index; choose another directory for --out"
+        )
+        .into());
+    }
+    Ok(())
+}
+
+/// Whether there is anything at `path`, also a dangling link. Only "not found" means no.
+fn exists(path: &Path) -> Result<bool, Box<dyn std::error::Error>> {
+    match std::fs::symlink_metadata(path) {
+        Ok(_) => Ok(true),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(false),
+        Err(e) => Err(format!("cannot access '{}': {e}", path.display()).into()),
+    }
+}
+
+/// The names of the index files in `src_vector_dir` that the snapshot needs, metadata last.
+///
+/// Empty when there is no metadata file: the live index is empty or has never been dumped.
+/// Graph and data files are absent for an empty index. Anything that is not a regular file is
+/// an error, because a link could lead to a file outside the directory (GH #1183).
+fn find_vector_files(src_vector_dir: &Path) -> Result<Vec<String>, Box<dyn std::error::Error>> {
+    let is_present = |name: &str| -> Result<bool, Box<dyn std::error::Error>> {
+        let path = src_vector_dir.join(name);
+        if !exists(&path)? {
+            return Ok(false);
+        }
+        if !std::fs::symlink_metadata(&path)?.is_file() {
+            return Err(format!("vector file '{}' is not a regular file", path.display()).into());
+        }
+        Ok(true)
+    };
+
+    if !is_present(VECTOR_META_FILENAME)? {
+        return Ok(Vec::new());
+    }
+    let meta_src = src_vector_dir.join(VECTOR_META_FILENAME);
+    let in_metadata = |e: &dyn std::fmt::Display| {
         format!(
             "failed to read vector metadata '{}': {e}",
             meta_src.display()
         )
-    })?;
+    };
+    let metadata = std::fs::read_to_string(&meta_src).map_err(|e| in_metadata(&e))?;
+    let basename = saved_basename(&metadata).map_err(|e| in_metadata(&e))?;
 
-    let basename = parse_basename_from_meta(&meta_content).ok_or_else(|| {
-        format!(
-            "vector metadata '{}' missing 'basename' field",
-            meta_src.display()
-        )
-    })?;
+    let mut names = Vec::new();
+    for name in [
+        format!("{basename}.hnsw.graph"),
+        format!("{basename}.hnsw.data"),
+    ] {
+        if is_present(&name)? {
+            names.push(name);
+        }
+    }
+    names.push(VECTOR_META_FILENAME.to_string());
+    Ok(names)
+}
 
-    // Create output vector directory.
-    let dst_vector_dir = out_parent.join("vector");
+/// Copy the files `names` from `src_vector_dir` into `{out_parent}/vector/`, a sibling of the
+/// snapshot db file.
+fn copy_vector_files(
+    src_vector_dir: &Path,
+    names: &[String],
+    out_parent: &Path,
+) -> Result<(), Box<dyn std::error::Error>> {
+    if names.is_empty() {
+        return Ok(());
+    }
+
+    let dst_vector_dir = out_parent.join(VECTOR_DIR);
     std::fs::create_dir_all(&dst_vector_dir).map_err(|e| {
         format!(
             "failed to create output vector directory '{}': {e}",
@@ -213,27 +298,24 @@ fn copy_vector_files(
         )
     })?;
 
-    // Copy the three files.
-    let files_to_copy = [
-        format!("{basename}.hnsw.graph"),
-        format!("{basename}.hnsw.data"),
-        VECTOR_META_FILENAME.to_string(),
-    ];
-
-    for filename in &files_to_copy {
-        let src = src_vector_dir.join(filename);
-        // Individual graph/data files may be absent for an empty index; skip them.
-        if !src.exists() {
-            continue;
-        }
-        let dst = dst_vector_dir.join(filename);
-        std::fs::copy(&src, &dst).map_err(|e| {
-            format!(
+    for name in names {
+        let src = src_vector_dir.join(name);
+        let dst = dst_vector_dir.join(name);
+        // Never write to `dst` itself: `fs::copy` empties a file that is copied onto itself,
+        // and it writes through links.
+        let temp = dst_vector_dir.join(format!(".{name}.snapshot.tmp"));
+        let copied = remove_if_exists(&temp)
+            .and_then(|()| std::fs::copy(&src, &temp))
+            .and_then(|_| std::fs::rename(&temp, &dst));
+        if let Err(e) = copied {
+            let _ = std::fs::remove_file(&temp);
+            return Err(format!(
                 "failed to copy vector file '{}' to '{}': {e}",
                 src.display(),
                 dst.display()
             )
-        })?;
+            .into());
+        }
     }
 
     info!(
@@ -245,18 +327,11 @@ fn copy_vector_files(
     Ok(())
 }
 
-/// Extract the `basename` value from a vector metadata file's content.
-///
-/// Returns `None` when the `basename=` line is absent.
-fn parse_basename_from_meta(content: &str) -> Option<String> {
-    for line in content.lines() {
-        if let Some((key, value)) = line.split_once('=')
-            && key.trim() == "basename"
-        {
-            return Some(value.trim().to_string());
-        }
+fn remove_if_exists(path: &Path) -> std::io::Result<()> {
+    match std::fs::remove_file(path) {
+        Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e),
+        _ => Ok(()),
     }
-    None
 }
 
 /// Resolve `path` to a canonical absolute path, tolerating a non-existent leaf.
@@ -291,199 +366,5 @@ fn canonicalize_or_parent(path: &Path) -> Result<PathBuf, Box<dyn std::error::Er
 }
 
 #[cfg(test)]
-mod tests {
-    use std::fs;
-
-    use tempfile::TempDir;
-
-    use super::*;
-
-    // ---------------------------------------------------------------------------
-    // Helper: create a minimal valid file at `path` so that std::fs::canonicalize
-    // works. The content is irrelevant for path-guard tests.
-    // ---------------------------------------------------------------------------
-    fn create_stub_file(path: &Path) {
-        if let Some(parent) = path.parent() {
-            fs::create_dir_all(parent).expect("failed to create parent dir");
-        }
-        fs::write(path, b"stub").expect("failed to write stub file");
-    }
-
-    // ---------------------------------------------------------------------------
-    // Helper: resolve the db_path that ensure_data_directory will assign for a
-    // given project_dir and base_dir without requiring the DB to exist. The data
-    // directory is created by ensure_data_directory; the DB file itself is NOT.
-    // ---------------------------------------------------------------------------
-    fn resolve_db_path(project_dir: &Path, base_dir: &Path) -> PathBuf {
-        let paths = project::ensure_data_directory(Some(project_dir), Some(base_dir))
-            .expect("ensure_data_directory should succeed");
-        // Meta-assertion: data_dir must live inside base_dir (GH#640 guard).
-        assert!(
-            paths.data_dir.starts_with(base_dir),
-            "data_dir must be inside base_dir to prevent home directory leaks"
-        );
-        paths.db_path
-    }
-
-    // ---------------------------------------------------------------------------
-    // Test: path guard fires when out == active DB (after both are created)
-    // ---------------------------------------------------------------------------
-    #[test]
-    fn test_snapshot_path_guard_same_path() {
-        let dir = TempDir::new().unwrap();
-        let base = TempDir::new().unwrap();
-        // Resolve the db_path that run_snapshot_with_base will use for this project dir.
-        let db_path = resolve_db_path(dir.path(), base.path());
-        // Create the DB file so canonicalize succeeds on the source side.
-        create_stub_file(&db_path);
-
-        // Pass the same path as `out` — guard must reject it.
-        let result = run_snapshot_with_base(Some(dir.path()), &db_path, base.path());
-        assert!(result.is_err(), "expected path guard to reject same path");
-        let msg = result.unwrap_err().to_string();
-        assert!(
-            msg.contains("resolves to the active database"),
-            "error should mention path conflict; got: {msg}"
-        );
-        assert!(
-            msg.contains("active:"),
-            "error should name active path; got: {msg}"
-        );
-        assert!(
-            msg.contains("out:"),
-            "error should name out path; got: {msg}"
-        );
-    }
-
-    // ---------------------------------------------------------------------------
-    // Test: path guard fires when out is a symlink pointing to the active DB
-    // ---------------------------------------------------------------------------
-    #[test]
-    #[cfg(unix)]
-    fn test_snapshot_path_guard_symlink() {
-        let dir = TempDir::new().unwrap();
-        let base = TempDir::new().unwrap();
-        let db_path = resolve_db_path(dir.path(), base.path());
-        create_stub_file(&db_path);
-
-        // Create a symlink in the temp dir pointing at the active DB.
-        let symlink_path = dir.path().join("link.db");
-        std::os::unix::fs::symlink(&db_path, &symlink_path).unwrap();
-
-        let result = run_snapshot_with_base(Some(dir.path()), &symlink_path, base.path());
-        assert!(result.is_err(), "expected symlink guard to reject");
-        let msg = result.unwrap_err().to_string();
-        assert!(
-            msg.contains("resolves to the active database"),
-            "error should mention path conflict via canonicalized symlink; got: {msg}"
-        );
-    }
-
-    // ---------------------------------------------------------------------------
-    // Test: missing parent directory returns a descriptive error before any VACUUM
-    // ---------------------------------------------------------------------------
-    #[test]
-    fn test_snapshot_parent_dir_missing() {
-        let dir = TempDir::new().unwrap();
-        let base = TempDir::new().unwrap();
-        let db_path = resolve_db_path(dir.path(), base.path());
-        create_stub_file(&db_path);
-
-        // Output path whose parent does not exist.
-        let missing_parent = dir.path().join("nonexistent_parent").join("snap.db");
-        let result = run_snapshot_with_base(Some(dir.path()), &missing_parent, base.path());
-        assert!(result.is_err(), "expected error for missing parent dir");
-        let msg = result.unwrap_err().to_string();
-        assert!(
-            msg.contains("parent directory not found") || msg.contains("not found"),
-            "error should mention missing parent; got: {msg}"
-        );
-        assert!(
-            !missing_parent.exists(),
-            "no partial output file should be created"
-        );
-    }
-
-    // ---------------------------------------------------------------------------
-    // Test: canonicalize fails on source DB (project dir with no DB file yet)
-    // ---------------------------------------------------------------------------
-    #[test]
-    fn test_snapshot_canonicalize_fails_on_source() {
-        // Use a fresh temp dir — ensure_data_directory will create the data directory
-        // but NOT the unimatrix.db file, so canonicalize on paths.db_path will fail.
-        let dir = TempDir::new().unwrap();
-        let base = TempDir::new().unwrap();
-        let out = dir.path().join("snap.db");
-
-        let result = run_snapshot_with_base(Some(dir.path()), &out, base.path());
-        assert!(
-            result.is_err(),
-            "expected error when source DB does not exist"
-        );
-        let msg = result.unwrap_err().to_string();
-        assert!(
-            msg.contains("cannot resolve active database path"),
-            "error should indicate unresolvable source; got: {msg}"
-        );
-    }
-
-    // ---------------------------------------------------------------------------
-    // Test: canonicalize_or_parent — existing path returns canonical form
-    // ---------------------------------------------------------------------------
-    #[test]
-    fn test_canonicalize_or_parent_existing_file() {
-        let dir = TempDir::new().unwrap();
-        let file = dir.path().join("existing.db");
-        fs::write(&file, b"x").unwrap();
-
-        let result = canonicalize_or_parent(&file).unwrap();
-        assert!(result.is_absolute(), "result should be absolute");
-        assert_eq!(result, fs::canonicalize(&file).unwrap());
-    }
-
-    // ---------------------------------------------------------------------------
-    // Test: canonicalize_or_parent — non-existent file in existing parent dir
-    // ---------------------------------------------------------------------------
-    #[test]
-    fn test_canonicalize_or_parent_nonexistent_file_existing_parent() {
-        let dir = TempDir::new().unwrap();
-        let file = dir.path().join("new_snap.db");
-        assert!(!file.exists(), "file should not exist before test");
-
-        let result = canonicalize_or_parent(&file).unwrap();
-        assert!(result.is_absolute(), "result should be absolute");
-        assert_eq!(result.file_name().unwrap(), "new_snap.db");
-    }
-
-    // ---------------------------------------------------------------------------
-    // Test: canonicalize_or_parent — non-existent parent dir returns error
-    // ---------------------------------------------------------------------------
-    #[test]
-    fn test_canonicalize_or_parent_missing_parent_returns_error() {
-        let missing = Path::new("/nonexistent_dir_xyz_abc/snap.db");
-        let result = canonicalize_or_parent(missing);
-        assert!(result.is_err(), "expected error for missing parent dir");
-        let msg = result.unwrap_err().to_string();
-        assert!(
-            msg.contains("parent directory not found"),
-            "error should mention missing parent; got: {msg}"
-        );
-    }
-
-    // ---------------------------------------------------------------------------
-    // Test: SqlxStore::open is not called in this module (structural / doc check).
-    //
-    // This module intentionally does not import `unimatrix_store::SqlxStore`.
-    // Calling `SqlxStore::open()` would trigger schema migration on the source DB,
-    // violating R-02 (SqlxStore guard) and C-02. The absence of the import is the
-    // primary compile-time guard; this test documents the invariant explicitly.
-    // ---------------------------------------------------------------------------
-    #[test]
-    fn test_snapshot_no_sqlx_store_open_in_snapshot() {
-        // Structural invariant documented here. If SqlxStore were ever imported into
-        // this module, the doc comment and this test note would need to be removed,
-        // which serves as a forcing function for review. The actual guard is the
-        // absence of `unimatrix_store::SqlxStore` in the use statements above.
-        let _: () = ();
-    }
-}
+#[path = "snapshot_tests.rs"]
+mod tests;

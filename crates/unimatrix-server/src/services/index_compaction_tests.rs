@@ -20,10 +20,12 @@ use crate::services::status::bugfix_444_tests::{
     make_inference_config_batch, make_status_service_with_embed, open_store, run_maintenance_simple,
 };
 
-/// A different unit vector for every text. Waits while the test has set `blocked`.
+/// A different unit vector for every text. Waits while the test has set `blocked`, and tells
+/// with `waiting` that it does.
 #[derive(Default)]
 struct HashProvider {
     blocked: AtomicBool,
+    waiting: AtomicBool,
 }
 
 impl EmbeddingProvider for HashProvider {
@@ -35,6 +37,7 @@ impl EmbeddingProvider for HashProvider {
 
     fn embed_batch(&self, texts: &[&str]) -> unimatrix_embed::Result<Vec<Vec<f32>>> {
         while self.blocked.load(Ordering::Acquire) {
+            self.waiting.store(true, Ordering::Release);
             std::thread::sleep(Duration::from_millis(1));
         }
         texts.iter().map(|text| self.embed(text)).collect()
@@ -218,11 +221,10 @@ async fn test_compaction_survives_cancelled_tick() {
 
     project.provider.blocked.store(true, Ordering::Release);
     let service = project.service(&index).await;
-    let entries = project.store.load_active_entries_with_tags().await.unwrap();
-    let tick = tokio::time::timeout(Duration::from_millis(300), service.compact_index(&entries));
+    let tick = tokio::time::timeout(Duration::from_millis(300), service.compact_index());
     assert!(tick.await.is_err(), "still embedding");
     assert!(
-        !service.compact_index(&entries).await,
+        !service.compact_index().await,
         "no second compaction beside the first"
     );
     assert!(index.reembed_pending());
@@ -322,4 +324,74 @@ async fn test_status_report_shows_failed_rebuild() {
     let report = service.compute_report(None, None, false).await.unwrap().0;
     let error = "the rebuild panicked; see the server log".to_string();
     assert_eq!(report.graph_rebuild, (true, Some(error)).into());
+}
+
+/// A compaction that waits for the one of another project uses the entries that are active
+/// when its turn comes (GH #1182).
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn test_waiting_compaction_reads_current_entries() {
+    let (first, second) = (Project::new(5).await, Project::new(10).await);
+    remove_checksums(&second.files());
+    let (first_index, second_index) = (first.start().await, second.start().await);
+
+    first.provider.blocked.store(true, Ordering::Release);
+    let first_service = first.service(&first_index).await;
+    let running = tokio::spawn(async move { first_service.compact_index().await });
+    let in_slot = async {
+        while !first.provider.waiting.load(Ordering::Acquire) {
+            tokio::time::sleep(Duration::from_millis(1)).await;
+        }
+    };
+    tokio::time::timeout(Duration::from_secs(60), in_slot)
+        .await
+        .expect("the first project is embedding");
+
+    let second_service = second.service(&second_index).await;
+    let mut waiting = tokio::spawn(async move { second_service.compact_index().await });
+    let wait = tokio::time::timeout(Duration::from_millis(300), &mut waiting);
+    assert!(wait.await.is_err(), "waits for the first project");
+    second.store_entries(&second_index, 1).await;
+    let quarantined = 3;
+    second
+        .store
+        .update_status(quarantined, Status::Quarantined)
+        .await
+        .unwrap();
+
+    first.provider.blocked.store(false, Ordering::Release);
+    assert!(running.await.unwrap());
+    assert!(waiting.await.unwrap());
+
+    first.assert_complete(&first_index, 5).await;
+    for index in [second_index, second.start().await] {
+        second.assert_complete(&index, 10).await;
+        assert!(!index.contains(quarantined));
+        assert_eq!(index.point_count(), 10);
+        assert!(!index.reembed_pending());
+    }
+}
+
+/// If the entries cannot be read, the index stays as it is and is still marked.
+#[tokio::test]
+async fn test_unreadable_entries_fail_the_compaction() {
+    let project = Project::new(5).await;
+    remove_checksums(&project.files());
+    let index = project.start().await;
+    let service = project.service(&index).await;
+    let rename = async |from: &str, to: &str| {
+        sqlx::query(&format!("ALTER TABLE {from} RENAME TO {to}"))
+            .execute(project.store.write_pool_server())
+            .await
+            .unwrap();
+    };
+
+    rename("entries", "entries_away").await;
+    assert!(!service.compact_index().await);
+    assert!(index.reembed_pending());
+    assert_eq!(index.point_count(), 5);
+
+    rename("entries_away", "entries").await;
+    assert!(service.compact_index().await);
+    assert!(!index.reembed_pending());
+    project.assert_complete(&index, 5).await;
 }

@@ -36,8 +36,8 @@ fn det_embedding(text: &str) -> Vec<f32> {
     let mut v = vec![0.0f32; 384];
     for (i, val) in v.iter_mut().enumerate() {
         let h = seed
-            .wrapping_mul(6_364_136_223_846_793_005)
-            .wrapping_add(i as u64);
+            .wrapping_add(i as u64)
+            .wrapping_mul(6_364_136_223_846_793_005);
         *val = (h as f32) / (u64::MAX as f32) * 2.0 - 1.0;
     }
     let norm: f32 = v.iter().map(|x| x * x).sum::<f32>().sqrt();
@@ -178,5 +178,37 @@ async fn test_damaged_index_of_one_project_does_not_affect_others() {
         let index = server.vector_index();
         assert_eq!(index.point_count(), points, "{slug:?}");
         assert_eq!(index.reembed_pending(), pending, "{slug:?}");
+    }
+}
+
+/// An edited ID counter at `i64::MAX` in one project stops neither it nor the other one, also
+/// after it has stored entries and was restarted (GH #1182).
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn test_counter_at_maximum_in_one_project_does_not_stop_the_start() {
+    let base = tempfile::TempDir::new().unwrap();
+    let slugs = ["alpha", "beta"].map(|s| ProjectSlug::try_from(s).expect("valid slug"));
+    let edited_dir = seed_slug(base.path(), &slugs[0]).await;
+    seed_slug(base.path(), &slugs[1]).await;
+    let meta = edited_dir.join("unimatrix-vector.meta");
+    let text = std::fs::read_to_string(&meta).unwrap();
+    let edited = text.replace("next_data_id=4", &format!("next_data_id={}", i64::MAX));
+    assert_ne!(edited, text);
+    std::fs::write(&meta, edited).unwrap();
+
+    for start in 1..=2 {
+        for (slug, points) in slugs.iter().zip([[0, 4], [4, 4]].map(|p| p[start - 1])) {
+            let server = boot(base.path(), slug).await;
+            let index = server.vector_index();
+            assert_eq!(index.point_count(), points, "{slug:?}, start {start}");
+            for entry in 1..=4 {
+                let vector = det_embedding(&format!("entry {0}content {0}", entry - 1));
+                if !index.contains(entry) {
+                    index.insert(entry, &vector).await.unwrap();
+                }
+                let hits = index.search(&vector, 1, 32).unwrap();
+                assert_eq!(hits[0].entry_id, entry, "{slug:?}, start {start}");
+            }
+            index.save().unwrap();
+        }
     }
 }

@@ -1,10 +1,12 @@
 use std::collections::HashMap;
+use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use anndists::dist::DistDot;
 use hnsw_rs::api::AnnT;
 use hnsw_rs::hnswio;
+use tracing::warn;
 use unimatrix_store::SqlxStore;
 
 use crate::config::VectorConfig;
@@ -13,7 +15,10 @@ use crate::dump_check::{self, Expected};
 use crate::error::{Result, VectorError};
 use crate::graph_rebuild::GRAPH_REVISION;
 use crate::index::{GraphState, VectorIndex};
-use crate::metadata::{DUMP_BASENAME, METADATA_FILENAME, Metadata};
+use crate::metadata::{DUMP_BASENAME, METADATA_FILENAME, Metadata, is_dump_name};
+
+/// The base name given to `hnsw_rs`. It may add `-<digits>` to it.
+const TEMP_BASENAME: &str = ".unimatrix.tmp";
 
 /// The files of a dump before they are published. They MUST live in the target directory,
 /// so that the renames stay within one filesystem (a cross-device rename fails with EXDEV).
@@ -32,12 +37,43 @@ impl Staged {
         }
     }
 
-    /// Best effort: the next dump overwrites what is left.
-    fn remove(&self) {
-        for path in [&self.graph, &self.data, &self.meta] {
-            let _ = std::fs::remove_file(path);
+    fn contains(&self, path: &Path) -> bool {
+        [&self.graph, &self.data, &self.meta].contains(&&path.to_path_buf())
+    }
+
+    /// Remove the temp files of this and of earlier saves from `dir`, and nothing else.
+    ///
+    /// Best effort. Without it every failed save of a loaded index would leave another pair of
+    /// files, because `hnsw_rs` then picks a new name (GH #1182).
+    fn remove(&self, dir: &Path) {
+        let files = match std::fs::read_dir(dir) {
+            Ok(files) => files,
+            Err(error) => {
+                warn!(dir = %dir.display(), %error, "cannot look for temporary index files");
+                return;
+            }
+        };
+        for file in files.flatten() {
+            let path = file.path();
+            if !self.contains(&path) && !is_hnsw_temp(&file.file_name().to_string_lossy()) {
+                continue;
+            }
+            match std::fs::remove_file(&path) {
+                Err(error) if error.kind() != std::io::ErrorKind::NotFound => {
+                    warn!(path = %path.display(), %error, "temporary index file not removed");
+                }
+                _ => {}
+            }
         }
     }
+}
+
+/// Whether `hnsw_rs` made this file name from [`TEMP_BASENAME`].
+fn is_hnsw_temp(name: &str) -> bool {
+    [".hnsw.graph", ".hnsw.data"]
+        .iter()
+        .filter_map(|extension| name.strip_suffix(extension))
+        .any(|stem| is_dump_name(stem, TEMP_BASENAME))
 }
 
 impl VectorIndex {
@@ -54,6 +90,7 @@ impl VectorIndex {
     ///
     /// The written files are read back and checked like in `load` before they replace the
     /// previous ones. If they do not pass, this returns `Err` and the previous files stay.
+    /// Temp files are removed before a save and after a failed one.
     ///
     /// NOTE: power-loss durability (fsync of files + directory before/after
     /// rename) is intentionally OUT OF SCOPE. `rename(2)` is atomic for
@@ -74,17 +111,27 @@ impl VectorIndex {
         })?;
 
         let staged = Staged::new(dir);
+        staged.remove(dir);
         let published = self
             .stage(dir, &staged)
             .and_then(|point_count| publish(dir, &staged, point_count));
         if published.is_err() {
-            staged.remove();
+            staged.remove(dir);
         }
         published
     }
 
     /// Write and check the temp files. Returns the number of points.
     fn stage(&self, dir: &Path, staged: &Staged) -> Result<usize> {
+        // First, to find out whether the directory is writable: if hnsw_rs cannot open a file,
+        // it prints to stdout, which carries the MCP protocol under `serve --stdio`.
+        std::fs::File::create(&staged.meta).map_err(|e| {
+            VectorError::Persistence(format!(
+                "failed to create metadata temp {}: {e}",
+                staged.meta.display()
+            ))
+        })?;
+
         let point_count;
         let outdated;
         let reembed_pending;
@@ -100,13 +147,19 @@ impl VectorIndex {
                 // it cannot target arbitrary temp names, so dump under a temp
                 // basename and rename the produced files. It may return a basename
                 // distinct from the one requested (datamap_opt path).
-                let temp_basename = format!(".{DUMP_BASENAME}.tmp");
-                let produced = graph.hnsw.file_dump(dir, &temp_basename).map_err(|e| {
+                let failed = |reason: &dyn std::fmt::Display| {
                     VectorError::Persistence(format!(
-                        "failed to dump hnsw index to {}: {e}",
+                        "failed to dump hnsw index to {}: {reason}",
                         dir.display()
                     ))
-                })?;
+                };
+                // It panics when it cannot open a file. Callers handle only `Err`.
+                let dumped = catch_unwind(AssertUnwindSafe(|| {
+                    graph.hnsw.file_dump(dir, TEMP_BASENAME)
+                }));
+                let produced = dumped
+                    .map_err(|_| failed(&"hnsw_rs panicked"))?
+                    .map_err(|e| failed(&e))?;
                 rename(&dir.join(format!("{produced}.hnsw.graph")), &staged.graph)?;
                 rename(&dir.join(format!("{produced}.hnsw.data")), &staged.data)?;
             }

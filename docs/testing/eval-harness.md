@@ -145,6 +145,11 @@ live index is empty or has never been dumped, the `vector/` directory is omitted
 and `eval run` falls back to a fresh empty index (backward-compatible with
 pre-fix snapshots).
 
+`snapshot` refuses an `--out` in a project's data directory, because the `vector/`
+files would replace the index of that project. It recognizes such a directory by a
+file named `unimatrix.db`, so do not give a snapshot that name if you want to write
+another one next to it.
+
 **Flags:**
 
 | Flag | Required | Description |
