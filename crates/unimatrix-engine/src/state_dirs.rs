@@ -5,7 +5,7 @@
 //! never writable by group or others.
 
 use std::fs::DirBuilder;
-use std::io;
+use std::io::{self, Write as _};
 use std::path::Path;
 
 #[cfg(unix)]
@@ -80,24 +80,58 @@ pub fn deny_others_write(_: &Path) -> io::Result<OthersWrite> {
     Ok(OthersWrite::Denied)
 }
 
-/// [`create`], then [`deny_others_write`]. A mode that cannot be changed is only
-/// logged: the directory belongs to someone else, who has to correct it.
-pub(crate) fn ensure(dir: &Path) -> io::Result<()> {
-    create(dir)?;
-    match deny_others_write(dir) {
-        Ok(OthersWrite::Denied | OthersWrite::Removed) => {}
-        Ok(OthersWrite::BehindLink) => tracing::warn!(
-            path = %dir.display(),
-            "other users can write to this directory; its mode was not changed \
-             because the path is a symlink"
-        ),
-        Err(e) => tracing::warn!(
-            path = %dir.display(),
-            error = %e,
-            "cannot remove the write access other users have to this directory"
-        ),
+impl OthersWrite {
+    /// What the operator must be told about `path`, if anything.
+    pub fn message(self, path: &Path) -> Option<String> {
+        let path = path.display();
+        match self {
+            OthersWrite::Denied => None,
+            OthersWrite::Removed => Some(format!(
+                "removed group and other write access from {path}; other users could have \
+                 changed it or replaced files in it until now"
+            )),
+            OthersWrite::BehindLink => Some(format!(
+                "other users can write to {path}. Its mode was not changed, because the path \
+                 leads through a symlink. Run `chmod go-w` on the target"
+            )),
+        }
     }
-    Ok(())
+}
+
+/// The message for a mode that could not be checked or changed.
+pub fn check_failed(path: &Path, e: &io::Error) -> String {
+    format!(
+        "cannot check or remove other users' write access to {}: {e}",
+        path.display()
+    )
+}
+
+/// [`create`], then [`deny_others_write`]. Returns what to report. A mode that
+/// cannot be changed is only reported: the directory belongs to someone else, who
+/// has to correct it.
+pub(crate) fn ensure(dir: &Path) -> io::Result<Option<String>> {
+    create(dir)?;
+    Ok(match deny_others_write(dir) {
+        Ok(found) => found.message(dir),
+        Err(e) => Some(check_failed(dir, &e)),
+    })
+}
+
+/// [`create`], then set the mode to 0700, links followed. Returns what to report.
+pub(crate) fn ensure_private(dir: &Path) -> io::Result<Option<String>> {
+    create(dir)?;
+    let exposed = others_can_write(dir)?;
+    #[cfg(unix)]
+    std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o700))?;
+    Ok(exposed
+        .then_some(OthersWrite::Removed)
+        .and_then(|found| found.message(dir)))
+}
+
+/// Write a warning to stderr. Not a log line: most processes that correct a mode
+/// have no tracing subscriber yet (#1154). A closed stderr is no error.
+pub(crate) fn warn(message: &str) {
+    let _ = writeln!(io::stderr(), "WARNING: {message}");
 }
 
 #[cfg(all(test, unix))]
@@ -159,6 +193,10 @@ mod tests {
         assert!(paths.vector_dir.is_dir());
         assert_eq!(mode(&paths.data_dir), 0o700);
         assert_eq!(mode(&disk), 0o775);
+        assert_eq!(
+            paths.warnings,
+            [OthersWrite::BehindLink.message(&base).unwrap()]
+        );
     }
 
     #[test]
@@ -169,10 +207,15 @@ mod tests {
         let ensure =
             || crate::project::ensure_data_directory(Some(project.path()), Some(&base)).unwrap();
         let paths = ensure();
-        for dir in [&base, &paths.data_dir, &paths.vector_dir] {
+        assert!(paths.warnings.is_empty(), "nothing existed before");
+        let dirs = [&base, &paths.data_dir, &paths.vector_dir];
+        for dir in dirs {
             fs::set_permissions(dir, fs::Permissions::from_mode(0o777)).unwrap();
         }
-        ensure();
+        let warnings = ensure().warnings;
+        let expected = dirs.map(|dir| OthersWrite::Removed.message(dir).unwrap());
+        assert_eq!(warnings, expected);
+        assert!(ensure().warnings.is_empty(), "reported once");
         assert_eq!(mode(&base), 0o755);
         assert_eq!(mode(&paths.data_dir), 0o700);
         assert_eq!(mode(&paths.vector_dir), 0o755);

@@ -146,6 +146,7 @@ mod tests {
             mcp_socket_path: data_dir.join("unimatrix-mcp.sock"),
             log_path: data_dir.join("unimatrix.log"),
             data_dir,
+            warnings: Vec::new(),
         }
     }
 

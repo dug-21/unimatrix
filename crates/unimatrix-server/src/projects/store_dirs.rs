@@ -84,27 +84,15 @@ fn deny_others(path: &Path, linked: bool, report: Report) -> io::Result<()> {
         true => OthersWrite::Denied,
         false => state_dirs::deny_others_write(path)?,
     };
-    let path = path.display();
-    match found {
-        OthersWrite::Denied => {}
-        OthersWrite::Removed => report(format!(
-            "removed group and other write access from {path}; other users could have \
-             changed it or replaced files in it until now"
-        )),
-        OthersWrite::BehindLink => report(format!(
-            "other users can write to {path}. Its mode was not changed, because the path \
-             leads through a symlink. Run `chmod go-w` on the target"
-        )),
+    if let Some(message) = found.message(path) {
+        report(message);
     }
     Ok(())
 }
 
 fn warn_on_error(path: &Path, result: io::Result<()>, report: Report) {
     match result {
-        Err(e) if e.kind() != ErrorKind::NotFound => report(format!(
-            "cannot check or remove other users' write access to {}: {e}",
-            path.display()
-        )),
+        Err(e) if e.kind() != ErrorKind::NotFound => report(state_dirs::check_failed(path, &e)),
         _ => {}
     }
 }
