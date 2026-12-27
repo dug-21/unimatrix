@@ -242,4 +242,4 @@ function ciFiles() {
   return files;
 }
 
-module.exports = { clone, load, skipRun, fullRun, carriedRun, at, runReader, ciFiles };
+module.exports = { clone, load, skipRun, fullRun, carriedRun, at, stubGh, runReader, ciFiles };
