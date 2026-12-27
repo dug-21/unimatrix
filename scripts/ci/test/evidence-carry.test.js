@@ -207,7 +207,7 @@ for (const [name, base, reason, o = {}] of [
   ['not an ancestor', 'code', /recorded base is not an ancestor/],
   ['unknown to the remote', 'gone', /recorded base or commit does not exist/],
   ['not the merge-base', 'source', /recorded base differs from the merge-base/],
-  ['not the local merge-base, because origin/main is stale', 'base', /run: git fetch origin main;/, { originMain: 'old' }],
+  ['not the local merge-base, because origin/main is stale', 'base', new RegExp(`run: git fetch origin ${T1_MAIN};`), { originMain: 'old' }],
 ]) {
   test(`EK-08 recorded base is ${name}: exit 1`, () => {
     refuses(read(full(), { run: { base: W[base], ...o.run }, originMain: W[o.originMain] }), reason);

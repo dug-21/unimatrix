@@ -7,7 +7,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { spawnSync } = require('child_process');
-const { CI_DIR, REPO, cleanEnv, git, write, commit, repo, cleanup } = require('../test-support/git-fixture.js');
+const { CI_DIR, REPO, cleanEnv, git, write, commit, repo, cleanup, T1_MAIN } = require('../test-support/git-fixture.js');
 
 const RUST = 'rust-cache-paths.txt';
 const NP = 'negative-proof-paths.txt';
@@ -186,8 +186,8 @@ test('PQ-06 negative-proof-scope errors stay run=true with their reason', () => 
   change(d, 'other.txt');
   failGit('diff', (env) => failsSafe('git diff failed', env));
   withShim('mktemp', 'exit 1', (env) => failsSafe('mktemp failed', env));
-  git(d, 'update-ref', '-d', 'refs/remotes/origin/main');
-  failsSafe('origin/main unavailable (shallow clone?)');
+  git(d, 'update-ref', '-d', `refs/remotes/origin/${T1_MAIN}`);
+  failsSafe(`origin/${T1_MAIN} unavailable (shallow clone?)`);
   // The list is judged before the base.
   write(d, inCi(NP), '# only a comment\n');
   failsSafe('empty path file');
