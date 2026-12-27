@@ -163,6 +163,27 @@ async fn test_damage_is_rejected() {
     });
 }
 
+/// `hnsw_rs` would lose all points above layer 0 without an error.
+#[tokio::test]
+async fn test_entry_point_below_top_layer_is_rejected() {
+    let saved = Saved::new(300).await;
+    // The entry point ends the file: origin ID 8, layer 1, rank 4. Zeros name the first
+    // point that was inserted, which has ID 0; it must be in layer 0 for this test.
+    let graph = std::fs::read(saved.files().join("unimatrix.hnsw.graph")).unwrap();
+    assert_ne!(graph[graph.len() - 5], 0, "precondition: several layers");
+    for recompute in [false, true] {
+        saved.assert_rejected(
+            "unimatrix.hnsw.graph",
+            recompute,
+            "entry point layer",
+            |b| {
+                let start = b.len() - 13;
+                b[start..].fill(0);
+            },
+        );
+    }
+}
+
 #[tokio::test]
 async fn test_load_compares_checksums() {
     let saved = Saved::new(20).await;

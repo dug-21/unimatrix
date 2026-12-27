@@ -407,7 +407,7 @@ def log_seed_on_failure(seed: int, test_name: str):
 
 
 def write_old_vector_index(
-    vector_dir: Path, points: int, *, rebuild_fails: bool = False, seed: int = 1119
+    vector_dir: Path, points: int, *, entry_point_below_top: bool = False, seed: int = 1119
 ) -> None:
     """Replace the saved index in `vector_dir` with one as an older version wrote it.
 
@@ -415,9 +415,8 @@ def write_old_vector_index(
     background after its start. The vectors are random unit vectors without links and belong
     to no entry. The file headers come from the index that is there, which must not be empty.
 
-    With `rebuild_fails`, the last point is in layer 1 and the entry point stays in layer 0.
-    The check at load accepts that, but `hnsw_rs` lists points only up to the layer of the
-    entry point, so the rebuild misses one and gives up.
+    With `entry_point_below_top`, the last point is in layer 1 and the entry point stays in
+    layer 0. `hnsw_rs` would lose the point in layer 1, so the server must reject the files.
     """
     rng = random.Random(seed)
     graph_path = vector_dir / "unimatrix.hnsw.graph"
@@ -442,7 +441,7 @@ def write_old_vector_index(
 
     new_graph = bytearray(graph[:fixed] + struct.pack("=Q", points) + graph[fixed + 8:end])
     new_data = bytearray(data[:12])
-    upper = 1 if rebuild_fails else 0
+    upper = 1 if entry_point_below_top else 0
     layer_points = [points - upper, upper] + [0] * (layers - 2)
     data_id = 0
     for layer, count in enumerate(layer_points):

@@ -302,3 +302,24 @@ async fn test_status_report_shows_pending_rebuild() {
     index.rebuild_blocking();
     assert_eq!(rebuild().await, (false, None).into());
 }
+
+/// `context_status` shows why a rebuild failed (GH #1134).
+#[tokio::test]
+async fn test_status_report_shows_failed_rebuild() {
+    let project = Project::new(5).await;
+    let files = project.files();
+    remove_graph_revision(&files);
+    // Loading builds no graph, so this capacity panics only in the rebuild.
+    let config = unimatrix_core::VectorConfig {
+        max_elements: usize::MAX,
+        ..Default::default()
+    };
+    let load = VectorIndex::load(Arc::clone(&project.store), config, &files);
+    let index = Arc::new(load.await.unwrap());
+    index.rebuild_blocking();
+
+    let service = project.service(&index).await;
+    let report = service.compute_report(None, None, false).await.unwrap().0;
+    let error = "the rebuild panicked; see the server log".to_string();
+    assert_eq!(report.graph_rebuild, (true, Some(error)).into());
+}

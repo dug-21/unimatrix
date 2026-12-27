@@ -97,6 +97,11 @@ pub(crate) fn check_files(graph: &Path, data: &Path, expected: Expected) -> Resu
     contents
         .target(&entry_point)
         .ok_or_else(|| graph.damaged("entry point"))?;
+    // hnsw_rs never reaches the points of layers above the entry point.
+    let top_layer = contents.layers.iter().rposition(|layer| !layer.is_empty());
+    if top_layer != Some(usize::from(entry_point.layer)) {
+        return Err(graph.damaged("entry point layer"));
+    }
     for link in &contents.links {
         let to = contents
             .target(link)

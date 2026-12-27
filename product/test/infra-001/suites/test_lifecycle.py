@@ -6210,34 +6210,28 @@ def test_status_graph_rebuild_pending_until_old_graph_replaced(tmp_path):
 
 
 @pytest.mark.smoke
-def test_status_graph_rebuild_error_after_failed_rebuild(tmp_path):
-    """GH#1134: context_status shows why a rebuild failed, and the server goes on serving."""
+def test_index_with_entry_point_below_top_layer_starts_empty(tmp_path):
+    """GH#1119: such a graph would lose its upper layers without an error, so it is rejected."""
     _save_index(tmp_path, _INDEX_ENTRIES[:1])
-    write_old_vector_index(_vector_dir(tmp_path), points=10, rebuild_fails=True)
+    vector_dir = _vector_dir(tmp_path)
+    write_old_vector_index(vector_dir, points=10, entry_point_below_top=True)
 
     client = _start_server(tmp_path)
     try:
-        assert "failed to load vector index" not in client.get_stderr()
-        deadline = time.monotonic() + 20
-        while True:
-            status = parse_status_report(client.context_status(agent_id="human", format="json"))
-            assert status["graph_rebuild_pending"] is True, "a failed rebuild is still needed"
-            if "graph_rebuild_error" in status:
-                break
-            assert time.monotonic() < deadline, "the rebuild did not fail"
-            time.sleep(0.5)
-        reason = "graph rebuild: expected 10 points, got 9"
-        assert reason in status["graph_rebuild_error"]
-        for format in ("summary", "markdown"):
-            text = get_result_text(client.context_status(agent_id="human", format=format))
-            assert "Graph rebuild: failed, old graph in use" in text
-            assert reason in text
-
+        assert "failed to load vector index; booting empty" in client.get_stderr()
+        assert "entry point layer" in client.get_stderr()
+        status = parse_status_report(client.context_status(agent_id="human", format="json"))
+        assert status["graph_rebuild_pending"] is False, "an empty index needs no rebuild"
+        assert _found_ids(client, _INDEX_ENTRIES[0]) == []
         new = "rotate the signing keys of the release pipeline every ninety days"
         new_id = extract_entry_id(client.context_store(
             new, "testing", "convention", agent_id="human", format="json"
         ))
-        assert new_id in _found_ids(client, new)
+        assert _found_ids(client, new) == [new_id]
         _stop_server(client)
     finally:
         client.shutdown()
+    # Only the new entry is in the index, which is still marked for re-embedding.
+    meta = _read_index_meta(vector_dir)
+    assert meta["point_count"] == "1"
+    assert meta["reembed_pending"] == "1"

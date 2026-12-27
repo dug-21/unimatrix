@@ -47,6 +47,12 @@ fn corpus(original: &[u8], step: usize) -> Vec<(String, Vec<u8>)> {
         bytes[start..len.min(start + 512)].fill(0);
         variants.push((format!("512 bytes zeroed at {start}"), bytes));
     }
+    // From 13 bytes on, the graph file names the first point of layer 0 as entry point.
+    for count in 1..=64 {
+        let mut bytes = original.to_vec();
+        bytes[len - count..].fill(0);
+        variants.push((format!("last {count} bytes zeroed"), bytes));
+    }
     for position in (0..DENSE_BYTES).chain((DENSE_BYTES..len).step_by(step)) {
         for mask in [0x01, 0x40, 0x80, 0xff] {
             let mut bytes = original.to_vec();
