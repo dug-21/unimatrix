@@ -406,12 +406,18 @@ def log_seed_on_failure(seed: int, test_name: str):
     )
 
 
-def write_old_vector_index(vector_dir: Path, points: int, seed: int = 1119) -> None:
+def write_old_vector_index(
+    vector_dir: Path, points: int, *, rebuild_fails: bool = False, seed: int = 1119
+) -> None:
     """Replace the saved index in `vector_dir` with one as an older version wrote it.
 
     It has no `graph_revision` and no checksums, so the server rebuilds the graph in the
     background after its start. The vectors are random unit vectors without links and belong
     to no entry. The file headers come from the index that is there, which must not be empty.
+
+    With `rebuild_fails`, the last point is in layer 1 and the entry point stays in layer 0.
+    The check at load accepts that, but `hnsw_rs` lists points only up to the layer of the
+    entry point, so the rebuild misses one and gives up.
     """
     rng = random.Random(seed)
     graph_path = vector_dir / "unimatrix.hnsw.graph"
@@ -436,15 +442,19 @@ def write_old_vector_index(vector_dir: Path, points: int, seed: int = 1119) -> N
 
     new_graph = bytearray(graph[:fixed] + struct.pack("=Q", points) + graph[fixed + 8:end])
     new_data = bytearray(data[:12])
-    for layer in range(layers):
-        new_graph += layer_marker + struct.pack("=Q", points if layer == 0 else 0)
-        for rank in range(points if layer == 0 else 0):
-            new_graph += point_marker + struct.pack("=QBi", rank, 0, rank)
+    upper = 1 if rebuild_fails else 0
+    layer_points = [points - upper, upper] + [0] * (layers - 2)
+    data_id = 0
+    for layer, count in enumerate(layer_points):
+        new_graph += layer_marker + struct.pack("=Q", count)
+        for rank in range(count):
+            new_graph += point_marker + struct.pack("=QBi", data_id, layer, rank)
             new_graph += bytes(8 * layers)  # no links in any layer
             vector = [rng.gauss(0, 1) for _ in range(dimension)]
             length = math.sqrt(sum(value * value for value in vector))
-            new_data += data[12:16] + struct.pack("=QQ", rank, dimension * 4)
+            new_data += data[12:16] + struct.pack("=QQ", data_id, dimension * 4)
             new_data += struct.pack(f"={dimension}f", *(value / length for value in vector))
+            data_id += 1
     new_graph += struct.pack("=QBi", 0, 0, 0)  # entry point
 
     graph_path.write_bytes(new_graph)

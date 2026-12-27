@@ -204,7 +204,7 @@ gate for future releases.
 
 | Tier | When | Command | Expected Time |
 |------|------|---------|---------------|
-| Smoke | Per-feature gate (Stage 3c), minimum per-PR check | `just infra-smoke` | <60s |
+| Smoke | Per-feature gate (Stage 3c), minimum per-PR check | `just infra-smoke` | ~7 min |
 | Full suite | Pre-merge for any PR touching server code | `pytest suites/` | ~20 min |
 | Availability | Pre-release only | `pytest -m availability` | ~15-20 min |
 
@@ -378,7 +378,7 @@ def test_unicode_emoji_content(server): ...
 
 ### Smoke Tests (`-m smoke`)
 
-~15 tests covering one critical path per major capability:
+~55 tests. They cover one critical path per major capability, for example:
 - Store + get roundtrip
 - Search finds stored entry
 - Correct creates chain
@@ -390,7 +390,7 @@ def test_unicode_emoji_content(server): ...
 - Briefing returns content
 - Restart preserves data
 
-**Run time:** <60 seconds. Use as minimum gate.
+**Run time:** ~7 minutes. Use as minimum gate.
 
 ### Full Suite
 

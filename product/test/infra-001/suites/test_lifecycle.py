@@ -6082,6 +6082,7 @@ def _flip_sign_bit(path):
     path.write_bytes(raw)
 
 
+@pytest.mark.smoke
 @pytest.mark.parametrize(
     "filename, damage",
     [
@@ -6126,6 +6127,7 @@ def test_damaged_vector_index_server_starts_empty_and_serves(tmp_path, filename,
     assert _read_index_meta(vector_dir).get("reembed_pending") == "1"
 
 
+@pytest.mark.smoke
 @pytest.mark.timeout(150)
 def test_damaged_vector_index_reembedded_and_saved_by_first_tick(tmp_path):
     """GH#1119, #1118: the first tick embeds all entries again and saves the index.
@@ -6173,19 +6175,17 @@ def test_damaged_vector_index_reembedded_and_saved_by_first_tick(tmp_path):
         assert "failed to load vector index" not in client.get_stderr()
         for entry_id, content in zip(ids, contents):
             assert entry_id in _found_ids(client, content)
+        _stop_server(client)
     finally:
         client.shutdown()
 
 
+@pytest.mark.smoke
 @pytest.mark.timeout(150)
 def test_status_graph_rebuild_pending_until_old_graph_replaced(tmp_path):
-    """GH#1134: context_status shows that the graph of an older version is being rebuilt.
-
-    `graph_rebuild_error` needs a failing rebuild, which no saved index can cause: files that
-    would make it fail are rejected at the start. Unit tests cover its three formats.
-    """
+    """GH#1134: context_status shows that the graph of an older version is being rebuilt."""
     _save_index(tmp_path, _INDEX_ENTRIES[:1])
-    write_old_vector_index(_vector_dir(tmp_path), points=8000)
+    write_old_vector_index(_vector_dir(tmp_path), points=5000)
 
     client = _start_server(tmp_path)
     try:
@@ -6204,5 +6204,40 @@ def test_status_graph_rebuild_pending_until_old_graph_replaced(tmp_path):
         assert "vector graph rebuilt" in client.get_stderr()
         markdown = get_result_text(client.context_status(agent_id="human", format="markdown"))
         assert "Graph rebuild: not needed" in markdown
+        _stop_server(client)
+    finally:
+        client.shutdown()
+
+
+@pytest.mark.smoke
+def test_status_graph_rebuild_error_after_failed_rebuild(tmp_path):
+    """GH#1134: context_status shows why a rebuild failed, and the server goes on serving."""
+    _save_index(tmp_path, _INDEX_ENTRIES[:1])
+    write_old_vector_index(_vector_dir(tmp_path), points=10, rebuild_fails=True)
+
+    client = _start_server(tmp_path)
+    try:
+        assert "failed to load vector index" not in client.get_stderr()
+        deadline = time.monotonic() + 20
+        while True:
+            status = parse_status_report(client.context_status(agent_id="human", format="json"))
+            assert status["graph_rebuild_pending"] is True, "a failed rebuild is still needed"
+            if "graph_rebuild_error" in status:
+                break
+            assert time.monotonic() < deadline, "the rebuild did not fail"
+            time.sleep(0.5)
+        reason = "graph rebuild: expected 10 points, got 9"
+        assert reason in status["graph_rebuild_error"]
+        for format in ("summary", "markdown"):
+            text = get_result_text(client.context_status(agent_id="human", format=format))
+            assert "Graph rebuild: failed, old graph in use" in text
+            assert reason in text
+
+        new = "rotate the signing keys of the release pipeline every ninety days"
+        new_id = extract_entry_id(client.context_store(
+            new, "testing", "convention", agent_id="human", format="json"
+        ))
+        assert new_id in _found_ids(client, new)
+        _stop_server(client)
     finally:
         client.shutdown()
