@@ -265,6 +265,11 @@ def eval_run_results(snapshot_db, baseline_profile_toml, tmp_path, unimatrix_bin
 # ===========================================================================
 
 
+def _scenario_result_files(results_dir: Path) -> list[Path]:
+    """Per-scenario result files; `eval run` also writes profile-meta.json there."""
+    return [f for f in results_dir.glob("*.json") if f.name != "profile-meta.json"]
+
+
 def _sha256_file(path: Path) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
@@ -737,7 +742,7 @@ class TestEvalRunResultJson:
     def test_result_json_top_level_fields(self, eval_run_results, tmp_path):
         """Each result JSON has scenario_id, query, profiles, comparison fields."""
         _, results_dir = eval_run_results
-        result_files = list(results_dir.glob("*.json"))
+        result_files = _scenario_result_files(results_dir)
         assert result_files, "No result JSON files produced by eval run"
 
         for rf in result_files:
@@ -750,7 +755,7 @@ class TestEvalRunResultJson:
     def test_result_json_comparison_fields(self, eval_run_results, tmp_path):
         """comparison object contains kendall_tau, mrr_delta, p_at_k_delta, latency_overhead_ms."""
         _, results_dir = eval_run_results
-        result_files = list(results_dir.glob("*.json"))
+        result_files = _scenario_result_files(results_dir)
         assert result_files
 
         for rf in result_files:
@@ -764,7 +769,7 @@ class TestEvalRunResultJson:
     def test_result_json_profiles_numeric_metrics(self, eval_run_results, tmp_path):
         """Each profile entry contains numeric p_at_k, mrr, latency_ms."""
         _, results_dir = eval_run_results
-        result_files = list(results_dir.glob("*.json"))
+        result_files = _scenario_result_files(results_dir)
         assert result_files
 
         for rf in result_files:
@@ -781,7 +786,7 @@ class TestEvalRunResultJson:
     def test_result_json_comparison_values_are_numeric(self, eval_run_results, tmp_path):
         """comparison numeric fields are int or float."""
         _, results_dir = eval_run_results
-        result_files = list(results_dir.glob("*.json"))
+        result_files = _scenario_result_files(results_dir)
         assert result_files
 
         for rf in result_files:
