@@ -1,0 +1,9 @@
+# Process findings — bugfix-1112
+
+- [ ] `.claude/protocols/uni/uni-bugfix-protocol.md:379` — validator only posted the gate report as a GH comment; no file until post-gate commit c3014d96 → require writing and committing `product/features/{id}/reports/gate-bugfix-report.md` before posting; add the path at `.claude/agents/uni/uni-validator.md:235` and `:353`
+- [ ] `.claude/protocols/uni/uni-bugfix-protocol.md:311` — "Wait for T1 on HEAD" gives no mechanism; SM kept waiting after T1 had finished → watch the run with `gh run watch <id> --exit-status` via `run_in_background` and act on its notification
+- [ ] `.claude/protocols/uni/uni-primary-authority.md:65` — stall backstop can't tell a stall from a live grandchild (false firing, STALLS.md row 2) → SM's stop message lists live background child IDs; primary checks them before recording a firing
+- [ ] `.claude/protocols/uni/uni-primary-authority.md:65` — grandchild completion notices reach the primary, not the SM → primary forwards them verbatim with "continue from step X"; not recorded as a stall
+- [ ] `.claude/protocols/uni/uni-primary-authority.md:46-57` — SM and primary both appended to DECISIONS.md, duplicating D-012/D-013; `Decided-by` list omits `uni-scrum-master`, `uni-zero-bugfix` → primary is the sole writer; SM proposes rows in its escalation
+- [ ] `.claude/agents/uni/uni-scrum-master.md:102` — SM's first H-item escalation never reached the primary → escalation is the SM's final message for that turn alone, starting with a fixed `ESCALATION:` marker
+- [ ] `.claude/protocols/uni/uni-bugfix-protocol.md` (gate check set) — gate has no check for privileged commands in changed docs; `sudo chown` without `-h` passed (security finding 1, lesson #6335) → add a gate check: shell commands in changed docs that run as root are reviewed as code
