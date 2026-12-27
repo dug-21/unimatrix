@@ -1,3 +1,4 @@
+# canary nan-033 key: a comment, never merged to main
 [package]
 name = "unimatrix-core"
 version.workspace = true
