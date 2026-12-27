@@ -33,3 +33,4 @@ Only uni-architect creates, corrects, or deprecates ADRs, or edits this file. If
 | #6329 → #6376 (ADR-001) | corrected, decision unchanged | Point 6: the check does not cover the ID counter |
 | #6301 → #6375 (ADR-002) | corrected, decision unchanged | Points 1 and 5 and one consequence: ID limit of 2^62, entries read after the slot is taken; remaining gap is #1191 |
 | #2602 → #6377 (nan-007 ADR-001) | corrected, decision unchanged | `snapshot` also refuses project data directories |
+| #6377 → #6388 (nan-007 ADR-001) | corrected in bugfix-1182 retro, decision unchanged | Known gap: guard misses a project whose `vector/` is a link elsewhere (security finding 1, D-006); closed by #1190 |
