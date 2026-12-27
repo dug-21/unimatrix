@@ -5,8 +5,11 @@ Default seeds are constants so tests produce identical data across runs.
 Seeds are logged on failure via log_seed_on_failure().
 """
 
+import math
 import random
+import struct
 import sys
+from pathlib import Path
 from typing import Any
 
 
@@ -400,4 +403,52 @@ def log_seed_on_failure(seed: int, test_name: str):
     print(
         f"SEED FOR REPRODUCTION: {test_name} used seed={seed}",
         file=sys.stderr,
+    )
+
+
+def write_old_vector_index(vector_dir: Path, points: int, seed: int = 1119) -> None:
+    """Replace the saved index in `vector_dir` with one as an older version wrote it.
+
+    It has no `graph_revision` and no checksums, so the server rebuilds the graph in the
+    background after its start. The vectors are random unit vectors without links and belong
+    to no entry. The file headers come from the index that is there, which must not be empty.
+    """
+    rng = random.Random(seed)
+    graph_path = vector_dir / "unimatrix.hnsw.graph"
+    data_path = vector_dir / "unimatrix.hnsw.data"
+    graph, data = graph_path.read_bytes(), data_path.read_bytes()
+
+    # Header: marker, dump mode, M, level scale, layers, construction width (23 bytes), then
+    # point count, dimension, two texts with their length, and the number of layers.
+    fixed = 4 + 1 + 1 + 8 + 1 + 8
+    (dimension,) = struct.unpack_from("=Q", graph, fixed + 8)
+    end = fixed + 16
+    for _ in range(2):
+        end += 8 + struct.unpack_from("=Q", graph, end)[0]
+    layers = graph[end]
+    end += 1
+    layer_marker = graph[end:end + 4]
+    # The first layer that has a point shows the marker of a point.
+    position = end
+    while struct.unpack_from("=Q", graph, position + 4)[0] == 0:
+        position += 12
+    point_marker = graph[position + 12:position + 16]
+
+    new_graph = bytearray(graph[:fixed] + struct.pack("=Q", points) + graph[fixed + 8:end])
+    new_data = bytearray(data[:12])
+    for layer in range(layers):
+        new_graph += layer_marker + struct.pack("=Q", points if layer == 0 else 0)
+        for rank in range(points if layer == 0 else 0):
+            new_graph += point_marker + struct.pack("=QBi", rank, 0, rank)
+            new_graph += bytes(8 * layers)  # no links in any layer
+            vector = [rng.gauss(0, 1) for _ in range(dimension)]
+            length = math.sqrt(sum(value * value for value in vector))
+            new_data += data[12:16] + struct.pack("=QQ", rank, dimension * 4)
+            new_data += struct.pack(f"={dimension}f", *(value / length for value in vector))
+    new_graph += struct.pack("=QBi", 0, 0, 0)  # entry point
+
+    graph_path.write_bytes(new_graph)
+    data_path.write_bytes(new_data)
+    (vector_dir / "unimatrix-vector.meta").write_text(
+        f"basename=unimatrix\npoint_count={points}\ndimension={dimension}\nnext_data_id={points}\n"
     )

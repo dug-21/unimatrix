@@ -20,7 +20,7 @@ from harness.assertions import (
     get_result_text,
     read_observation_attribution,
 )
-from harness.generators import make_entries, make_correction_chain
+from harness.generators import make_entries, make_correction_chain, write_old_vector_index
 from harness.client import UnimatrixClient
 from harness.conftest import get_binary_path
 from harness.hook_client import UnimatrixHookClient
@@ -6007,3 +6007,202 @@ def test_context_retrieval_unaffected_by_attribution_columns(server):
     entry_id = extract_entry_id(store_resp)  # store succeeded and returned an id
     search_resp = server.context_search(unique, format="json")
     assert_search_contains(search_resp, entry_id)
+
+
+# === bugfix-1119: damaged vector index, first-tick re-embedding, rebuild status ===
+
+_INDEX_ENTRIES = [
+    "the billing export runs nightly and writes one parquet file for each customer",
+    "retry failed webhooks with exponential backoff and a random delay",
+    "database migrations must be reversible and tested on a copy of production",
+]
+
+
+def _vector_dir(project_dir):
+    from pathlib import Path
+
+    return Path(_compute_db_path_lifecycle(str(project_dir))).parent / "vector"
+
+
+def _start_server(project_dir, **env):
+    client = UnimatrixClient(get_binary_path(), project_dir=str(project_dir), extra_env=env)
+    try:
+        client.initialize()
+        client.wait_until_ready()
+    except Exception:
+        client.shutdown()
+        raise
+    return client
+
+
+def _stop_server(client):
+    """Stop by EOF, which saves the index; `shutdown()` can end in SIGKILL."""
+    client.close_stdin()
+    assert client.wait_exit() == 0, client.get_stderr()[-2000:]
+
+
+def _save_index(project_dir, contents):
+    """Store `contents` and stop the server, which saves the index. Returns the entry IDs."""
+    client = _start_server(project_dir)
+    try:
+        ids = [
+            extract_entry_id(client.context_store(
+                content, "testing", "convention", agent_id="human", format="json"
+            ))
+            for content in contents
+        ]
+        _stop_server(client)
+    finally:
+        client.shutdown()
+    return ids
+
+
+def _found_ids(client, query):
+    return [entry["id"] for entry in parse_entries(client.context_search(query, format="json"))]
+
+
+def _read_index_meta(vector_dir):
+    text = (vector_dir / "unimatrix-vector.meta").read_text()
+    return dict(line.split("=", 1) for line in text.splitlines())
+
+
+def _truncate_file(path):
+    path.write_bytes(path.read_bytes()[: path.stat().st_size // 2])
+
+
+def _set_huge_point_count(path):
+    raw = bytearray(path.read_bytes())
+    raw[23:31] = b"\xff" * 7 + b"\x7f"
+    path.write_bytes(raw)
+
+
+def _flip_sign_bit(path):
+    raw = bytearray(path.read_bytes())
+    raw[-1] ^= 0x80  # last component of the last vector
+    path.write_bytes(raw)
+
+
+@pytest.mark.parametrize(
+    "filename, damage",
+    [
+        ("unimatrix.hnsw.graph", _truncate_file),
+        ("unimatrix.hnsw.graph", _set_huge_point_count),
+        ("unimatrix.hnsw.data", _truncate_file),
+        ("unimatrix.hnsw.data", _flip_sign_bit),
+        ("unimatrix-vector.meta", lambda path: path.unlink()),
+    ],
+    ids=["graph_truncated", "graph_huge_count", "data_truncated", "data_bit_flip", "meta_missing"],
+)
+def test_damaged_vector_index_server_starts_empty_and_serves(tmp_path, filename, damage):
+    """GH#1119: the server starts on a damaged index, with an empty index, and serves."""
+    ids = _save_index(tmp_path, _INDEX_ENTRIES)
+    vector_dir = _vector_dir(tmp_path)
+    # Undamaged, the same project finds its entry: an empty result below is the damage.
+    client = _start_server(tmp_path)
+    try:
+        assert ids[0] in _found_ids(client, _INDEX_ENTRIES[0])
+        _stop_server(client)
+    finally:
+        client.shutdown()
+
+    damage(vector_dir / filename)
+
+    # The default tick interval is 15 minutes, so no maintenance repairs the index here.
+    client = _start_server(tmp_path)
+    try:
+        assert "failed to load vector index; booting empty" in client.get_stderr()
+        assert _found_ids(client, _INDEX_ENTRIES[0]) == []
+        assert parse_entry(client.context_get(ids[0], format="json"))["id"] == ids[0]
+        new = "rotate the signing keys of the release pipeline every ninety days"
+        new_id = extract_entry_id(client.context_store(
+            new, "testing", "convention", agent_id="human", format="json"
+        ))
+        assert _found_ids(client, new) == [new_id]
+        _stop_server(client)
+    finally:
+        client.shutdown()
+    assert "panicked" not in client.get_stderr()
+    # The mark survives a stop before the first tick.
+    assert _read_index_meta(vector_dir).get("reembed_pending") == "1"
+
+
+@pytest.mark.timeout(150)
+def test_damaged_vector_index_reembedded_and_saved_by_first_tick(tmp_path):
+    """GH#1119, #1118: the first tick embeds all entries again and saves the index.
+
+    There are more entries than the heal pass restores in one tick (20).
+    """
+    import hashlib
+
+    contents = [entry["content"] for entry in make_entries(35, seed=1119)]
+    ids = _save_index(tmp_path, contents)
+    # Storing a near duplicate returns the entry that is there already.
+    entry_count = len(set(ids))
+    assert entry_count > 20
+    vector_dir = _vector_dir(tmp_path)
+    files = {name: vector_dir / f"unimatrix.hnsw.{name}" for name in ("graph", "data")}
+    old_next_id = int(_read_index_meta(vector_dir)["next_data_id"])
+    _truncate_file(files["data"])
+
+    client = _start_server(tmp_path, UNIMATRIX_TICK_INTERVAL_SECS="30")
+    try:
+        assert _found_ids(client, contents[0]) == []
+        deadline = time.monotonic() + 60
+        while "graph compaction complete" not in client.get_stderr():
+            assert client.is_alive
+            assert time.monotonic() < deadline, "no re-embedding within the first tick"
+            time.sleep(0.5)
+        assert client.get_stderr().count("background tick starting") == 1
+
+        # Saved while the server runs, not only by the shutdown.
+        meta = _read_index_meta(vector_dir)
+        assert "reembed_pending" not in meta
+        assert int(meta["point_count"]) == entry_count
+        assert int(meta["next_data_id"]) >= old_next_id + entry_count, "data IDs were reused"
+        for name, path in files.items():
+            assert meta[f"{name}_sha256"] == hashlib.sha256(path.read_bytes()).hexdigest()
+        for entry_id, content in zip(ids, contents):
+            assert entry_id in _found_ids(client, content)
+    finally:
+        # A crash: the next start has only what the tick saved.
+        client._process.kill()
+        client.wait_exit()
+
+    client = _start_server(tmp_path)
+    try:
+        assert "failed to load vector index" not in client.get_stderr()
+        for entry_id, content in zip(ids, contents):
+            assert entry_id in _found_ids(client, content)
+    finally:
+        client.shutdown()
+
+
+@pytest.mark.timeout(150)
+def test_status_graph_rebuild_pending_until_old_graph_replaced(tmp_path):
+    """GH#1134: context_status shows that the graph of an older version is being rebuilt.
+
+    `graph_rebuild_error` needs a failing rebuild, which no saved index can cause: files that
+    would make it fail are rejected at the start. Unit tests cover its three formats.
+    """
+    _save_index(tmp_path, _INDEX_ENTRIES[:1])
+    write_old_vector_index(_vector_dir(tmp_path), points=8000)
+
+    client = _start_server(tmp_path)
+    try:
+        status = parse_status_report(client.context_status(agent_id="human", format="json"))
+        assert status["graph_rebuild_pending"] is True
+        assert "graph_rebuild_error" not in status
+        text = get_result_text(client.context_status(agent_id="human"))
+        assert "Graph rebuild: pending" in text
+
+        deadline = time.monotonic() + 90
+        while status["graph_rebuild_pending"]:
+            assert time.monotonic() < deadline, "the rebuild did not end"
+            time.sleep(1)
+            status = parse_status_report(client.context_status(agent_id="human", format="json"))
+        assert "graph_rebuild_error" not in status
+        assert "vector graph rebuilt" in client.get_stderr()
+        markdown = get_result_text(client.context_status(agent_id="human", format="markdown"))
+        assert "Graph rebuild: not needed" in markdown
+    finally:
+        client.shutdown()
