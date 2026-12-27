@@ -2,7 +2,7 @@
 
 const fs = require("fs");
 const path = require("path");
-const { execFileSync } = require("child_process");
+const { spawnSync } = require("child_process");
 const { resolveBinary } = require("./resolve-binary.js");
 const { supportsMode } = require("./platform-modes.js");
 const transport = require("./hook-client/transport-http.js");
@@ -488,6 +488,25 @@ function printSummary(actions, dryRun) {
 }
 
 /**
+ * Run the binary with captured output and return its stdout. Its stderr is passed
+ * through on success: the binary reports a corrected directory mode only once (#1154).
+ *
+ * @param {string} binaryPath
+ * @param {string[]} args
+ * @param {object} env
+ * @returns {string}
+ */
+function runBinary(binaryPath, args, env) {
+  const r = spawnSync(binaryPath, args, { stdio: "pipe", encoding: "utf8", env });
+  if (r.error) throw r.error;
+  if (r.status !== 0) {
+    throw new Error(r.stderr || "exited with " + (r.signal || "code " + r.status));
+  }
+  if (r.stderr) process.stderr.write(r.stderr);
+  return r.stdout;
+}
+
+/**
  * Deterministic, non-interactive, idempotent project wiring.
  * Configures MCP server, hooks, skills, and pre-creates the database.
  * Implemented in JavaScript per ADR-003.
@@ -564,15 +583,10 @@ async function init(options) {
   // Step 6: Pre-create database (exec Rust binary)
   if (!dryRun) {
     try {
-      execFileSync(binaryPath, ["--project-dir", projectRoot, "version"], {
-        stdio: "pipe",
-        env: binaryEnv,
-      });
+      runBinary(binaryPath, ["--project-dir", projectRoot, "version"], binaryEnv);
       actions.push("Database: pre-created at ~/.unimatrix/{hash}/");
     } catch (error) {
-      const stderr =
-        error.stderr ? error.stderr.toString() : error.message;
-      throw new Error("Database creation failed: " + stderr);
+      throw new Error("Database creation failed: " + error.message);
     }
   } else {
     actions.push(
@@ -584,16 +598,10 @@ async function init(options) {
   // Step 7: Validate binary
   if (!dryRun) {
     try {
-      const versionOutput = execFileSync(binaryPath, ["version"], {
-        stdio: "pipe",
-        encoding: "utf8",
-        env: binaryEnv,
-      }).trim();
+      const versionOutput = runBinary(binaryPath, ["version"], binaryEnv).trim();
       actions.push("Validation: " + versionOutput);
     } catch (error) {
-      const stderr =
-        error.stderr ? error.stderr.toString() : error.message;
-      throw new Error("Binary validation failed: " + stderr);
+      throw new Error("Binary validation failed: " + error.message);
     }
   } else {
     actions.push("[dry-run] Would validate binary via: unimatrix version");
