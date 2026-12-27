@@ -23,6 +23,7 @@ mod briefing;
 pub mod edges;
 mod edges_render;
 mod entries;
+mod graph_state;
 mod mutations;
 #[cfg(feature = "mcp-briefing")]
 mod retrospective;
@@ -987,16 +988,7 @@ mod tests {
             extraction_stats: None,
             coherence_by_source: Vec::new(),
             effectiveness: None,
-            // Graph Cohesion Metrics (col-029)
-            graph_connectivity_rate: 0.0,
-            isolated_entry_count: 0,
-            cross_category_edge_count: 0,
-            supports_edge_count: 0,
-            mean_entry_degree: 0.0,
-            inferred_edge_count: 0,
-            category_lifecycle: Vec::new(),    // crt-031
-            pending_cycle_reviews: Vec::new(), // crt-033
-            curation_health: None,             // crt-047
+            ..StatusReport::default()
         }
     }
 
@@ -1081,16 +1073,7 @@ mod tests {
             extraction_stats: None,
             coherence_by_source: Vec::new(),
             effectiveness: None,
-            // Graph Cohesion Metrics (col-029)
-            graph_connectivity_rate: 0.0,
-            isolated_entry_count: 0,
-            cross_category_edge_count: 0,
-            supports_edge_count: 0,
-            mean_entry_degree: 0.0,
-            inferred_edge_count: 0,
-            category_lifecycle: Vec::new(),    // crt-031
-            pending_cycle_reviews: Vec::new(), // crt-033
-            curation_health: None,             // crt-047
+            ..StatusReport::default()
         };
         let result = format_status_report(&report, ResponseFormat::Summary);
         let text = result_text(&result);
@@ -1345,16 +1328,7 @@ mod tests {
             extraction_stats: None,
             coherence_by_source: Vec::new(),
             effectiveness: None,
-            // Graph Cohesion Metrics (col-029)
-            graph_connectivity_rate: 0.0,
-            isolated_entry_count: 0,
-            cross_category_edge_count: 0,
-            supports_edge_count: 0,
-            mean_entry_degree: 0.0,
-            inferred_edge_count: 0,
-            category_lifecycle: Vec::new(),    // crt-031
-            pending_cycle_reviews: Vec::new(), // crt-033
-            curation_health: None,             // crt-047
+            ..StatusReport::default()
         };
 
         let result = format_status_report(&report, ResponseFormat::Summary);
@@ -1424,16 +1398,7 @@ mod tests {
             extraction_stats: None,
             coherence_by_source: Vec::new(),
             effectiveness: None,
-            // Graph Cohesion Metrics (col-029)
-            graph_connectivity_rate: 0.0,
-            isolated_entry_count: 0,
-            cross_category_edge_count: 0,
-            supports_edge_count: 0,
-            mean_entry_degree: 0.0,
-            inferred_edge_count: 0,
-            category_lifecycle: Vec::new(),    // crt-031
-            pending_cycle_reviews: Vec::new(), // crt-033
-            curation_health: None,             // crt-047
+            ..StatusReport::default()
         };
 
         let result = format_status_report(&report, ResponseFormat::Markdown);
@@ -1505,16 +1470,7 @@ mod tests {
             extraction_stats: None,
             coherence_by_source: Vec::new(),
             effectiveness: None,
-            // Graph Cohesion Metrics (col-029)
-            graph_connectivity_rate: 0.0,
-            isolated_entry_count: 0,
-            cross_category_edge_count: 0,
-            supports_edge_count: 0,
-            mean_entry_degree: 0.0,
-            inferred_edge_count: 0,
-            category_lifecycle: Vec::new(),    // crt-031
-            pending_cycle_reviews: Vec::new(), // crt-033
-            curation_health: None,             // crt-047
+            ..StatusReport::default()
         };
 
         let result = format_status_report(&report, ResponseFormat::Json);
@@ -1578,16 +1534,7 @@ mod tests {
             extraction_stats: None,
             coherence_by_source: Vec::new(),
             effectiveness: None,
-            // Graph Cohesion Metrics (col-029)
-            graph_connectivity_rate: 0.0,
-            isolated_entry_count: 0,
-            cross_category_edge_count: 0,
-            supports_edge_count: 0,
-            mean_entry_degree: 0.0,
-            inferred_edge_count: 0,
-            category_lifecycle: Vec::new(),    // crt-031
-            pending_cycle_reviews: Vec::new(), // crt-033
-            curation_health: None,             // crt-047
+            ..StatusReport::default()
         };
 
         let result = format_status_report(&report, ResponseFormat::Markdown);
@@ -1655,16 +1602,7 @@ mod tests {
             extraction_stats: None,
             coherence_by_source: Vec::new(),
             effectiveness: None,
-            // Graph Cohesion Metrics (col-029)
-            graph_connectivity_rate: 0.0,
-            isolated_entry_count: 0,
-            cross_category_edge_count: 0,
-            supports_edge_count: 0,
-            mean_entry_degree: 0.0,
-            inferred_edge_count: 0,
-            category_lifecycle: Vec::new(),    // crt-031
-            pending_cycle_reviews: Vec::new(), // crt-033
-            curation_health: None,             // crt-047
+            ..StatusReport::default()
         }
     }
 
@@ -1798,16 +1736,7 @@ mod tests {
             extraction_stats: None,
             coherence_by_source: Vec::new(),
             effectiveness: None,
-            // Graph Cohesion Metrics (col-029)
-            graph_connectivity_rate: 0.0,
-            isolated_entry_count: 0,
-            cross_category_edge_count: 0,
-            supports_edge_count: 0,
-            mean_entry_degree: 0.0,
-            inferred_edge_count: 0,
-            category_lifecycle: Vec::new(),    // crt-031
-            pending_cycle_reviews: Vec::new(), // crt-033
-            curation_health: None,             // crt-047
+            ..StatusReport::default()
         }
     }
 

@@ -1,12 +1,14 @@
 use std::collections::{HashMap, HashSet};
-use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, RwLock, RwLockReadGuard, RwLockWriteGuard};
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::{Arc, Mutex, OnceLock, RwLock, RwLockReadGuard, RwLockWriteGuard};
 
 use anndists::dist::DistDot;
 use hnsw_rs::prelude::*;
 use unimatrix_store::SqlxStore;
 
 use crate::config::VectorConfig;
+use crate::dump_check::MAX_SQUARED_NORM;
 use crate::error::{Result, VectorError};
 use crate::filter::EntryIdFilter;
 
@@ -22,16 +24,21 @@ pub struct SearchResult {
 }
 
 /// Internal bidirectional map between entry IDs and hnsw data IDs.
-struct IdMap {
+#[derive(Debug)]
+pub(crate) struct IdMap {
     data_to_entry: HashMap<u64, u64>,
     entry_to_data: HashMap<u64, u64>,
 }
 
 impl IdMap {
-    fn new() -> Self {
+    /// Pairs of `(entry_id, data_id)`; neither may repeat.
+    pub(crate) fn from_mappings(mappings: &[(u64, u64)]) -> Self {
         IdMap {
-            data_to_entry: HashMap::new(),
-            entry_to_data: HashMap::new(),
+            data_to_entry: mappings
+                .iter()
+                .map(|(entry, data)| (*data, *entry))
+                .collect(),
+            entry_to_data: mappings.iter().copied().collect(),
         }
     }
 
@@ -42,11 +49,27 @@ impl IdMap {
 
 pub(crate) type HnswGraph = Hnsw<'static, f32, DistDot>;
 
-/// The graph and its rebuild flag, behind one lock so that they always match.
+/// The graph and what is known about it, behind one lock so that they always match.
 pub(crate) struct GraphState {
     pub(crate) hnsw: HnswGraph,
     /// Built by an older `hnsw_rs`; `graph_rebuild` replaces it.
     pub(crate) outdated: bool,
+    /// Why the last rebuild failed. Only while `outdated`.
+    pub(crate) rebuild_error: Option<String>,
+    /// Only a compaction clears this; see `VectorIndex::reembed_pending`.
+    pub(crate) reembed_pending: bool,
+}
+
+impl GraphState {
+    /// A graph made by this version from new embeddings.
+    pub(crate) fn current(hnsw: HnswGraph) -> Self {
+        GraphState {
+            hnsw,
+            outdated: false,
+            rebuild_error: None,
+            reembed_pending: false,
+        }
+    }
 }
 
 /// An empty graph with the parameters of `config`.
@@ -70,25 +93,24 @@ pub struct VectorIndex {
     graph: RwLock<GraphState>,
     store: Arc<SqlxStore>,
     config: VectorConfig,
-    next_data_id: AtomicU64,
+    pub(crate) next_data_id: AtomicU64,
+    /// Never taken before the lock of `graph`.
     id_map: RwLock<IdMap>,
+    /// Held while the index is written to disk.
+    pub(crate) save_lock: Mutex<()>,
+    /// Where `save` writes; set at server start.
+    pub(crate) save_dir: OnceLock<PathBuf>,
+    /// Whether a compaction runs; see `start_compaction`.
+    pub(crate) compacting: AtomicBool,
 }
 
 impl VectorIndex {
-    /// Create a new empty vector index.
+    /// Create a new empty vector index whose data IDs start at 0.
     ///
-    /// The index starts in insert mode with zero vectors.
+    /// For a store that already has entries use [`VectorIndex::empty_for_store`].
     pub fn new(store: Arc<SqlxStore>, config: VectorConfig) -> Result<Self> {
-        Ok(VectorIndex {
-            graph: RwLock::new(GraphState {
-                hnsw: new_graph(&config),
-                outdated: false,
-            }),
-            store,
-            config,
-            next_data_id: AtomicU64::new(0),
-            id_map: RwLock::new(IdMap::new()),
-        })
+        let graph = GraphState::current(new_graph(&config));
+        Ok(Self::from_parts(graph, store, config, 0, Vec::new()))
     }
 
     /// Create a VectorIndex from pre-loaded components.
@@ -100,22 +122,15 @@ impl VectorIndex {
         next_data_id: u64,
         id_map_data: Vec<(u64, u64)>,
     ) -> Self {
-        let mut data_to_entry = HashMap::with_capacity(id_map_data.len());
-        let mut entry_to_data = HashMap::with_capacity(id_map_data.len());
-        for (entry_id, data_id) in id_map_data {
-            entry_to_data.insert(entry_id, data_id);
-            data_to_entry.insert(data_id, entry_id);
-        }
-
         VectorIndex {
             graph: RwLock::new(graph),
             store,
             config,
             next_data_id: AtomicU64::new(next_data_id),
-            id_map: RwLock::new(IdMap {
-                data_to_entry,
-                entry_to_data,
-            }),
+            id_map: RwLock::new(IdMap::from_mappings(&id_map_data)),
+            save_lock: Mutex::new(()),
+            save_dir: OnceLock::new(),
+            compacting: AtomicBool::new(false),
         }
     }
 
@@ -145,44 +160,34 @@ impl VectorIndex {
         Ok(())
     }
 
-    /// Insert a vector for the given entry ID.
+    /// Validate a vector that is about to be stored: dimension, finite values and length.
     ///
-    /// Validates embedding dimension and float values. Inserts into hnsw_rs,
-    /// writes to VECTOR_MAP, and updates the bidirectional IdMap.
+    /// `load` rejects a graph with a longer vector, because search panics on it.
+    pub(crate) fn validate_vector(&self, embedding: &[f32]) -> Result<()> {
+        self.validate_dimension(embedding)?;
+        self.validate_embedding(embedding)?;
+        let squared_norm: f64 = embedding.iter().map(|v| f64::from(*v).powi(2)).sum();
+        if squared_norm > MAX_SQUARED_NORM {
+            return Err(VectorError::InvalidEmbedding(format!(
+                "squared length {squared_norm} is above {MAX_SQUARED_NORM}"
+            )));
+        }
+        Ok(())
+    }
+
+    /// Insert a vector for the given entry ID, always under a new data ID.
+    ///
+    /// Writes to VECTOR_MAP, then inserts into hnsw_rs and the IdMap. A crash in between
+    /// leaves a mapping without a point, which `load` drops.
     ///
     /// If the entry already has a vector (re-embedding), the old point remains
     /// in hnsw_rs but is tracked as stale. VECTOR_MAP is overwritten with the
     /// new data ID.
     pub async fn insert(&self, entry_id: u64, embedding: &[f32]) -> Result<()> {
-        self.validate_dimension(embedding)?;
-        self.validate_embedding(embedding)?;
-
-        // Generate monotonic data ID
-        let data_id = self.next_data_id.fetch_add(1, Ordering::Relaxed);
-
-        // Insert into hnsw_rs (needs write lock only for insert_slice in practice,
-        // but hnsw_rs insert_slice takes &self so read lock would suffice for the
-        // insert call itself. However, we need consistent mode management.)
-        {
-            let hnsw = &self.graph_write().hnsw;
-            let data_vec = embedding.to_vec();
-            hnsw.insert_slice((&data_vec, data_id as usize));
-        }
-
-        // Write to VECTOR_MAP (crash-safe)
+        self.validate_vector(embedding)?;
+        let data_id = self.allocate_data_id();
         self.store.put_vector_mapping(entry_id, data_id).await?;
-
-        // Update IdMap
-        {
-            let mut id_map = self.id_map.write().unwrap_or_else(|e| e.into_inner());
-            if let Some(old_data_id) = id_map.entry_to_data.insert(entry_id, data_id) {
-                // Re-embedding: remove old reverse mapping so stale point is invisible
-                id_map.data_to_entry.remove(&old_data_id);
-            }
-            id_map.data_to_entry.insert(data_id, entry_id);
-        }
-
-        Ok(())
+        self.insert_hnsw_only(entry_id, data_id, embedding)
     }
 
     /// Search for the most similar vectors to the query embedding.
@@ -365,6 +370,15 @@ impl VectorIndex {
         self.graph.write().unwrap_or_else(|e| e.into_inner())
     }
 
+    pub(crate) fn id_map_write(&self) -> RwLockWriteGuard<'_, IdMap> {
+        self.id_map.write().unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// The store that holds VECTOR_MAP.
+    pub(crate) fn store(&self) -> &SqlxStore {
+        &self.store
+    }
+
     /// Get the current next_data_id value (for persistence dump).
     pub(crate) fn next_data_id_value(&self) -> u64 {
         self.next_data_id.load(Ordering::Relaxed)
@@ -374,64 +388,10 @@ impl VectorIndex {
     ///
     /// Used by the server's combined write transaction to write VECTOR_MAP
     /// in the same transaction as entry insert + audit (GH #14 fix).
-    /// The returned data_id is unique and monotonically increasing.
+    /// The returned data_id is monotonically increasing and never used again, also not
+    /// after a compaction or a restart (GH #1118).
     pub fn allocate_data_id(&self) -> u64 {
         self.next_data_id.fetch_add(1, Ordering::Relaxed)
-    }
-
-    /// Rebuild the HNSW graph from the provided active entry embeddings,
-    /// eliminating stale routing nodes. Uses build-new-then-swap (ADR-004).
-    ///
-    /// Steps:
-    /// 1. Build a new HNSW graph with sequential data_ids starting from 0
-    /// 2. Write VECTOR_MAP first (single transaction) -- if this fails, old graph untouched
-    /// 3. Atomically swap in-memory graph and IdMap
-    /// 4. Reset next_data_id
-    ///
-    /// Embeddings remain f32 (HNSW domain). The caller obtains embeddings
-    /// via the embed service and passes pre-computed pairs.
-    pub async fn compact(&self, embeddings: Vec<(u64, Vec<f32>)>) -> Result<()> {
-        // Step 1: Build new HNSW graph
-        let new_hnsw = new_graph(&self.config);
-
-        let mut new_data_to_entry = HashMap::with_capacity(embeddings.len());
-        let mut new_entry_to_data = HashMap::with_capacity(embeddings.len());
-        let mut vector_map_entries = Vec::with_capacity(embeddings.len());
-
-        for (idx, (entry_id, embedding)) in embeddings.iter().enumerate() {
-            let data_id = idx as u64;
-            self.validate_dimension(embedding)?;
-            self.validate_embedding(embedding)?;
-            new_hnsw.insert_slice((embedding, data_id as usize));
-            new_data_to_entry.insert(data_id, *entry_id);
-            new_entry_to_data.insert(*entry_id, data_id);
-            vector_map_entries.push((*entry_id, data_id));
-        }
-
-        // Step 2: Write VECTOR_MAP first (ADR-004: VECTOR_MAP-first ordering)
-        // If this fails, return error -- old graph untouched
-        self.store.rewrite_vector_map(&vector_map_entries).await?;
-
-        // Step 3: Atomic in-memory swap
-        {
-            let mut graph = self.graph_write();
-            let mut id_map = self.id_map.write().unwrap_or_else(|e| e.into_inner());
-            // Clearing the flag makes a rebuild of the replaced graph discard its result.
-            *graph = GraphState {
-                hnsw: new_hnsw,
-                outdated: false,
-            };
-            *id_map = IdMap {
-                data_to_entry: new_data_to_entry,
-                entry_to_data: new_entry_to_data,
-            };
-        }
-
-        // Step 4: Reset next_data_id
-        self.next_data_id
-            .store(embeddings.len() as u64, Ordering::Relaxed);
-
-        Ok(())
     }
 
     /// Remove an entry from the IdMap, marking its HNSW point stale.
@@ -458,25 +418,18 @@ impl VectorIndex {
     /// Skips the VECTOR_MAP write (caller already wrote it in a combined
     /// transaction). The `data_id` must have been allocated via [`allocate_data_id`].
     pub fn insert_hnsw_only(&self, entry_id: u64, data_id: u64, embedding: &[f32]) -> Result<()> {
-        self.validate_dimension(embedding)?;
-        self.validate_embedding(embedding)?;
+        self.validate_vector(embedding)?;
 
-        // Insert into hnsw_rs
-        {
-            let hnsw = &self.graph_write().hnsw;
-            let data_vec = embedding.to_vec();
-            hnsw.insert_slice((&data_vec, data_id as usize));
+        // Both under the graph lock: a compaction in between would leave the entry mapped to
+        // a point that the new graph does not have.
+        let graph = self.graph_write();
+        graph.hnsw.insert_slice((embedding, data_id as usize));
+        let mut id_map = self.id_map_write();
+        if let Some(old_data_id) = id_map.entry_to_data.insert(entry_id, data_id) {
+            // Re-embedding: remove old reverse mapping so stale point is invisible
+            id_map.data_to_entry.remove(&old_data_id);
         }
-
-        // Update IdMap (no VECTOR_MAP write)
-        {
-            let mut id_map = self.id_map.write().unwrap_or_else(|e| e.into_inner());
-            if let Some(old_data_id) = id_map.entry_to_data.insert(entry_id, data_id) {
-                id_map.data_to_entry.remove(&old_data_id);
-            }
-            id_map.data_to_entry.insert(data_id, entry_id);
-        }
-
+        id_map.data_to_entry.insert(data_id, entry_id);
         Ok(())
     }
 }

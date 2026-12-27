@@ -8,6 +8,7 @@
 //! a SIGKILL mid-dump leaves. Asserts `Ok` with an empty index, not `Err`.
 
 use std::collections::HashSet;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use unimatrix_core::{VectorConfig, VectorIndex};
@@ -20,6 +21,7 @@ use unimatrix_server::infra::embed_handle::EmbedServiceHandle;
 use unimatrix_server::infra::nli_handle::NliServiceHandle;
 use unimatrix_server::infra::rayon_pool::RayonPool;
 use unimatrix_server::infra::transcript_activity::SignatureScanner;
+use unimatrix_server::server::UnimatrixServer;
 use unimatrix_store::{NewEntry, PoolConfig, SqlxStore, Status};
 
 use super::{PROJECT_DB_NAME, PROJECT_VECTOR_DIR, build_project_server};
@@ -49,14 +51,10 @@ fn det_embedding(text: &str) -> Vec<f32> {
     v
 }
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn test_build_project_server_torn_dump_boots_empty_not_err() {
-    let base = tempfile::TempDir::new().unwrap();
-    let base_path = base.path();
-    let slug = ProjectSlug::try_from("alpha").expect("valid slug");
-
+/// A slug with four entries and a dumped index. Returns its vector dir.
+async fn seed_slug(base: &Path, slug: &ProjectSlug) -> PathBuf {
     // The slug's store must already exist (build_project_server never creates it).
-    let slug_dir = base_path.join(slug.as_str());
+    let slug_dir = base.join(slug.as_str());
     let db_path = slug_dir.join(PROJECT_DB_NAME);
     let vector_dir = slug_dir.join(PROJECT_VECTOR_DIR);
     std::fs::create_dir_all(&vector_dir).unwrap();
@@ -91,20 +89,12 @@ async fn test_build_project_server_torn_dump_boots_empty_not_err() {
             .expect("insert vector");
     }
     index.dump(&vector_dir).expect("dump");
-    drop(index);
+    vector_dir
+}
 
-    // TORN DUMP: meta claims point_count > 0 but the graph file is gone (the
-    // exact SIGKILL-mid-dump artifact). Load would Err on this set.
-    let meta = std::fs::read_to_string(vector_dir.join("unimatrix-vector.meta")).unwrap();
-    assert!(
-        meta.contains("point_count=4"),
-        "precondition: meta claims a non-empty index"
-    );
-    std::fs::remove_file(vector_dir.join("unimatrix.hnsw.graph")).expect("delete graph");
-    assert!(vector_dir.join("unimatrix-vector.meta").exists());
-
-    // Drive the real boot path. With Item 1, this returns Ok (empty index +
-    // warn), NOT Err — graceful degradation (Architectural Principle 5).
+/// Drive the real boot path of one slug. With Item 1, a damaged dump gives an empty index
+/// and a warning, NOT `Err` — graceful degradation (Architectural Principle 5).
+async fn boot(base: &Path, slug: &ProjectSlug) -> UnimatrixServer {
     let embed_handle = EmbedServiceHandle::new();
     let rayon_pool = Arc::new(RayonPool::new(1, "test-pool").expect("rayon pool"));
     let nli_handle = NliServiceHandle::new();
@@ -120,9 +110,9 @@ async fn test_build_project_server_torn_dump_boots_empty_not_err() {
     let signal_class_names = Arc::new(Vec::<String>::new());
     let signature_scanner = Arc::new(SignatureScanner::empty());
 
-    let result = build_project_server(
-        base_path,
-        &slug,
+    build_project_server(
+        base,
+        slug,
         &embed_handle,
         true, // permissive
         None, // instructions
@@ -140,12 +130,53 @@ async fn test_build_project_server_torn_dump_boots_empty_not_err() {
         &signal_class_names,
         &signature_scanner,
     )
-    .await;
+    .await
+    .expect("a damaged per-slug dump must NOT hard-abort boot (GH-824 Item 1)")
+    .server
+}
 
-    let input = result.expect("torn per-slug dump must NOT hard-abort boot (GH-824 Item 1)");
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn test_build_project_server_torn_dump_boots_empty_not_err() {
+    let base = tempfile::TempDir::new().unwrap();
+    let slug = ProjectSlug::try_from("alpha").expect("valid slug");
+    let vector_dir = seed_slug(base.path(), &slug).await;
+
+    // TORN DUMP: meta claims point_count > 0 but the graph file is gone (the
+    // exact SIGKILL-mid-dump artifact). Load would Err on this set.
+    let meta = std::fs::read_to_string(vector_dir.join("unimatrix-vector.meta")).unwrap();
+    assert!(
+        meta.contains("point_count=4"),
+        "precondition: meta claims a non-empty index"
+    );
+    std::fs::remove_file(vector_dir.join("unimatrix.hnsw.graph")).expect("delete graph");
+    assert!(vector_dir.join("unimatrix-vector.meta").exists());
+
+    let server = boot(base.path(), &slug).await;
     assert_eq!(
-        input.server.vector_index().point_count(),
+        server.vector_index().point_count(),
         0,
         "torn dump must degrade to an EMPTY per-slug index, not Err"
     );
+}
+
+/// Several projects in one process: a damaged index of one (GH #1119: `hnsw_rs` ends the
+/// process on a short data file) leaves the others alone.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn test_damaged_index_of_one_project_does_not_affect_others() {
+    let base = tempfile::TempDir::new().unwrap();
+    let slugs = ["alpha", "beta", "gamma"].map(|s| ProjectSlug::try_from(s).expect("valid slug"));
+    let mut dirs = Vec::new();
+    for slug in &slugs {
+        dirs.push(seed_slug(base.path(), slug).await);
+    }
+    let data = dirs[1].join("unimatrix.hnsw.data");
+    let bytes = std::fs::read(&data).unwrap();
+    std::fs::write(&data, &bytes[..bytes.len() / 2]).unwrap();
+
+    for (slug, (points, pending)) in slugs.iter().zip([(4, false), (0, true), (4, false)]) {
+        let server = boot(base.path(), slug).await;
+        let index = server.vector_index();
+        assert_eq!(index.point_count(), points, "{slug:?}");
+        assert_eq!(index.reembed_pending(), pending, "{slug:?}");
+    }
 }

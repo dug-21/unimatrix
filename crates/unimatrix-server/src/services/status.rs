@@ -32,6 +32,10 @@ use crate::services::contradiction_cache::ContradictionScanCacheHandle;
 use crate::services::curation_health;
 use unimatrix_store::cycle_review_index::CycleReviewRecord;
 
+/// Compaction step of `run_maintenance`; a child module because it uses private fields.
+#[path = "index_compaction.rs"]
+mod index_compaction;
+
 /// Minimum number of voted entries required for empirical Bayesian prior estimation.
 ///
 /// Below this threshold, cold-start defaults (alpha0=3.0, beta0=3.0) are used.
@@ -567,6 +571,7 @@ impl StatusService {
             confidence_refreshed_count: 0,
             graph_stale_ratio: 0.0,
             graph_compacted: false,
+            graph_rebuild: Default::default(),
             // Graph Cohesion Metrics (col-029) — populated later in Phase 5
             graph_connectivity_rate: 0.0,
             isolated_entry_count: 0,
@@ -711,6 +716,7 @@ impl StatusService {
         report.graph_quality_score =
             coherence::graph_quality_score(graph_stale_count, graph_point_count);
         report.graph_stale_ratio = graph_stale_ratio;
+        report.graph_rebuild = self.vector_index.rebuild_status().into();
 
         // Graph cohesion metrics (col-029)
         // ADR-003: read_pool() — WAL snapshot semantics intentional, bounded staleness accepted.
@@ -1006,7 +1012,7 @@ impl StatusService {
     /// 1. Co-access stale pair cleanup
     /// 2. Confidence refresh (batch 500, 200ms wall-clock guard — crt-019)
     ///    2b. Empirical prior + spread computation (crt-019)
-    /// 3. Graph compaction (if stale ratio > trigger)
+    /// 3. Graph compaction (if stale ratio > trigger, or `VectorIndex::reembed_pending`)
     /// 4. Cycle-based activity GC (crt-036: replaces 60-day DELETE)
     ///    4f. audit_log time-based GC
     /// 5. Stale session sweep + signal processing
@@ -1087,7 +1093,7 @@ impl StatusService {
         // Sub-case B: entries with embedding_dim > 0 but absent from VectorIndex
         //   (restored-then-pruned race; handled by the VectorIndex::contains check below).
         //
-        // Write order: embed → insert_hnsw_only → UPDATE embedding_dim.
+        // Write order: embed → VECTOR_MAP → HNSW → UPDATE embedding_dim.
         // The DB write is the confirmation step. A crash between HNSW insert and the
         // UPDATE leaves embedding_dim = 0, causing the next tick to re-embed (idempotent).
         //
@@ -1176,28 +1182,9 @@ impl StatusService {
                             let embedding = unimatrix_embed::l2_normalized(&adapted);
                             let dim = embedding.len() as u16;
 
-                            // Get or allocate data_id
-                            let data_id = match self.store.get_vector_mapping(*entry_id).await {
-                                Ok(Some(existing)) => existing,
-                                _ => {
-                                    // No VECTOR_MAP row: allocate and write one
-                                    let new_id = self.vector_index.allocate_data_id();
-                                    if let Err(e) =
-                                        self.store.put_vector_mapping(*entry_id, new_id).await
-                                    {
-                                        tracing::warn!(entry_id, error = %e, "heal pass: put_vector_mapping failed");
-                                        continue;
-                                    }
-                                    new_id
-                                }
-                            };
-
-                            // HNSW insert
-                            if let Err(e) = self
-                                .vector_index
-                                .insert_hnsw_only(*entry_id, data_id, &embedding)
-                            {
-                                tracing::warn!(entry_id, error = %e, "heal pass: insert_hnsw_only failed");
+                            // VECTOR_MAP row and HNSW insert, always under a new data ID (#1118)
+                            if let Err(e) = self.vector_index.insert(*entry_id, &embedding).await {
+                                tracing::warn!(entry_id, error = %e, "heal pass: insert failed");
                                 continue;
                             }
 
@@ -1358,46 +1345,11 @@ impl StatusService {
             );
         }
 
-        // 3. Graph compaction (if stale ratio > trigger)
-        let mut graph_compacted = false;
-        if report.graph_stale_ratio > coherence::DEFAULT_STALE_RATIO_TRIGGER
-            && let Ok(adapter) = self.embed_service.get_adapter().await
-        {
-            let pairs: Vec<(String, String)> = active_entries
-                .iter()
-                .map(|e| (e.title.clone(), e.content.clone()))
-                .collect();
-
-            match adapter.embed_entries(&pairs) {
-                Ok(embeddings) => {
-                    let compact_input: Vec<(u64, Vec<f32>)> = active_entries
-                        .iter()
-                        .zip(embeddings)
-                        .map(|(entry, raw_emb)| {
-                            let adapted = self.adapt_service.adapt_embedding(
-                                &raw_emb,
-                                Some(&entry.category),
-                                Some(&entry.topic),
-                            );
-                            (entry.id, unimatrix_embed::l2_normalized(&adapted))
-                        })
-                        .collect();
-
-                    match self.vector_index.compact(compact_input).await {
-                        Ok(()) => {
-                            report.graph_compacted = true;
-                            graph_compacted = true;
-                        }
-                        Err(e) => {
-                            tracing::warn!("graph compaction failed: {e}");
-                        }
-                    }
-                }
-                Err(e) => {
-                    tracing::warn!("re-embedding for compaction failed: {e}");
-                }
-            }
-        }
+        // 3. Graph compaction (if stale ratio > trigger, or the saved index was not trusted)
+        let graph_compacted = (report.graph_stale_ratio > coherence::DEFAULT_STALE_RATIO_TRIGGER
+            || self.vector_index.reembed_pending())
+            && self.compact_index(active_entries).await;
+        report.graph_compacted = graph_compacted;
 
         // 4. Cycle-based activity GC (crt-036: replaces 60-day DELETE)
         'gc_cycle_block: {
@@ -2446,7 +2398,14 @@ pub(crate) mod bugfix_444_tests {
         store: &Arc<Store>,
         vector_index: Arc<VectorIndex>,
     ) -> StatusService {
-        let embed_service = EmbedServiceHandle::new();
+        make_status_service_with_embed(store, vector_index, EmbedServiceHandle::new())
+    }
+
+    pub(crate) fn make_status_service_with_embed(
+        store: &Arc<Store>,
+        vector_index: Arc<VectorIndex>,
+        embed_service: Arc<EmbedServiceHandle>,
+    ) -> StatusService {
         let adapt_service = Arc::new(AdaptationService::new(
             unimatrix_adapt::AdaptConfig::default(),
         ));
@@ -2474,7 +2433,7 @@ pub(crate) mod bugfix_444_tests {
         )
     }
 
-    async fn open_store(dir: &tempfile::TempDir) -> Arc<Store> {
+    pub(crate) async fn open_store(dir: &tempfile::TempDir) -> Arc<Store> {
         Arc::new(
             Store::open(
                 &dir.path().join("test.db"),
@@ -2485,7 +2444,7 @@ pub(crate) mod bugfix_444_tests {
         )
     }
 
-    fn make_inference_config_batch(n: usize) -> InferenceConfig {
+    pub(crate) fn make_inference_config_batch(n: usize) -> InferenceConfig {
         InferenceConfig {
             heal_pass_batch_size: n,
             ..InferenceConfig::default()
@@ -2547,30 +2506,7 @@ pub(crate) mod bugfix_444_tests {
         embed_service
             .set_ready_with_provider(Arc::new(HealTestProvider))
             .await;
-        let adapt_service = Arc::new(AdaptationService::new(
-            unimatrix_adapt::AdaptConfig::default(),
-        ));
-        let confidence_state = Arc::new(std::sync::RwLock::new(ConfidenceState::default()));
-        let contradiction_cache = new_contradiction_cache_handle();
-        let test_rayon_pool = Arc::new(
-            crate::infra::rayon_pool::RayonPool::new(1, "test_pool").expect("test rayon pool"),
-        );
-        let observation_registry =
-            Arc::new(unimatrix_observe::domain::DomainPackRegistry::with_builtin_claude_code());
-        let confidence_params = Arc::new(unimatrix_engine::confidence::ConfidenceParams::default());
-        let category_allowlist = Arc::new(crate::infra::categories::CategoryAllowlist::new());
-        StatusService::new(
-            Arc::clone(store),
-            vector_index,
-            embed_service,
-            adapt_service,
-            confidence_state,
-            confidence_params,
-            contradiction_cache,
-            test_rayon_pool,
-            observation_registry,
-            category_allowlist,
-        )
+        make_status_service_with_embed(store, vector_index, embed_service)
     }
 
     /// GH-824 Test 3 (HARD ACCEPTANCE): per-slug heal-after-degrade.
@@ -2668,7 +2604,7 @@ pub(crate) mod bugfix_444_tests {
         }
     }
 
-    async fn run_maintenance_simple(
+    pub(crate) async fn run_maintenance_simple(
         svc: &StatusService,
         store: &Arc<Store>,
         inference_config: &InferenceConfig,

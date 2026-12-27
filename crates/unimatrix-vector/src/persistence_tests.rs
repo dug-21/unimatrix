@@ -1,7 +1,10 @@
 //! Tests of `persistence.rs`, declared there via `#[path]`.
 
 use super::*;
-use crate::test_helpers::{TestVectorIndex, random_normalized_embedding, seed_vectors};
+use crate::test_helpers::{
+    TestVectorIndex, random_normalized_embedding, remove_checksums, remove_graph_revision,
+    seed_vectors, seeded_unit_vectors,
+};
 
 // -- AC-09: Dump Produces Index Files --
 
@@ -506,4 +509,129 @@ async fn test_new_index_with_existing_vector_map() {
 
     // VECTOR_MAP still has old entries
     assert!(tvi.store().get_vector_mapping(1).await.unwrap().is_some());
+}
+
+// -- GH #1119: re-embedding of files that cannot be trusted --
+
+/// The flag of an older file outlives a shutdown before the first maintenance tick, which
+/// writes checksums, and a graph rebuild. Only a compaction clears it.
+#[tokio::test]
+async fn test_reembed_pending_survives_dump_until_compaction() {
+    let tvi = TestVectorIndex::new().await;
+    let vectors = seeded_unit_vectors(41, 20, 384);
+    let entries: Vec<(u64, Vec<f32>)> = (1..).zip(vectors).collect();
+    for (id, vector) in &entries {
+        tvi.vi().insert(*id, vector).await.unwrap();
+    }
+    let dump_dir = tvi.dir().join("index");
+    let load = async || {
+        let store = tvi.store().clone();
+        let index = VectorIndex::load(store, VectorConfig::default(), &dump_dir).await;
+        Arc::new(index.unwrap())
+    };
+    tvi.vi().dump(&dump_dir).unwrap();
+    assert!(!load().await.reembed_pending(), "written with checksums");
+    remove_checksums(&dump_dir);
+    remove_graph_revision(&dump_dir);
+
+    for _ in 0..2 {
+        let index = load().await;
+        assert!(index.reembed_pending());
+        index.rebuild_blocking();
+        assert!(!index.needs_rebuild());
+        index.dump(&dump_dir).unwrap();
+        let meta = std::fs::read_to_string(dump_dir.join("unimatrix-vector.meta")).unwrap();
+        assert!(meta.contains("graph_sha256="), "{meta}");
+    }
+
+    let index = load().await;
+    index.compact(entries).await.unwrap();
+    assert!(!index.reembed_pending());
+    index.dump(&dump_dir).unwrap();
+    assert!(!load().await.reembed_pending());
+}
+
+/// The same for an index that started empty because its files were rejected.
+#[tokio::test]
+async fn test_reembed_pending_survives_empty_dump() {
+    let tvi = TestVectorIndex::new().await;
+    let dump_dir = tvi.dir().join("index");
+    tvi.vi().request_reembed();
+    tvi.vi().dump(&dump_dir).unwrap();
+
+    let load = || VectorIndex::load(tvi.store().clone(), VectorConfig::default(), &dump_dir);
+    let index = load().await.unwrap();
+    assert!(index.reembed_pending());
+    // Some entries are healed before the next shutdown.
+    index
+        .insert(1, &random_normalized_embedding(384))
+        .await
+        .unwrap();
+    index.dump(&dump_dir).unwrap();
+    assert!(load().await.unwrap().reembed_pending());
+}
+
+/// Maintenance saves after a compaction while a shutdown saves too.
+#[tokio::test]
+async fn test_concurrent_dumps_publish_a_complete_set() {
+    let tvi = TestVectorIndex::new().await;
+    seed_vectors(tvi.vi(), tvi.store(), 30).await;
+    let dump_dir = tvi.dir().join("index");
+    std::thread::scope(|scope| {
+        for _ in 0..4 {
+            scope.spawn(|| {
+                for _ in 0..5 {
+                    tvi.vi().dump(&dump_dir).unwrap();
+                }
+            });
+        }
+    });
+    let loaded = VectorIndex::load(tvi.store().clone(), VectorConfig::default(), &dump_dir).await;
+    assert_eq!(loaded.unwrap().point_count(), 30);
+    assert_eq!(std::fs::read_dir(&dump_dir).unwrap().count(), 3);
+}
+
+#[tokio::test]
+async fn test_rejected_dump_keeps_previous_files() {
+    let tvi = TestVectorIndex::new().await;
+    seed_vectors(tvi.vi(), tvi.store(), 10).await;
+    let dump_dir = tvi.dir().join("index");
+    tvi.vi().dump(&dump_dir).unwrap();
+    // `insert` would reject this vector.
+    let too_long = vec![1.0f32; 384];
+    let graph = crate::index::new_graph(tvi.vi().config());
+    graph.insert_slice((&too_long, 0));
+    tvi.vi().graph_write().hnsw = graph;
+
+    assert!(tvi.vi().dump(&dump_dir).is_err());
+
+    assert_eq!(std::fs::read_dir(&dump_dir).unwrap().count(), 3);
+    let loaded = VectorIndex::load(tvi.store().clone(), VectorConfig::default(), &dump_dir).await;
+    assert_eq!(loaded.unwrap().point_count(), 10);
+}
+
+/// Saves before GH #826 could add a number to the file names.
+#[tokio::test]
+async fn test_load_numbered_basename() {
+    let tvi = TestVectorIndex::new().await;
+    seed_vectors(tvi.vi(), tvi.store(), 10).await;
+    let dump_dir = tvi.dir().join("index");
+    tvi.vi().dump(&dump_dir).unwrap();
+    for file in ["graph", "data"] {
+        std::fs::rename(
+            dump_dir.join(format!("unimatrix.hnsw.{file}")),
+            dump_dir.join(format!("unimatrix-1234.hnsw.{file}")),
+        )
+        .unwrap();
+    }
+    let meta_path = dump_dir.join("unimatrix-vector.meta");
+    let meta = std::fs::read_to_string(&meta_path).unwrap();
+    let load = || VectorIndex::load(tvi.store().clone(), VectorConfig::default(), &dump_dir);
+
+    let numbered = meta.replace("basename=unimatrix", "basename=unimatrix-1234");
+    std::fs::write(&meta_path, numbered).unwrap();
+    assert_eq!(load().await.unwrap().point_count(), 10);
+    let outside = meta.replace("basename=unimatrix", "basename=../index/unimatrix-1234");
+    std::fs::write(&meta_path, outside).unwrap();
+    assert!(load().await.is_err());
 }

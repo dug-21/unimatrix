@@ -102,16 +102,48 @@ pub fn seeded_unit_vectors(seed: u64, count: usize, dim: usize) -> Vec<Vec<f32>>
     (0..count).map(|_| unit_vector()).collect()
 }
 
-/// Make a dumped index look as if an older version wrote it: loading it flags the graph.
+/// Make a dumped index look as if a version before `hnsw_rs` 0.3.5 wrote it: loading it
+/// flags the graph.
 pub fn remove_graph_revision(dump_dir: &Path) {
+    remove_metadata(dump_dir, &["graph_revision="]);
+}
+
+/// Make a dumped index look as if a version without checksums wrote it.
+pub fn remove_checksums(dump_dir: &Path) {
+    remove_metadata(dump_dir, &["graph_sha256=", "data_sha256="]);
+}
+
+fn remove_metadata(dump_dir: &Path, prefixes: &[&str]) {
     let meta = dump_dir.join("unimatrix-vector.meta");
     let content = std::fs::read_to_string(&meta).expect("read metadata");
-    let kept: Vec<&str> = content
+    let (removed, kept): (Vec<&str>, Vec<&str>) = content
         .lines()
-        .filter(|line| !line.starts_with("graph_revision="))
-        .collect();
-    assert_ne!(kept.len(), content.lines().count(), "no graph_revision");
+        .partition(|line| prefixes.iter().any(|prefix| line.starts_with(prefix)));
+    assert_eq!(
+        removed.len(),
+        prefixes.len(),
+        "{prefixes:?} not in {content}"
+    );
     std::fs::write(&meta, kept.join("\n")).expect("write metadata");
+}
+
+/// The entries of `expected` that the index holds under the vector of another entry.
+///
+/// Entries that it does not hold are not listed: maintenance finds those by `contains()`.
+pub fn wrong_entries(index: &VectorIndex, expected: &[(u64, Vec<f32>)]) -> Vec<u64> {
+    let is_wrong = |(entry, vector): &&(u64, Vec<f32>)| {
+        let hits = index.search(vector, 1, 200).expect("search");
+        let nearest_is_other = hits
+            .first()
+            .is_some_and(|hit| hit.similarity > 0.999 && hit.entry_id != *entry);
+        let held = index.contains(*entry);
+        nearest_is_other || (held && index.get_embedding(*entry).as_ref() != Some(vector))
+    };
+    expected
+        .iter()
+        .filter(is_wrong)
+        .map(|(entry, _)| *entry)
+        .collect()
 }
 
 /// Holds back every graph rebuild in this process until it is dropped.

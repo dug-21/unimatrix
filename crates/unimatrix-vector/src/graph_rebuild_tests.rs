@@ -223,7 +223,11 @@ async fn test_dump_writes_marker_only_after_swap() {
     let (rebuilt, seen) = build_replacement(&flagged.index);
     assert!(!has_marker(&flagged.dump("during")));
 
+    flagged
+        .index
+        .set_rebuild_error("earlier failure".to_string());
     flagged.index.swap_graph(rebuilt, seen).unwrap();
+    assert_eq!(flagged.index.rebuild_status(), (false, None));
     assert!(has_marker(&flagged.dump("after")));
 }
 
@@ -241,6 +245,7 @@ async fn test_bad_vector_keeps_old_graph() {
             graph.insert_slice((&bad, 0));
             index.graph_write().hnsw = graph;
         }
+        assert_eq!(index.rebuild_status(), (true, None));
 
         assert_eq!(
             rebuild_gated(&Arc::downgrade(index)),
@@ -249,9 +254,19 @@ async fn test_bad_vector_keeps_old_graph() {
             bad.len()
         );
 
-        assert!(index.needs_rebuild());
         assert_eq!(index.point_count(), 1);
-        assert!(!has_marker(&flagged.dump("after")));
+        let (pending, error) = index.rebuild_status();
+        assert!(pending);
+        let error = error.expect("the failure is visible (GH #1134)");
+        assert!(
+            error.contains("NaN at index 3") || error.contains("expected 16, got 15"),
+            "{error}"
+        );
+        // Such a graph would not load, so it is not saved (GH #1119).
+        assert!(index.dump(&flagged.dir.path().join("after")).is_err());
+
+        index.compact(vec![(0, vectors[0].clone())]).await.unwrap();
+        assert_eq!(index.rebuild_status(), (false, None));
     }
 }
 
@@ -290,7 +305,8 @@ async fn test_panic_in_rebuild_keeps_old_graph() {
     let index = Arc::new(loaded.unwrap());
 
     assert_eq!(rebuild_gated(&Arc::downgrade(&index)), Outcome::Failed);
-    assert!(index.needs_rebuild());
+    let expected = "the rebuild panicked; see the server log".to_string();
+    assert_eq!(index.rebuild_status(), (true, Some(expected)));
     let all: Vec<u64> = (0..20).collect();
     assert_eq!(missing(&index, &vectors[0], &all), Vec::<u64>::new());
 }

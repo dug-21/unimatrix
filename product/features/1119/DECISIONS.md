@@ -1,0 +1,16 @@
+# DECISIONS — bugfix-1119 (bundles #1118, #1134)
+
+| ID | Phase | Question | Decision | Decided-by | Source | Rationale |
+|----|-------|----------|----------|------------|--------|-----------|
+| D-001 | kickoff | Scope of session | Fix #1119 with #1118 and #1134 in one branch/PR, worktree `.claude/worktrees/bugfix-1119` | human | — | Human request at kickoff |
+| D-002 | discovery | #1119 approach | Check the files before loading them instead of patching hnsw_rs: validate graph and data files up front (e.g. size/structure check) so bad input returns Err before reaching hnsw_rs | human | — | Human guidance, relayed by coordinator |
+| D-003 | discovery | #1119 acceptance bar | Capability N7 done_when: a damage test over graph and data files; every damage variant reaches the boot fallback (empty index + heal), with zero panics, zero process exits, zero aborts | human | capability N7 | Human guidance, relayed by coordinator |
+| D-004 | diagnosis | Approve diagnosis + design (architect B1–B7, reviewer N1 + correction) | Approved | human | — | Human approved diagnosis checkpoint as recommended |
+| D-005 | diagnosis | Add SHA-256 of both index files to unimatrix-vector.meta | Yes | human | D-003 | Size/structure check alone cannot meet D-003 |
+| D-006 | diagnosis | D-003 gap for pre-checksum index files (small value-changing flips accepted) | Accepted (H4/H7); gap closes when one-time re-embed saves checksummed files | human | D-003 | Rejecting them would empty every index on upgrade |
+| D-007 | diagnosis | Check-to-read race (file change / read error) can still exit process | Accepted (H4) | human | — | Narrow window |
+| D-008 | diagnosis | Save after compaction + one-time per-project re-embed after upgrade (persisted flag) | Yes | human | — | Also repairs already-damaged indexes |
+| D-009 | diagnosis | Re-embed a rejected index on first tick instead of ~34h heal | Yes (H2; overlaps #827 — note on #827) | human | — | Faster recovery |
+| D-010 | diagnosis | Repair duplicate data IDs in this PR | Yes | human | — | Host index already affected (288/2,858) |
+| D-011 | diagnosis | #828 (crash between renames) | Out of scope; note on PR. Crash now yields empty index, not bad load | human | — | Safe failure mode |
+| D-012 | diagnosis | Correct ADR #6161; update #6159, #6160, #66, #5695; two new ADRs | Architect-owned; proceed | uni-zero-bugfix | memory: ADR corrections architect-owned | Stale ADR fixes need no human approval |
