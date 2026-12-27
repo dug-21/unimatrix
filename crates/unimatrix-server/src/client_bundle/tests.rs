@@ -189,6 +189,26 @@ fn test_run_client_bundle_rejects_invalid_slug() {
     // The error path returns BEFORE any data-dir / token / cert read.
 }
 
+/// The errors are built, not provoked: root bypasses permission bits (#1112).
+#[test]
+fn test_require_directory_permission_error_is_not_reported_as_missing() {
+    use std::io::{Error, ErrorKind};
+    let dir = Path::new("/srv/.unimatrix/0123456789abcdef");
+    let message = |stat| require_directory(dir, stat).unwrap_err().to_string();
+
+    let denied = message(Err(Error::from(ErrorKind::PermissionDenied)));
+    assert!(denied.contains("cannot access the data directory"));
+    assert!(denied.contains(&dir.display().to_string()), "{denied}");
+    assert!(denied.contains("permission denied"), "{denied}");
+    assert!(!denied.contains("no data directory") && !denied.contains("to create it"));
+
+    for missing in [Err(Error::from(ErrorKind::NotFound)), Ok(false)] {
+        let msg = message(missing);
+        assert!(msg.contains("no data directory at"), "{msg}");
+    }
+    assert!(require_directory(dir, Ok(true)).is_ok());
+}
+
 // --- field validators (is_token / is_fingerprint) ---
 
 #[test]
