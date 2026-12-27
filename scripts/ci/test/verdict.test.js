@@ -164,7 +164,7 @@ test('VC-01, VC-16 full run: manifest v2 with every field', () => {
   const r = runArm(needs);
   assert.deepStrictEqual([r.code, r.manifest.outcome, r.manifest.cache], [0, 'full', 'warm']);
   assert.deepStrictEqual(Object.keys(r.manifest),
-    ['version', 'outcome', 'sha', 'run_id', 'event', 'scope', 'cache', 'cache_builds', 'full_proof', 'gates']);
+    ['version', 'outcome', 'sha', 'run_id', 'event', 'run_attempt', 'scope', 'carry', 'cache', 'cache_builds', 'full_proof', 'gates']);
   assert.deepStrictEqual(r.manifest.scope, { result: 'success', code: 'true', base: BASE, reason: '1 code path(s)', guard: '' });
   assert.deepStrictEqual(r.manifest.cache_builds, { build: 'warm', 'build-arm64': 'warm' });
   assert.strictEqual(r.manifest.full_proof, true);

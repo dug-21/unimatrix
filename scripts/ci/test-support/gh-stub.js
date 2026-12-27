@@ -4,7 +4,8 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { spawnSync } = require('child_process');
-const { CI_DIR, T1_MAIN, cleanEnv } = require('./git-fixture.js');
+const assert = require('node:assert');
+const { CI_DIR, REPO, T1_MAIN, cleanEnv, git, write, commit, repo, cleanup } = require('./git-fixture.js');
 
 const FIXTURES = path.join(CI_DIR, 'test', 'fixtures');
 const load = (name) => JSON.parse(fs.readFileSync(path.join(FIXTURES, name), 'utf8'));
@@ -222,7 +223,7 @@ if(step==='macos'){
   if(d.macos==='hang')setTimeout(()=>{},300000);
   else process.exit(d.macos==='error'?1:0);
 }else{
-  if(d.fail===step){console.error('HTTP 403: API rate limit exceeded');process.exit(1);}
+  if(d.fail===step){console.error(d.failText||'HTTP 403: API rate limit exceeded');process.exit(1);}
   const by=(id)=>d.records.find((r)=>String(r.run.databaseId)===id);
   const need=(id)=>{const r=by(String(id));if(!r)die('unexpected request: '+a.join(' '));return r;};
   const rid=(u)=>{const m=/runs\\/(\\d+)/.exec(u);if(!m)die('unexpected request: '+a.join(' '));return m[1];};
@@ -270,7 +271,7 @@ if(step==='macos'){
 
 // Installs `gh` in a new directory and returns it. `records` are {run, info, jobs, manifest}; a manifest
 // may be a string (served as is) or undefined (no such artifact). Lists print one object per line,
-// like --jq. Without --paginate only 30 jobs are served. fail: a step name that errors.
+// like --jq. Without --paginate only 30 jobs are served. fail: a step name that errors, with failText.
 // macos: 'none' (no run), 'error' or 'hang'.
 // Cache clean-up: `caches`, `openPrs` and `repoInfo` are served as the rows --jq would print, one page
 // unless --paginate. failOn: 'caches' | 'pulls' | 'check' | 'repo' | 'delete' answers HTTP 500, and
@@ -333,4 +334,109 @@ function ciFiles() {
   return files;
 }
 
-module.exports = { clone, load, skipRun, fullRun, carriedRun, at, brokenSources, stubGh, runReader, ciFiles };
+// A full green run of which only the report-only `latency` was run again (D-038): the live attempt is 2, the
+// gates keep their times, and the record still says attempt 1.
+function latencyRerun(record) {
+  const r = clone(record);
+  const later = (t) => new Date(Date.parse(t) + HOURS / 2).toISOString();
+  const jobs = clone(r.jobs).map((j) => ({ ...j, run_attempt: 2,
+    ...(j.name.startsWith('t1 / latency') ? { started_at: later(j.started_at), completed_at: later(j.completed_at) } : {}) }));
+  const end = (js) => js.map((j) => j.completed_at).sort().pop();
+  r.attempts = [r.jobs, jobs].map((js) => ({ status: 'completed', conclusion: 'success', updatedAt: end(js), jobs: js }));
+  r.info.run_attempt = 2;
+  r.jobs = jobs;
+  r.run.updatedAt = end(jobs);
+  return r;
+}
+
+// `just t1-carry` in a clone that holds the real scripts/ci and justfile, with a bare file:// remote.
+// base: the commit HEAD's branch started from; source: code changed after it; head: a document after that. The run that asks is
+// SELF, on the commit under test.
+const SELF = 900;
+const RECIPE = '[linux]\nt1-carry:\n    bash scripts/ci/t1-carry.sh\n';
+function carryRepo() {
+  const justfile = fs.readFileSync(path.join(REPO, 'justfile'), 'utf8');
+  const files = { ...ciFiles(), 'crates/a.rs': 'a\n', 'crates/b.rs': 'b\n',
+    justfile: justfile.includes('\nt1-carry:') ? justfile : `${justfile}\n${RECIPE}` };
+  const work = repo({ prefix: 'carry-' });
+  const w = { work, remote: `${work}.git`, local: `${work}.clone`, tmp: `${work}.out` };
+  // Before the first commit with files: a detached repack would race the clone and the cleanup.
+  git(work, 'config', 'maintenance.auto', 'false');
+  for (const [f, text] of Object.entries(files)) write(work, f, text);
+  commit(work, 'base');
+  git(work, 'clone', '-q', '--bare', work, w.remote);
+  git(work, 'clone', '-q', `file://${w.remote}`, w.local);
+  for (const d of [w.remote, w.local]) git(d, 'config', 'maintenance.auto', 'false');
+  fs.mkdirSync(w.tmp);
+  const file = (name) => path.join(w.tmp, name);
+  const read = (name) => (fs.existsSync(file(name)) ? fs.readFileSync(file(name), 'utf8') : '');
+
+  // A commit on `from` with changed files ({path: text}) or an edit(dir). Returns its SHA.
+  w.step = (from, change, msg = 'c') => {
+    git(w.local, 'checkout', '-q', '-f', '--detach', from);
+    if (typeof change === 'function') change(w.local);
+    else for (const [f, text] of Object.entries(change)) write(w.local, f, text);
+    commit(w.local, msg);
+    return git(w.local, 'rev-parse', 'HEAD');
+  };
+  w.doc = (from, text = 'x\n') => w.step(from, { 'docs/research/a.txt': text });
+  w.base = git(work, 'rev-parse', 'HEAD');
+  w.source = w.step(w.base, { 'crates/a.rs': 'b\n' });
+  w.head = w.doc(w.source);
+  w.close = () => [work, w.remote, w.local, w.tmp].forEach(cleanup);
+
+  // A full green run whose scope job started `ago` ms before now; by default of `source`, with id 5.
+  w.run = (o = {}, ago = 2 * HOURS) => at(fullRun({ sha: w.source, id: 5, createdAt: '2026-12-26T15:05:10Z', ...o }), Date.now() - ago);
+  w.self = (sha, o = {}) => ({ run: { databaseId: SELF, status: 'in_progress', conclusion: null, headSha: sha, event: 'push',
+    headBranch: 'feature', createdAt: new Date(Date.now() - 60000).toISOString(), url: 'u', ...o }, info: { run_attempt: 1 }, jobs: [] });
+
+  // self: the record of the asking run, or null. files: replacements in the work tree only. path: put in
+  // front of PATH, behind the stub.
+  w.carry = ({ records = [w.run()], head = w.head, base = w.base, ref = 'refs/heads/feature', self, env = {}, stub = {}, files = {}, path: front }) => {
+    git(w.local, 'checkout', '-q', '-f', '--detach', head);
+    for (const [f, text] of Object.entries(files)) write(w.local, `scripts/ci/${f}`, text);
+    for (const f of ['output', 'summary']) fs.writeFileSync(file(f), '');
+    const { PATH } = process.env;
+    const me = self === undefined ? w.self(head) : self;
+    try {
+      if (front) process.env.PATH = `${front}${path.delimiter}${PATH}`;
+      const started = Date.now();
+      const r = runReader('', { records: me ? [...records, me] : records, ...stub }, { ciDir: path.join(w.local, 'scripts/ci'), viaJust: 't1-carry',
+        env: { T1_EVENT: 'push', T1_REF: ref, T1_BASE: base, GITHUB_SHA: head, GITHUB_RUN_ID: String(SELF),
+          GITHUB_RUN_ATTEMPT: String(me ? me.info.run_attempt : 1), GITHUB_OUTPUT: file('output'), GITHUB_STEP_SUMMARY: file('summary'), ...env } });
+      return { ...r, ms: Date.now() - started, log: r.out + r.err, output: read('output'), summary: read('summary') };
+    } finally {
+      process.env.PATH = PATH;
+    }
+  };
+  const oneMarker = (r) => assert.strictEqual(r.out.split('\n').filter((l) => l.startsWith('T1-GATE')).length, 1, r.log);
+  // The run is shortened and names this source.
+  w.hit = (o = {}, carry = {}) => {
+    const r = w.carry(o);
+    const want = JSON.stringify({ run_id: 5, attempt: 1, sha: w.source, decided_attempt: 1, ...carry });
+    assert.strictEqual(r.code, 0, r.log);
+    assert.strictEqual(r.output, `carry=${want}\n`, r.log);
+    assert.strictEqual(r.last, `T1-GATE t1-carry PASS carried=true ${want}`);
+    oneMarker(r);
+    return r;
+  };
+  // The run is full, for this reason and no other, given in the marker, the log and the summary.
+  w.full = (o, reason) => {
+    const r = w.carry(o);
+    assert.strictEqual(r.code, 0, r.log);
+    assert.strictEqual(r.output, '', r.log);
+    const [, text] = /^T1-GATE t1-carry PASS carried=false reason=(.+)$/.exec(r.last) || assert.fail(r.log);
+    assert.match(text, reason, r.log);
+    assert.ok(r.out.includes(`t1-carry: full run: ${text}\n`), r.log);
+    if (!('GITHUB_STEP_SUMMARY' in (o.env || {}))) {
+      assert.strictEqual(r.summary, `No earlier run stands in for this one: \`${text.replace(/[`|]/g, '?')}\`\n`);
+    }
+    oneMarker(r);
+    return r;
+  };
+  return w;
+}
+
+module.exports = {
+  clone, load, skipRun, fullRun, carriedRun, at, latencyRerun, brokenSources, stubGh, runReader, ciFiles, SELF, carryRepo,
+};
