@@ -62,8 +62,9 @@ fn test_basename_cannot_leave_the_directory() {
 #[test]
 fn test_next_data_id_out_of_range_is_rejected() {
     let parse = |id: u64| Metadata::parse(&format!("basename=unimatrix\nnext_data_id={id}\n"));
-    assert!(parse(MAX_DATA_ID).is_ok());
-    assert!(parse(MAX_DATA_ID + 1).is_err());
+    assert!(parse(MAX_NEXT_DATA_ID).is_ok());
+    assert!(parse(MAX_NEXT_DATA_ID + 1).is_err());
+    assert!(parse(i64::MAX as u64).is_err());
 }
 
 #[test]
@@ -78,7 +79,26 @@ fn test_next_data_id_is_read_from_damaged_metadata() {
         Some(42)
     );
     assert_eq!(read(b"next_data_id=4x2\n"), None);
+    let limit = |id: u64| read(format!("next_data_id={id}\n").as_bytes());
+    assert_eq!(limit(MAX_NEXT_DATA_ID), Some(MAX_NEXT_DATA_ID));
+    assert_eq!(limit(MAX_NEXT_DATA_ID + 1), None);
     assert_eq!(read(b"next_data_id=18446744073709551615\n"), None);
     assert_eq!(read(b""), None);
     assert_eq!(read_next_data_id(&dir.path().join("absent")), None);
+}
+
+/// Like `parse`: every line must be valid and the last one counts.
+#[test]
+fn test_saved_basename_is_checked_without_the_other_fields() {
+    let damaged = "basename=unimatrix\nnext_data_id=x\nbasename = unimatrix-12\n";
+    assert_eq!(saved_basename(damaged).unwrap(), "unimatrix-12");
+    for bad in [
+        "",
+        "point_count=1\n",
+        "basename=../x\n",
+        "basename=/abs/unimatrix\n",
+        "basename=../x\nbasename=unimatrix\n",
+    ] {
+        assert!(saved_basename(bad).is_err(), "{bad:?}");
+    }
 }

@@ -13,8 +13,8 @@ Only uni-architect creates, corrects, or deprecates ADRs, or edits this file. If
 
 | ADR | Unimatrix ID | Title | Decision (one line) | Status |
 |-----|--------------|-------|---------------------|--------|
-| ADR-001 | 6329 | Vector index files are checked completely before hnsw_rs reads them, and before a save publishes them | Structure check on every load, `graph_sha256` and `data_sha256` in the metadata, content check for older files; any problem is an `Err`; gaps D-006 and D-007 accepted | active (replaces 6268: lower norm limit for older files, as implemented) |
-| ADR-002 | 6301 | Vector data IDs are never reused; the index is saved after each compaction, and old or rejected indexes are embedded again once | IDs only go up; shared IDs dropped at load; save after compaction; "re-embedding needed" mark saved on disk, cleared only by a completed compaction | active (replaces 6270: compaction in its own task, one per process, as implemented; measured cost) |
+| ADR-001 | 6376 | Vector index files are checked completely before hnsw_rs reads them, and before a save publishes them | Structure check on every load, `graph_sha256` and `data_sha256` in the metadata, content check for older files; any problem is an `Err`; gaps D-006 and D-007 accepted | active (replaces 6329, which replaced 6268: lower norm limit for older files, as implemented; 6376 adds the ID counter exception to point 6, bugfix-1182) |
+| ADR-002 | 6375 | Vector data IDs are never reused; the index is saved after each compaction, and old or rejected indexes are embedded again once | IDs only go up; shared IDs dropped at load; save after compaction; "re-embedding needed" mark saved on disk, cleared only by a completed compaction | active (replaces 6301, which replaced 6270: compaction in its own task, one per process, as implemented; measured cost; 6375 adds the 2^62 ID limit and reads entries after the slot is taken, bugfix-1182) |
 
 ## Cross-feature corrections made in this pass
 
@@ -25,3 +25,11 @@ Only uni-architect creates, corrects, or deprecates ADRs, or edits this file. If
 | #6160 → #6275 (nxs-002 ADR-001) | corrected, decision unchanged | Open defect removed; each `hnsw_rs` upgrade must check the validator |
 | #66 → #6272 (nxs-002 ADR-004) | corrected | `load` drops mappings that are missing from the graph or share a data ID |
 | #5695 → #6273 (vnc-048 ADR-003) | corrected, decision unchanged | The daemon also saves after a compaction; `import` without `--slug` is at risk while a daemon runs |
+
+## Corrections made in bugfix-1182 (#1182, #1183)
+
+| Entry | Action | Reason |
+|-------|--------|--------|
+| #6329 → #6376 (ADR-001) | corrected, decision unchanged | Point 6: the check does not cover the ID counter |
+| #6301 → #6375 (ADR-002) | corrected, decision unchanged | Points 1 and 5 and one consequence: ID limit of 2^62, entries read after the slot is taken; remaining gap is #1191 |
+| #2602 → #6377 (nan-007 ADR-001) | corrected, decision unchanged | `snapshot` also refuses project data directories |

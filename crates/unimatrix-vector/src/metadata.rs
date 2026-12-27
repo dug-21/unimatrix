@@ -3,7 +3,7 @@
 
 use std::path::Path;
 
-use crate::data_ids::MAX_DATA_ID;
+use crate::data_ids::MAX_NEXT_DATA_ID;
 use crate::dump_check::Checksums;
 use crate::error::{Result, VectorError};
 
@@ -53,7 +53,7 @@ impl Metadata {
 
         let missing = |key| VectorError::Persistence(format!("missing '{key}' in metadata"));
         let next_data_id = next_data_id.ok_or_else(|| missing("next_data_id"))?;
-        if next_data_id > MAX_DATA_ID {
+        if next_data_id > MAX_NEXT_DATA_ID {
             return Err(invalid("next_data_id", "out of range"));
         }
         let checksums = match (graph_sha256, data_sha256) {
@@ -99,6 +99,20 @@ impl Metadata {
     }
 }
 
+/// The base name of the graph and data files that the text of a metadata file refers to.
+///
+/// Checked like in [`VectorIndex::load`](crate::VectorIndex::load), so it is safe to use in a
+/// path. The other fields may be damaged.
+pub fn saved_basename(metadata: &str) -> Result<String> {
+    let mut basename = None;
+    for (key, value) in metadata.lines().filter_map(|line| line.split_once('=')) {
+        if key.trim() == "basename" {
+            basename = Some(parse_basename(value.trim())?);
+        }
+    }
+    basename.ok_or_else(|| VectorError::Persistence("missing 'basename' in metadata".to_string()))
+}
+
 /// `next_data_id` from the metadata file in `dir`, even if the rest of it is damaged.
 pub(crate) fn read_next_data_id(dir: &Path) -> Option<u64> {
     let bytes = std::fs::read(dir.join(METADATA_FILENAME)).ok()?;
@@ -109,7 +123,7 @@ pub(crate) fn read_next_data_id(dir: &Path) -> Option<u64> {
         .find(|(key, _)| key.trim() == "next_data_id")?
         .1;
     let next = value.trim().parse().ok()?;
-    (next <= MAX_DATA_ID).then_some(next)
+    (next <= MAX_NEXT_DATA_ID).then_some(next)
 }
 
 fn invalid(key: &str, reason: impl std::fmt::Display) -> VectorError {
@@ -123,17 +137,21 @@ fn parse_number<T: std::str::FromStr<Err: std::fmt::Display>>(key: &str, value: 
 /// Only the names that a version of `dump` has written: the value becomes part of a path.
 /// Saves before GH #826 could add `-<digits>`.
 fn parse_basename(value: &str) -> Result<String> {
-    let known = match value.strip_prefix(DUMP_BASENAME) {
+    if is_dump_name(value, DUMP_BASENAME) {
+        return Ok(value.to_string());
+    }
+    Err(invalid("basename", "not a name of an index file"))
+}
+
+/// Whether `name` is `base` or `base-<digits>`, the names that `hnsw_rs` makes from `base`.
+pub(crate) fn is_dump_name(name: &str, base: &str) -> bool {
+    match name.strip_prefix(base) {
         Some("") => true,
         Some(suffix) => suffix.strip_prefix('-').is_some_and(|digits| {
             !digits.is_empty() && digits.bytes().all(|byte| byte.is_ascii_digit())
         }),
         None => false,
-    };
-    if known {
-        return Ok(value.to_string());
     }
-    Err(invalid("basename", "not a name of an index file"))
 }
 
 fn parse_sha256(key: &str, value: &str) -> Result<String> {

@@ -238,6 +238,26 @@ async fn test_shared_ids_are_dropped_and_healed() {
     assert_eq!(wrong_entries(&index, &project.entries[..11]), NONE);
 }
 
+/// An edited VECTOR_MAP row cannot make an empty start fail (GH #1182).
+#[tokio::test]
+async fn test_empty_start_ignores_out_of_range_ids() {
+    let next_after = async |used: u64| {
+        let project = Project::new(3).await;
+        project.store.put_vector_mapping(1, 7).await.unwrap();
+        project.store.put_vector_mapping(2, used).await.unwrap();
+        let next = project.start_empty().await.next_data_id_value();
+        if next < MAX_NEXT_DATA_ID {
+            let index = project.start_empty().await;
+            project.assert_complete(&index, 3).await;
+        }
+        next
+    };
+    assert_eq!(next_after(MAX_NEXT_DATA_ID - 1).await, MAX_NEXT_DATA_ID);
+    for ignored in [MAX_NEXT_DATA_ID, MAX_DATA_ID, u64::MAX] {
+        assert_eq!(next_after(ignored).await, 8, "{ignored}");
+    }
+}
+
 #[test]
 fn test_next_free_is_above_everything_in_range() {
     let next = |floor, used: &[u64]| next_free(floor, used.iter().copied());
@@ -245,5 +265,8 @@ fn test_next_free_is_above_everything_in_range() {
     assert_eq!(next(5, &[2]).unwrap(), 5);
     assert_eq!(next(5, &[2, 9]).unwrap(), 10);
     assert_eq!(next(0, &[2, u64::MAX, MAX_DATA_ID + 1]).unwrap(), 3);
+    assert_eq!(next(0, &[MAX_NEXT_DATA_ID - 1]).unwrap(), MAX_NEXT_DATA_ID);
+    assert_eq!(next(MAX_NEXT_DATA_ID, &[]).unwrap(), MAX_NEXT_DATA_ID);
+    assert!(next(0, &[MAX_NEXT_DATA_ID]).is_err());
     assert!(next(0, &[MAX_DATA_ID]).is_err());
 }

@@ -1348,7 +1348,7 @@ impl StatusService {
         // 3. Graph compaction (if stale ratio > trigger, or the saved index was not trusted)
         let graph_compacted = (report.graph_stale_ratio > coherence::DEFAULT_STALE_RATIO_TRIGGER
             || self.vector_index.reembed_pending())
-            && self.compact_index(active_entries).await;
+            && self.compact_index().await;
         report.graph_compacted = graph_compacted;
 
         // 4. Cycle-based activity GC (crt-036: replaces 60-day DELETE)

@@ -18,6 +18,10 @@ use crate::metadata;
 /// SQLite stores the IDs as `i64`.
 pub(crate) const MAX_DATA_ID: u64 = i64::MAX as u64;
 
+/// The highest counter that is accepted from a file or from VECTOR_MAP. The IDs above it
+/// cannot run out while the server runs, so allocating one needs no check (ADR #6375).
+pub(crate) const MAX_NEXT_DATA_ID: u64 = 1 << 62;
+
 impl VectorIndex {
     /// An empty index for a project that may have used data IDs before.
     ///
@@ -33,13 +37,24 @@ impl VectorIndex {
     }
 
     /// An empty index whose IDs start at `floor` or above the highest ID in VECTOR_MAP.
+    ///
+    /// IDs from [`MAX_NEXT_DATA_ID`] on come only from edited files. They are ignored, so that
+    /// they cannot make every start fail (GH #1182).
     pub(crate) async fn empty_above(
         store: Arc<SqlxStore>,
         config: VectorConfig,
         floor: u64,
     ) -> Result<Self> {
         let mappings = store.iter_vector_mappings().await?;
-        let next = next_free(floor, mappings.iter().map(|(_, data_id)| *data_id))?;
+        let usable = mappings
+            .iter()
+            .map(|(_, data_id)| *data_id)
+            .filter(|data_id| *data_id < MAX_NEXT_DATA_ID);
+        let ignored = mappings.len() - usable.clone().count();
+        if ignored > 0 {
+            warn!(ignored, "vector_map holds data IDs that are out of range");
+        }
+        let next = next_free(floor, usable)?;
         let index = Self::new(store, config)?;
         index.next_data_id.store(next, Ordering::Relaxed);
         Ok(index)
@@ -48,14 +63,15 @@ impl VectorIndex {
 
 /// The first ID at or above `floor` that is higher than every one in `used`.
 ///
-/// Out-of-range IDs in `used` are skipped: no graph that passed the check has them.
+/// IDs in `used` that SQLite cannot store are skipped: no graph that passed the check has
+/// them. `Err` if the result is above [`MAX_NEXT_DATA_ID`].
 pub(crate) fn next_free(floor: u64, used: impl Iterator<Item = u64>) -> Result<u64> {
     let highest = used.filter(|id| *id <= MAX_DATA_ID).max();
     let next = match highest {
         Some(id) => id.checked_add(1).map(|next| next.max(floor)),
         None => Some(floor),
     };
-    next.filter(|next| *next <= MAX_DATA_ID)
+    next.filter(|next| *next <= MAX_NEXT_DATA_ID)
         .ok_or_else(|| VectorError::Persistence("no free data IDs".to_string()))
 }
 
