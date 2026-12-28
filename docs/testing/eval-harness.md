@@ -189,8 +189,8 @@ retrieved results recorded as soft ground truth.
 
 ```bash
 unimatrix eval scenarios \
-  --db $SNAP_DIR/snap.db \
-  --out $SNAP_DIR/scenarios.jsonl
+  --db "$SNAP_DIR/snap.db" \
+  --out "$SNAP_DIR/scenarios.jsonl"
 ```
 
 **Flags:**
@@ -282,10 +282,10 @@ model, different confidence weights, etc.). One of the profiles should be the
 
 ```bash
 unimatrix eval run \
-  --db       $SNAP_DIR/snap.db \
-  --scenarios $SNAP_DIR/scenarios.jsonl \
+  --db       "$SNAP_DIR/snap.db" \
+  --scenarios "$SNAP_DIR/scenarios.jsonl" \
   --configs  /tmp/eval/baseline.toml,/tmp/eval/candidate.toml \
-  --out      $SNAP_DIR/results/ \
+  --out      "$SNAP_DIR/results/" \
   --k        5
 ```
 
@@ -399,9 +399,9 @@ Aggregate the per-scenario result files into a human-readable Markdown report.
 
 ```bash
 unimatrix eval report \
-  --results   $SNAP_DIR/results/ \
-  --out       $SNAP_DIR/report.md \
-  --scenarios $SNAP_DIR/scenarios.jsonl   # optional: annotates queries with text
+  --results   "$SNAP_DIR/results/" \
+  --out       "$SNAP_DIR/report.md" \
+  --scenarios "$SNAP_DIR/scenarios.jsonl"   # optional: annotates queries with text
 ```
 
 **Flags:**
@@ -476,6 +476,8 @@ corr  = 0.14
 trust = 0.12
 # Sum must equal 0.92 ± 1e-9. Any other sum is rejected at profile load.
 ```
+
+Caveat: `eval run` does not currently apply `[confidence.weights]`, so this candidate shows no difference from baseline; see #1200.
 
 **Weight sum invariant:** All six weight fields (`base`, `usage`, `fresh`, `help`,
 `corr`, `trust`) must be present and must sum to exactly `0.92 ± 1e-9`. A missing
@@ -912,11 +914,11 @@ mkdir -p /tmp/eval && mkdir -m 700 "$SNAP_DIR" &&
 
 # 2. Extract scenarios from query_log
 unimatrix eval scenarios \
-  --db $SNAP_DIR/snap.db \
-  --out $SNAP_DIR/scenarios.jsonl
+  --db "$SNAP_DIR/snap.db" \
+  --out "$SNAP_DIR/scenarios.jsonl"
 
 # Check how many you got
-wc -l $SNAP_DIR/scenarios.jsonl
+wc -l "$SNAP_DIR/scenarios.jsonl"
 
 # 3. Write your profile TOMLs (see "Writing profile TOMLs" above)
 #    /tmp/eval/baseline.toml     -- empty, compiled defaults
@@ -924,23 +926,23 @@ wc -l $SNAP_DIR/scenarios.jsonl
 
 # 4. Run evaluation
 unimatrix eval run \
-  --db        $SNAP_DIR/snap.db \
-  --scenarios $SNAP_DIR/scenarios.jsonl \
+  --db        "$SNAP_DIR/snap.db" \
+  --scenarios "$SNAP_DIR/scenarios.jsonl" \
   --configs   /tmp/eval/baseline.toml,/tmp/eval/candidate.toml \
-  --out       $SNAP_DIR/results/ \
+  --out       "$SNAP_DIR/results/" \
   --k         5
 
 # 5. Generate report
 unimatrix eval report \
-  --results   $SNAP_DIR/results/ \
-  --scenarios $SNAP_DIR/scenarios.jsonl \
-  --out       $SNAP_DIR/report.md
+  --results   "$SNAP_DIR/results/" \
+  --scenarios "$SNAP_DIR/scenarios.jsonl" \
+  --out       "$SNAP_DIR/report.md"
 
 # 6. Review the report — focus on section 5 (Zero-Regression Check or Distribution Gate)
 #    Section 5 renders as Distribution Gate when the candidate profile declares distribution_change = true.
 #    Section 6 (Phase-Stratified Metrics) is present when your corpus has phase data.
 #    Section 7 (Distribution Analysis) shows CC@k and ICD distributions.
-cat $SNAP_DIR/report.md
+cat "$SNAP_DIR/report.md"
 
 # 7. Record the baseline (always — even for baseline-only runs)
 echo '{"date":"'$(date +%Y-%m-%d)'","scenarios":<N>,"p_at_k":<value>,"mrr":<value>,"avg_latency_ms":<value>,"cc_at_k":<value>,"icd":<value>,"feature_cycle":"<feature>","snapshot_hash":"<12 chars>","scenarios_date":"<ISO date>","note":"<short description>"}' \

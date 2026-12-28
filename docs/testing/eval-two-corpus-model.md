@@ -92,13 +92,15 @@ mkdir -p /tmp/eval && mkdir -m 700 "$SNAP_DIR" &&
   unimatrix snapshot --out "$SNAP_DIR/snap.db"
 
 # 2. Extract scenarios from query_log
-unimatrix eval scenarios --db $SNAP_DIR/snap.db --out $SNAP_DIR/scenarios.jsonl
+unimatrix eval scenarios --db "$SNAP_DIR/snap.db" --out "$SNAP_DIR/scenarios.jsonl"
 
 # 3. Run against your profiles, then report
-unimatrix eval run   --db $SNAP_DIR/snap.db --scenarios $SNAP_DIR/scenarios.jsonl \
-                     --configs /tmp/eval/baseline.toml,/tmp/eval/candidate.toml --out $SNAP_DIR/results/
-unimatrix eval report --results $SNAP_DIR/results/ --scenarios $SNAP_DIR/scenarios.jsonl --out $SNAP_DIR/report.md
+unimatrix eval run   --db "$SNAP_DIR/snap.db" --scenarios "$SNAP_DIR/scenarios.jsonl" \
+                     --configs /tmp/eval/baseline.toml,/tmp/eval/candidate.toml --out "$SNAP_DIR/results/"
+unimatrix eval report --results "$SNAP_DIR/results/" --scenarios "$SNAP_DIR/scenarios.jsonl" --out "$SNAP_DIR/report.md"
 ```
+
+Snapshot-directory rules (one empty directory per snapshot; retry a failed snapshot in a fresh directory): see [Step 1 in the harness overview](./eval-harness.md#step-1--snapshot-the-database).
 
 **Paired-snapshot requirement:** the scenarios file and the snapshot DB used for
 `eval run` must originate from the same DB state — generating scenarios from one
