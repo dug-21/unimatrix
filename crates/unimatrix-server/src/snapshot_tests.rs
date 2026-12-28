@@ -241,6 +241,13 @@ impl Project {
         assert_ne!(edited, text);
         fs::write(self.meta(), edited).unwrap();
     }
+
+    /// Move the index to `target` and leave the link `link` to it.
+    #[cfg(unix)]
+    fn link_vector(&self, target: &Path, link: &Path) {
+        fs::rename(&self.paths.vector_dir, target).unwrap();
+        std::os::unix::fs::symlink(link, &self.paths.vector_dir).unwrap();
+    }
 }
 
 /// Name and content of every file in `dir`.
@@ -358,21 +365,228 @@ fn test_snapshot_refuses_project_directories() {
     assert!(live() == before);
 }
 
+/// The `vector` of a project is a link to a directory beside `--out`. Nothing there points back
+/// to the project (GH #1190).
 #[test]
-fn test_snapshots_with_different_names_share_a_directory() {
+#[cfg(unix)]
+fn test_snapshot_refuses_linked_index_beside_out() {
+    use std::os::unix::fs::symlink;
+    for case in [
+        "absolute",
+        "relative",
+        "other base",
+        "empty",
+        "linked files",
+    ] {
+        let (base, other_base) = (TempDir::new().unwrap(), TempDir::new().unwrap());
+        let active = Project::new(&base);
+        let other = Project::new(if case == "other base" {
+            &other_base
+        } else {
+            &base
+        });
+        let ext = TempDir::new().unwrap();
+        let target = ext.path().join("vector");
+        match case {
+            "relative" => {
+                let name = ext.path().file_name().unwrap();
+                let link = Path::new("../..").join(name).join("vector");
+                other.link_vector(&target, &link);
+            }
+            "linked files" => {
+                fs::rename(&other.paths.vector_dir, &target).unwrap();
+                fs::create_dir(&other.paths.vector_dir).unwrap();
+                for (file, _) in contents(&target) {
+                    let link = other.paths.vector_dir.join(file.file_name().unwrap());
+                    symlink(&file, link).unwrap();
+                }
+            }
+            _ => other.link_vector(&target, &target),
+        }
+        if case == "empty" {
+            for (file, _) in contents(&target) {
+                fs::remove_file(file).unwrap();
+            }
+        }
+        let before = contents(&other.paths.vector_dir);
+        assert_eq!(before.is_empty(), case == "empty", "{case}");
+
+        let out = ext.path().join("s.db");
+        let error = active.snapshot(&base, &out).unwrap_err();
+
+        assert!(error.contains("already exists"), "{case}: {error}");
+        assert!(!out.exists(), "{case}");
+        assert!(contents(&other.paths.vector_dir) == before, "{case}");
+    }
+}
+
+/// As above, but the target does not exist until the snapshot creates it.
+#[test]
+#[cfg(unix)]
+fn test_snapshot_refuses_linked_index_with_missing_target() {
+    for case in ["absolute", "relative", "chain"] {
+        let base = TempDir::new().unwrap();
+        let (active, other) = (Project::new(&base), Project::new(&base));
+        let (ext, moved) = (TempDir::new().unwrap(), TempDir::new().unwrap());
+        let target = ext.path().join("vector");
+        let link = match case {
+            "relative" => {
+                let name = ext.path().file_name().unwrap();
+                Path::new("../..").join(name).join("vector")
+            }
+            "chain" => {
+                let hop = moved.path().join("hop");
+                std::os::unix::fs::symlink(&target, &hop).unwrap();
+                hop
+            }
+            _ => target.clone(),
+        };
+        other.link_vector(&moved.path().join("index"), &link);
+
+        let error = active
+            .snapshot(&base, &ext.path().join("s.db"))
+            .unwrap_err();
+
+        assert!(error.contains("leads to"), "{case}: {error}");
+        assert_eq!(fs::read_dir(ext.path()).unwrap().count(), 0, "{case}");
+    }
+}
+
+/// Other entries in the base directory never block a snapshot, whatever their state.
+#[test]
+#[cfg(unix)]
+fn test_snapshot_ignores_unrelated_entries_in_base() {
+    use std::os::unix::fs::{PermissionsExt, symlink};
+    let base = TempDir::new().unwrap();
+    let (active, linked) = (Project::new(&base), Project::new(&base));
+    let elsewhere = TempDir::new().unwrap();
+    let target = elsewhere.path().join("vector");
+    linked.link_vector(&target, &target);
+    let entry = |name: &str| base.path().join(name);
+    fs::write(entry("file"), b"").unwrap();
+    symlink(entry("absent"), entry("dangling")).unwrap();
+    for (name, link) in [("loop", "vector"), ("missing", "absent")] {
+        fs::create_dir(entry(name)).unwrap();
+        symlink(link, entry(name).join("vector")).unwrap();
+    }
+    // Root can read it anyway; "loop" and "file" fail to resolve for every user.
+    fs::create_dir(entry("unreadable")).unwrap();
+    let mode = |mode| fs::set_permissions(entry("unreadable"), fs::Permissions::from_mode(mode));
+    mode(0o000).unwrap();
+    let before = contents(&target);
+    let out_dir = TempDir::new().unwrap();
+
+    let result = active.snapshot(&base, &out_dir.path().join("s.db"));
+
+    mode(0o700).unwrap();
+    result.unwrap();
+    assert_eq!(contents(&out_dir.path().join("vector")).len(), 3);
+    assert!(contents(&target) == before);
+}
+
+#[test]
+fn test_second_snapshot_in_a_directory_is_refused() {
+    let base = TempDir::new().unwrap();
+    let (first, other) = (Project::new(&base), Project::new(&base));
+    for with_index in [true, false] {
+        if !with_index {
+            fs::remove_file(first.meta()).unwrap();
+        }
+        let out_dir = TempDir::new().unwrap();
+        let vector = out_dir.path().join("vector");
+        first
+            .snapshot(&base, &out_dir.path().join("one.db"))
+            .unwrap();
+        let state = || (contents(out_dir.path()), contents(&vector));
+        let before = state();
+        assert_eq!(before.1.is_empty(), !with_index);
+
+        for second in [&first, &other] {
+            let error = second
+                .snapshot(&base, &out_dir.path().join("two.db"))
+                .unwrap_err();
+            assert!(error.contains("already exists"), "{error}");
+            assert!(state() == before, "with_index: {with_index}");
+        }
+    }
+}
+
+#[test]
+fn test_snapshot_without_index_refuses_existing_vector_entry() {
+    let base = TempDir::new().unwrap();
+    let project = Project::new(&base);
+    fs::remove_file(project.meta()).unwrap();
+    for is_dir in [true, false] {
+        let out_dir = TempDir::new().unwrap();
+        let vector = out_dir.path().join("vector");
+        if is_dir {
+            fs::create_dir(&vector).unwrap();
+        } else {
+            create_stub_file(&vector);
+        }
+
+        let error = project
+            .snapshot(&base, &out_dir.path().join("s.db"))
+            .unwrap_err();
+
+        assert!(error.contains("already exists"), "{error}");
+        assert_eq!(vector.is_dir(), is_dir);
+        assert_eq!(fs::read_dir(out_dir.path()).unwrap().count(), 1);
+    }
+}
+
+#[test]
+fn test_failed_vacuum_leaves_no_vector_directory() {
     let base = TempDir::new().unwrap();
     let project = Project::new(&base);
     let out_dir = TempDir::new().unwrap();
-    let copied = || contents(&out_dir.path().join("vector"));
-    let names = |files: Vec<(PathBuf, Vec<u8>)>| -> Vec<(String, Vec<u8>)> {
+    let out = out_dir.path().join("s.db");
+    create_stub_file(&out);
+
+    let error = project.snapshot(&base, &out).unwrap_err();
+
+    assert!(error.contains("VACUUM INTO"), "{error}");
+    assert_eq!(fs::read(&out).unwrap(), b"stub");
+    assert_eq!(fs::read_dir(out_dir.path()).unwrap().count(), 1);
+}
+
+/// An unreadable index file passes the checks, but cannot be copied.
+#[test]
+#[cfg(unix)]
+fn test_failed_copy_says_what_to_delete() {
+    use std::os::unix::fs::PermissionsExt;
+    let base = TempDir::new().unwrap();
+    let project = Project::new(&base);
+    let graph = project.paths.vector_dir.join("unimatrix.hnsw.graph");
+    fs::set_permissions(&graph, fs::Permissions::from_mode(0o000)).unwrap();
+    let readable = fs::read(&graph).is_ok();
+    let out_dir = TempDir::new().unwrap();
+
+    let result = project.snapshot(&base, &out_dir.path().join("s.db"));
+
+    if readable {
+        // Root ignores the mode.
+        result.unwrap();
+        return;
+    }
+    let error = result.unwrap_err();
+    let hint = format!("delete the output directory '{}'", out_dir.path().display());
+    assert!(error.contains(&hint), "{error}");
+}
+
+#[test]
+fn test_snapshot_file_names() {
+    let base = TempDir::new().unwrap();
+    let project = Project::new(&base);
+    let copied_to = |out_dir: &TempDir| named(contents(&out_dir.path().join("vector")));
+    fn named(files: Vec<(PathBuf, Vec<u8>)>) -> Vec<(String, Vec<u8>)> {
         let name = |path: PathBuf| path.file_name().unwrap().to_str().unwrap().to_string();
         files.into_iter().map(|(p, c)| (name(p), c)).collect()
-    };
-    for out in ["one.db", "two.db"] {
-        project.snapshot(&base, &out_dir.path().join(out)).unwrap();
-        assert!(out_dir.path().join(out).exists());
-        assert!(names(copied()) == names(contents(&project.paths.vector_dir)));
     }
+    let one = TempDir::new().unwrap();
+    project.snapshot(&base, &one.path().join("one.db")).unwrap();
+    assert!(one.path().join("one.db").exists());
+    assert!(copied_to(&one) == named(contents(&project.paths.vector_dir)));
 
     // Saves before GH #826 could add a number to the file names.
     for extension in ["graph", "data"] {
@@ -383,24 +597,22 @@ fn test_snapshots_with_different_names_share_a_directory() {
         fs::rename(file("unimatrix"), file("unimatrix-12")).unwrap();
     }
     project.set_basename("unimatrix-12");
+    let numbered = TempDir::new().unwrap();
     project
-        .snapshot(&base, &out_dir.path().join("three.db"))
+        .snapshot(&base, &numbered.path().join("two.db"))
         .unwrap();
-    let all = names(copied());
-    for file in names(contents(&project.paths.vector_dir)) {
-        assert!(all.contains(&file), "{}", file.0);
-    }
+    assert!(copied_to(&numbered) == named(contents(&project.paths.vector_dir)));
 
     // The name that marks a project directory: accepted once, then refused.
-    let named = TempDir::new().unwrap();
+    let marked = TempDir::new().unwrap();
     project
-        .snapshot(&base, &named.path().join("unimatrix.db"))
+        .snapshot(&base, &marked.path().join("unimatrix.db"))
         .unwrap();
     let error = project
-        .snapshot(&base, &named.path().join("next.db"))
+        .snapshot(&base, &marked.path().join("next.db"))
         .unwrap_err();
     assert!(error.contains("another directory"), "{error}");
-    assert!(!named.path().join("next.db").exists());
+    assert!(!marked.path().join("next.db").exists());
 }
 
 /// Absent files are skipped: the index is empty or was never saved.
@@ -418,5 +630,9 @@ fn test_snapshot_without_index_files() {
     fs::remove_file(project.meta()).unwrap();
     let never = TempDir::new().unwrap();
     project.snapshot(&base, &never.path().join("s.db")).unwrap();
-    assert!(!never.path().join("vector").exists());
+    assert!(never.path().join("s.db").exists());
+    assert_eq!(
+        fs::read_dir(never.path().join("vector")).unwrap().count(),
+        0
+    );
 }
