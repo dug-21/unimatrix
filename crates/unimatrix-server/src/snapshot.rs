@@ -215,7 +215,7 @@ async fn do_snapshot(source: PathBuf, out: &Path) -> Result<(), Box<dyn std::err
 /// Refuse an `--out` in the data directory of a project.
 ///
 /// Its index would be next to the snapshot, and one from another project loads without an error
-/// (ADR #6410, #6381).
+/// (ADR #6415, #6381).
 fn refuse_project_directory(
     out_parent: &Path,
     paths: &project::ProjectPaths,
@@ -261,10 +261,12 @@ fn create_vector_dir(vector_dir: &Path) -> Result<(), Box<dyn std::error::Error>
     })
 }
 
-/// Refuse if the `vector` of a project in the same base leads to the new directory `created`.
+/// Refuse if the `vector` of a project in the same base is a link to the new directory `created`.
 ///
 /// This finds a link whose target was missing until now, which only resolves once the target
-/// exists. Entries that cannot be resolved are skipped: they must not block a snapshot.
+/// exists. A `vector` that is not a link is skipped: it can be `created` itself, if `--out` is in
+/// a new directory under the base. Entries that cannot be resolved are skipped too: they must
+/// not block a snapshot.
 fn refuse_linked_project(
     created: &Path,
     paths: &project::ProjectPaths,
@@ -276,7 +278,9 @@ fn refuse_linked_project(
     };
     for project in projects.flatten() {
         let vector = project.path().join(VECTOR_DIR);
-        if std::fs::canonicalize(&vector).is_ok_and(|resolved| resolved == created) {
+        if vector.is_symlink()
+            && std::fs::canonicalize(&vector).is_ok_and(|resolved| resolved == created)
+        {
             return Err(format!(
                 "snapshot --out would write index files into a project directory: '{}' leads to '{}'\n  \
                  nothing was written; choose another directory for --out",

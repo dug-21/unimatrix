@@ -452,6 +452,39 @@ fn test_snapshot_refuses_linked_index_with_missing_target() {
     }
 }
 
+/// A new directory directly under the base is no project, whatever other entries lead to it.
+#[test]
+#[cfg(unix)]
+fn test_snapshot_into_new_directory_under_base() {
+    let base = TempDir::new().unwrap();
+    let project = Project::new(&base);
+    let out_dir = base.path().join("snapshots");
+    fs::create_dir(&out_dir).unwrap();
+    std::os::unix::fs::symlink(&out_dir, base.path().join("alias")).unwrap();
+
+    project.snapshot(&base, &out_dir.join("s.db")).unwrap();
+
+    assert!(out_dir.join("s.db").exists());
+    assert_eq!(contents(&out_dir.join("vector")).len(), 3);
+}
+
+/// The same directory, but the `vector` of a project is a link to the one to be created.
+#[test]
+#[cfg(unix)]
+fn test_snapshot_under_base_refuses_linked_index_with_missing_target() {
+    let base = TempDir::new().unwrap();
+    let (active, other) = (Project::new(&base), Project::new(&base));
+    let out_dir = base.path().join("snapshots");
+    fs::create_dir(&out_dir).unwrap();
+    let moved = TempDir::new().unwrap();
+    other.link_vector(&moved.path().join("index"), &out_dir.join("vector"));
+
+    let error = active.snapshot(&base, &out_dir.join("s.db")).unwrap_err();
+
+    assert!(error.contains("leads to"), "{error}");
+    assert_eq!(fs::read_dir(&out_dir).unwrap().count(), 0);
+}
+
 /// Other entries in the base directory never block a snapshot, whatever their state.
 #[test]
 #[cfg(unix)]
