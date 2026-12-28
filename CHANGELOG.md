@@ -7,7 +7,10 @@ Format based on [Keep a Changelog](https://keepachangelog.com/).
 
 ### Fixes
 - context_edge: every call that changes the graph writes one attributed `audit_log` row with the edge rows removed and inserted; a failed add now returns an error instead of "edge added", and a call that changes nothing says so and writes no row (#1146, #1185)
-- context_edge now counts against the per-agent rate-limit window, which is shared with context_store, context_correct, context_tag, context_search and context_briefing (defaults: 60 writes and 300 searches per hour), so a looping caller is rejected with a retry time. Searches and briefings therefore currently draw on the same budget as writes; separating these budgets is a fix before tag (#1196). This bounds `context_edge` only, not `audit_log` as a whole. Known gaps: read tools still write unlimited audit rows (#1186), a caller that rotates `agent_id` gets a new budget (#1187), and `UNIMATRIX_WRITE_RATE_LIMIT=0` panics (#1188) (#1185)
+- context_edge now counts against the caller's write budget, shared with context_store, context_correct and context_tag (default: 60 calls per hour), so a looping caller is rejected with a retry time. This bounds `context_edge` only, not `audit_log` as a whole. Related: #1186, #1187 (#1185)
+- searches and writes have separate rate-limit budgets: context_search and context_briefing share 300 calls per hour, the four write tools share 60, and neither uses up the other (#1196)
+- the rate limiter tracks at most 1000 callers per budget, evicting the least-used one when full, and logs a warning when a caller reaches its limit (#1196)
+- `UNIMATRIX_WRITE_RATE_LIMIT=0` refuses all writes by rate-limited callers instead of panicking (#1188)
 - context_cycle_review requires the Write capability: HTTP `read` tokens and agents without Write are denied. A call without `agent_id` runs as `anonymous`, which may lack Write (`default_trust = "strict"`, or an older registry record); pass an `agent_id` that holds Write (#1115)
 
 ## [0.12.1] - 2026-11-27
