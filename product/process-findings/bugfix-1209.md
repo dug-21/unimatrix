@@ -1,0 +1,6 @@
+# Process findings — bugfix-1209
+
+- [ ] `.claude/protocols/uni/uni-bugfix-protocol.md:579` — says the SM is notified automatically when a background task completes, but notifications for its Agent children go to the primary (#6253). This caused the SM stall. → Replace the line with #6253 rule 1: before ending its turn, the SM starts a bounded background waiter on the child's issue comment and names its task ID.
+- [ ] `.claude/protocols/uni/uni-bugfix-protocol.md:312,329` — "Wait for T1 on HEAD" and "Wait for the tester" don't say how to wait, which led to a sleep workaround and the stall. → At `:312`, cite #6253 rule 3 (bounded headSha T1 waiter). At `:329`, cite #6253 rule 1 (comment-count waiter).
+- [ ] `scripts/ci/tools-check.js` (`justfile:42-43`) — doesn't check Python/pytest deps, so infra-smoke and negative-proof failed on the first `just ci-pr` until `just py-deps` was run. → Import the modules in `scripts/ci/requirements-infra.txt`; on a miss, fail with a message naming `just py-deps`.
+- [ ] `product/features/nan-019/architecture/ADR-001-smoke-job-topology-and-manifest-gate.md` — old-style ADR file that now contradicts #6448; nan-019 has no ADR-INDEX.md. → Architect migrates nan-019 to an ADR-INDEX.md (#6448, #5187, #5183, #5188, #5185) and deletes the 5 ADR files.
