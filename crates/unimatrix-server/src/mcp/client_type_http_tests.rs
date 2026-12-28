@@ -310,6 +310,35 @@ async fn test_http_context_edge_rate_limited_in_every_mode() {
     f.shutdown.cancel();
 }
 
+/// GH #1196: searches made with a `read` token under another agent's id leave that
+/// agent's write budget untouched.
+#[tokio::test(flavor = "multi_thread")]
+async fn test_http_read_token_searches_leave_write_budget_intact() {
+    const READ: [u8; 32] = [0x22; 32];
+    let dir = tempfile::tempdir().expect("tempdir");
+    let f = boot_with(dir.path(), &[("reader", READ, "read")], false).await;
+    f.server
+        .embed_service
+        .set_ready_with_provider(Arc::new(HealTestProvider))
+        .await;
+    let a = seed_entry(&f.server, "edge-a").await;
+    let b = seed_entry(&f.server, "edge-b").await;
+    let full = drain_write_budget(&f, "unused-agent");
+
+    let reader = open_as(f.addr, "alpha", &READ, "reader").await;
+    for i in 0..=full {
+        let args = json!({"query": "edge", "agent_id": "human"});
+        let resp = call(f.addr, &READ, &reader, "context_search", args).await;
+        assert!(ok(&resp), "search {i}: {resp}");
+    }
+
+    let writer = open(&f, "edge-client").await;
+    let add = edge_args("add", "Supports", &[a, b]);
+    call_ok(&f, &writer, "context_edge", add).await;
+    assert_eq!(drain_write_budget(&f, "human"), full - 1);
+    f.shutdown.cancel();
+}
+
 /// GH #1185: a change and a no-op use one unit each; failed validation uses none.
 #[tokio::test(flavor = "multi_thread")]
 async fn test_http_context_edge_failed_validation_uses_no_write_budget() {

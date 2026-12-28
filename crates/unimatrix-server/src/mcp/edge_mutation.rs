@@ -156,9 +156,10 @@ impl UnimatrixServer {
     /// Apply a validated `context_edge` mutation, then audit it in one row if it changed
     /// anything.
     ///
-    /// Uses one unit of the caller's write budget, shared with store, correct and tag
-    /// (GH #1185). A rate-limited call, a no-op and a SQL error write no row. The row is
-    /// emitted only after the commit: the write pool may hold a single connection.
+    /// Uses one unit of the caller's write budget, shared with store, correct and tag but
+    /// not with searches and briefings (GH #1185, #1196). A rate-limited call, a no-op and
+    /// a SQL error write no row. The row is emitted only after the commit: the write pool
+    /// may hold a single connection.
     pub(crate) async fn mutate_edge(
         &self,
         source_id: u64,
