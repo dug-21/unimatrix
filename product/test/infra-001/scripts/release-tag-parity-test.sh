@@ -105,6 +105,30 @@ echo "== confirm release.yml carries the patterns we model (non-vacuous build si
 assert_yml_patterns_present amd64 && pass "yml_patterns_present_amd64"
 assert_yml_patterns_present arm64 && pass "yml_patterns_present_arm64"
 
+echo "== :latest is written only by create-container-manifest, from the smoked tags (#1209) =="
+# One job's lines: from its 2-space-indented key up to the next key at that indent.
+job_block() {
+  awk -v job="  $1:" '$0 == job {inb=1; next} inb && /^  [^ #]/ {exit} inb {print}' "$RELEASE_YML"
+}
+
+# metadata-action defaults to latest=auto, which adds a bare `latest` on a v* tag.
+for job in build-container-x64 build-container-arm64; do
+  if job_block "$job" | grep -E '^[[:space:]]+flavor:[[:space:]]*latest=false[[:space:]]*$' >/dev/null; then
+    pass "no_implicit_latest_${job}"
+  else
+    oops "no_implicit_latest_${job}" "missing 'flavor: latest=false' — a v* tag pushes bare :latest before the smokes"
+  fi
+done
+
+# The smokes run on :v<version>-<arch>; :latest-<arch> can be overwritten by a dispatch run.
+want='docker buildx imagetools create -t ${IMAGE}:latest \ ${IMAGE}:${VERSION}-amd64 \ ${IMAGE}:${VERSION}-arm64'
+got="$(job_block create-container-manifest | grep -F -A2 -- '-t ${IMAGE}:latest ' | xargs -d '\n' | tr -s ' ' | sed 's/^ //')"
+if [ "$got" = "$want" ]; then
+  pass "manifest_latest_sources_are_smoked_tags"
+else
+  oops "manifest_latest_sources_are_smoked_tags" "want: $want | got: ${got:-<none>}"
+fi
+
 echo "== T2 tag parity (push) =="
 assert_parity test_tag_parity_push_amd64       push v1.2.3 amd64
 assert_parity test_tag_parity_push_arm64       push v1.2.3 arm64
