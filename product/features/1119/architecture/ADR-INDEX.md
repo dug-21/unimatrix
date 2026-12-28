@@ -40,3 +40,4 @@ Only uni-architect creates, corrects, or deprecates ADRs, or edits this file. If
 | Entry | Action | Reason |
 |-------|--------|--------|
 | #6388 → #6410 (nan-007 ADR-001) | corrected, rule added | `snapshot` refuses if anything exists at `vector` next to `--out`, creates it before the database, and checks the links of projects under the same base; known gaps rewritten (bugfix-1190 D-004 to D-006) |
+| #6410 → #6415 (nan-007 ADR-001) | corrected, decision unchanged | The link check covers only a `vector` that is itself a link; a new directory directly under the data base is allowed; one known gap added |
