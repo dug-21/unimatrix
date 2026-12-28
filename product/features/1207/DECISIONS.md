@@ -8,3 +8,5 @@
 | D-004 | triage | Release recovery for v0.13.0 container? | Cut new patch release v0.13.1 after merge | human | — | — |
 | D-005 | triage | File ungated bare `:latest` push as its own issue? | Filed #1209; out of this PR; land before v0.13.1 tag | human | — | — |
 | D-006 | test | Classify `just ci-pr` `parity-layer2` failure (`test_replay_http_origin_frames_over_uds`) as pre-existing flake (H8)? | Accepted as #1161 | human | — | — |
+| D-007 | pr-review | Disposition of security finding: token-leak grep under pipefail (gate-credentials-lib.sh:48, from #1088) (H1)? | File as #1211; out of this PR; fix before v0.13.1 tag | human | — | — |
+| D-008 | pr-review | Merge PR #1210 (H6)? | Approved | human | — | — |
