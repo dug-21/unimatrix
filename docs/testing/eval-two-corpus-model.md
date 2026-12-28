@@ -86,16 +86,21 @@ when its data ages out of relevance). The path is unchanged from
 
 ```bash
 # 1. Snapshot the live DB (never commit snapshots — they carry full interaction history)
-unimatrix snapshot --out /tmp/eval/$(date +%Y%m%d)-snap.db
+# A new directory for each snapshot: its index is stored next to it in vector/.
+SNAP_DIR=/tmp/eval/$(date +%Y%m%d-%H%M%S)
+mkdir -p /tmp/eval && mkdir -m 700 "$SNAP_DIR" &&
+  unimatrix snapshot --out "$SNAP_DIR/snap.db"
 
 # 2. Extract scenarios from query_log
-unimatrix eval scenarios --db /tmp/eval/$(date +%Y%m%d)-snap.db --out /tmp/eval/scenarios.jsonl
+unimatrix eval scenarios --db "$SNAP_DIR/snap.db" --out "$SNAP_DIR/scenarios.jsonl"
 
 # 3. Run against your profiles, then report
-unimatrix eval run   --db /tmp/eval/$(date +%Y%m%d)-snap.db --scenarios /tmp/eval/scenarios.jsonl \
-                     --configs /tmp/eval/baseline.toml,/tmp/eval/candidate.toml --out /tmp/eval/results/
-unimatrix eval report --results /tmp/eval/results/ --scenarios /tmp/eval/scenarios.jsonl --out /tmp/eval/report.md
+unimatrix eval run   --db "$SNAP_DIR/snap.db" --scenarios "$SNAP_DIR/scenarios.jsonl" \
+                     --configs /tmp/eval/baseline.toml,/tmp/eval/candidate.toml --out "$SNAP_DIR/results/"
+unimatrix eval report --results "$SNAP_DIR/results/" --scenarios "$SNAP_DIR/scenarios.jsonl" --out "$SNAP_DIR/report.md"
 ```
+
+Snapshot-directory rules (one empty directory per snapshot; retry a failed snapshot in a fresh directory): see [Step 1 in the harness overview](./eval-harness.md#step-1--snapshot-the-database).
 
 **Paired-snapshot requirement:** the scenarios file and the snapshot DB used for
 `eval run` must originate from the same DB state — generating scenarios from one
