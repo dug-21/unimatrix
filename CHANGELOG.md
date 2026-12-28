@@ -3,6 +3,13 @@
 All notable changes to Unimatrix are documented here.
 Format based on [Keep a Changelog](https://keepachangelog.com/).
 
+## [0.13.1] - 2026-12-28
+
+### Fixes
+- smoke token-leak check no longer passes falsely under pipefail (#1211) (#1215)
+- publish bare :latest only after container smokes pass (#1209) (#1214)
+- smoke credential gate 3 no longer expects tokens.lock (#1207) (#1210)
+
 ## [0.13.0] - 2026-12-28
 
 ### Breaking Changes

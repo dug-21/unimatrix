@@ -3736,7 +3736,7 @@ checksum = "39ec24b3121d976906ece63c9daad25b85969647682eee313cb5779fdd69e14e"
 
 [[package]]
 name = "unimatrix-adapt"
-version = "0.13.0"
+version = "0.13.1"
 dependencies = [
  "bincode",
  "ndarray",
@@ -3750,7 +3750,7 @@ dependencies = [
 
 [[package]]
 name = "unimatrix-core"
-version = "0.13.0"
+version = "0.13.1"
 dependencies = [
  "serde",
  "serde_json",
@@ -3763,7 +3763,7 @@ dependencies = [
 
 [[package]]
 name = "unimatrix-embed"
-version = "0.13.0"
+version = "0.13.1"
 dependencies = [
  "approx",
  "dirs",
@@ -3779,7 +3779,7 @@ dependencies = [
 
 [[package]]
 name = "unimatrix-engine"
-version = "0.13.0"
+version = "0.13.1"
 dependencies = [
  "dirs",
  "nix 0.31.2",
@@ -3799,7 +3799,7 @@ dependencies = [
 
 [[package]]
 name = "unimatrix-learn"
-version = "0.13.0"
+version = "0.13.1"
 dependencies = [
  "bincode",
  "ndarray",
@@ -3812,7 +3812,7 @@ dependencies = [
 
 [[package]]
 name = "unimatrix-observe"
-version = "0.13.0"
+version = "0.13.1"
 dependencies = [
  "bincode",
  "regex",
@@ -3829,7 +3829,7 @@ dependencies = [
 
 [[package]]
 name = "unimatrix-server"
-version = "0.13.0"
+version = "0.13.1"
 dependencies = [
  "async-trait",
  "base64 0.22.1",
@@ -3884,7 +3884,7 @@ dependencies = [
 
 [[package]]
 name = "unimatrix-store"
-version = "0.13.0"
+version = "0.13.1"
 dependencies = [
  "base64 0.22.1",
  "bincode",
@@ -3899,7 +3899,7 @@ dependencies = [
 
 [[package]]
 name = "unimatrix-vector"
-version = "0.13.0"
+version = "0.13.1"
 dependencies = [
  "anndists",
  "hnsw_rs",
