@@ -202,7 +202,7 @@ writes it (two-pipe boundary, AC-09).
 ### Dependency-posture review gate (AC-13 / NFR-6)
 
 crt-052 adds a regex-class crate only — no LLM/NLP runtime. When reviewing the crt-052 cycle, confirm
-`cargo audit` passes and the `Cargo.toml` / `Cargo.lock` dependency diff shows only a regex-class
+`just deny` reports no advisory findings and the `Cargo.toml` / `Cargo.lock` dependency diff shows only a regex-class
 addition. This is a review-gate check, not agent extraction work.
 
 ---
@@ -352,7 +352,8 @@ Agent(uni-architect, "
   3. ADR status: [validated ADRs, flagged-for-supersession ADRs with reason]
   4. Lessons: [new entries with IDs]
   5. Retrospective findings: [hotspot-derived lessons, recommendation actions taken, outlier notes]
-  6. Relationship edges: [edges asserted: source -> type -> target + one-clause why, or 'none — bar not met']")
+  6. Relationship edges: [edges asserted: source -> type -> target + one-clause why, or 'none — bar not met']
+  7. Process findings: [defects in our own protocols, agent definitions, skills, or tooling — file:line, symptom, proposed fix; or 'none'. These are NOT stored in Unimatrix.]")
 ```
 
 ---
@@ -381,12 +382,25 @@ If a worktree has uncommitted changes, warn the human — do NOT force-remove.
 
 Collect all knowledge base changes from Phases 2-3.
 
+**Write process findings** — if Phase 2 returned any (item 7), write `product/process-findings/{feature-id}.md`. They go here, not to Unimatrix; uni-zero reads this directory at orientation and owns triage. Format:
+```markdown
+# Process findings — {feature-id}
+
+- [ ] `{file}:{line}` — {symptom} → {proposed fix}
+```
+One line per finding. uni-zero writes each finding's disposition on its line (`/uni-zero` → *Review Process Findings*).
+
 **Commit retro artifacts** before recording outcome:
 ```bash
-git add product/features/{id}/agents/
+git add product/features/{id}/agents/ product/process-findings/
 git commit -m "chore: add retro artifacts ({feature-id})"
 git push origin main
 ```
+
+**Check main** — the last step of the cycle. Wait for T1 on the pushed SHA with one background waiter (`gh run watch <id> --exit-status`, #6253), then run `just t1-main-status`:
+- Exit 0 → report the line.
+- Exit 1 → dispatch T1 once (`gh workflow run t1.yml --ref main`) and check again; a flake on the same code voids the cited run until a dispatch (nan-033 D-022, D-031).
+- Still red → file a `bug` issue with the run link and the failing gate. The cycle stays closed.
 
 **Return format:**
 ```
@@ -409,6 +423,8 @@ Knowledge curated:
 - Lessons learned: {count} new ({count} from hotspots, {count} from gate failures)
 - ADRs validated: {count}
 - ADRs superseded: {count}
+
+Main T1: {t1-main-status line | dispatched, then line | issue #N}
 
 Details:
 {list each entry with Unimatrix ID, title, and whether new or updated}

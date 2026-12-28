@@ -278,7 +278,8 @@ Task(subagent_type: "uni-rust-dev",      ← Rust component (crates/**/*.rs)
     YOUR TASK: Implement {component-1} from validated pseudocode.
     Build test cases per the component test plan.
     Execute component-level tests during development.
-    Keep files modular — no file should exceed 500 lines.
+    You must check modularity requirements: `context_get({"id": 6020, "format": "markdown"})`.
+    Run `just size-ratchet-gate` before handoff.
 
     Files to create/modify: {paths from brief for this component}
 
@@ -319,7 +320,7 @@ Task(subagent_type: "uni-validator",
     - Do test cases match component test plans?
     - Do test cases cover risks from the Risk-Based Test Strategy?
     - Does code compile? Are there stubs or placeholders?
-    - Modularity (capability PL-10 / #693) — NON-BLOCKING: for each production file changed vs the base branch, is its code-line count (tests excluded) <= 1,000 OR no higher than base? A NEW module over cap, or an over-cap file that GREW, is a WARN, never a blocking FAIL on its own.
+    - Modularity (capability PL-10) — rules per entry #6020. Run `just size-ratchet-gate`: exit 1 = FAIL, exit 2 = blocker.
 
     Source documents:
     - product/features/{id}/architecture/ARCHITECTURE.md
@@ -360,15 +361,18 @@ Task(subagent_type: "uni-tester",
     - product/features/{id}/ACCEPTANCE-MAP.md
     - product/test/infra-001/USAGE-PROTOCOL.md
 
-    Execute unit tests, integration smoke tests (mandatory gate), and
-    relevant integration suites per the integration harness plan in
-    test-plan/OVERVIEW.md. Write new integration tests identified in that
-    plan. Triage any integration failures per USAGE-PROTOCOL.md rules.
+    Merge `origin/main` into the branch first (`git fetch origin main && git merge origin/main`),
+    so the tested code is the code that merges. Push the branch. Run `just ci-pr` (all Linux gates incl. `rust-test` and
+    `infra-smoke`) and the feature suites with `just infra-suite "<suites>"`
+    per test-plan/OVERVIEW.md. Write new integration tests identified in that
+    plan. Triage any integration failures per USAGE-PROTOCOL.md rules. When
+    T1 completes on HEAD, run `just t1-evidence` and cite the run ID and the `just t1-macos-status` line.
 
     Output:
     - testing/RISK-COVERAGE-REPORT.md (risk mapping, unit + integration counts, xfail references)
-    - All unit tests pass
-    - Integration smoke tests pass (xfail markers acceptable with GH Issues)
+    - `just ci-pr` table: every gate PASS/WARN
+    - `just t1-evidence` passes on HEAD under the shared rule (run ID cited)
+    - xfail markers acceptable with GH Issues
 
     Return: test results summary, risk coverage gaps (if any), report path,
             any GH Issues filed for pre-existing failures.")
@@ -392,7 +396,11 @@ Task(subagent_type: "uni-validator",
     - Does system architecture match approved Architecture?
 
     INTEGRATION TEST VALIDATION (MANDATORY):
-    - Verify integration smoke tests (pytest -m smoke) passed
+    - Run `just ci-pr` and `just t1-evidence` fresh on the current HEAD; both must pass, `t1-evidence` under the shared rule (blockers: no run on HEAD, SHA mismatch, missing cell, non-success gating cell, `gh` unauthenticated). A cited SHA that differs from HEAD is not a mismatch when `t1-evidence` exits 0 and names HEAD, the confirming run on HEAD and the earlier full run it cites
+
+    **Shared rule (T1 evidence):** `just t1-evidence` exit 0 is the pass. Exit 3 (SCOPE-SKIP) is accepted only when the change under review has no code; cite the marker line. For any code change, exit 3 is a blocker. macOS is not part of T1. Report the `just t1-macos-status` line as it is: `missing`, `pending` or `failed` never blocks and is never written as passed. Do not wait for it. Copy the `CI machinery` line into your report.
+
+    - One-time checks: compare the `t1-evidence` cell listing with the feature SCOPE inventory when the feature changes T1 jobs; grep `t1*.yml` and `t1-provision/action.yml` for `${{` inside `run:` (any hit = FAIL)
     - Verify relevant integration suites were run for this feature
     - Verify any @pytest.mark.xfail markers have corresponding GH Issues
     - Verify no integration tests were deleted or commented out
@@ -517,7 +525,7 @@ Task(subagent_type: "uni-zero-reviewer",
 ```
 
 **Product Review Rules:**
-- **Reviewers are always freshly spawned (PR review).** Every PR review — including a re-review after rework — spawns a NEW `uni-security-reviewer` / `uni-zero-reviewer`. Never resume a prior reviewer via `SendMessage`, even one from this same session. The new reviewer MAY read prior review comments on the PR (`gh pr view --comments`) to check whether earlier findings were addressed; the spawn prompt states only that prior reviews exist, never what they concluded.
+- **Reviewers are always freshly spawned (PR review).** Every PR review — including a re-review after rework — spawns a NEW `uni-security-reviewer` / `uni-zero-reviewer`. Never resume a prior reviewer via `SendMessage`, even one from this same session. The new reviewer MAY read prior review comments on the PR (`gh pr view {n} --json comments,reviews`) to check whether earlier findings were addressed; the spawn prompt states only that prior reviews exist, never what they concluded.
 - The spawn prompt carries ONLY agent ID, gate, IDs, and artifact paths — never summaries, conclusions, or framing from this session. The fresh, disconnected context is the point.
 - The reviewer posts an advisory comment on the PR (pr-review gate target) with recommended actions. The Delivery Leader returns stance + comment URL unaltered and NEVER acts on or gates on it. The primary may use it for its merge recommendation. Advisory — does not block delivery.
 - Reviewer failure → note "product review failed" in the return and proceed.
@@ -539,6 +547,10 @@ GH Issue: {URL} (updated)
 
 Human action required: {Approve and merge | Address blocking items}.
 ```
+
+**Everything the cycle produces before merge goes in the PR**: gate reports and their delta notes,
+security and re-review reports, docs, `DECISIONS.md`, `STALLS.md`. Commit them to the branch before this
+escalation. After merge, only `/uni-retro` commits to `main`.
 
 After returning this escalation to the primary, **KEEP the pr-review phase OPEN. Do NOT stop the cycle yet.**
 The human merge gate is unchanged — the merge/rework activity must be attributed to the still-open cycle.
@@ -588,26 +600,22 @@ Original scope was wrong, technology doesn't work as assumed, architecture can't
 
 ---
 
-## Cargo Output Truncation (CRITICAL)
+## CI Commands and Output Truncation (CRITICAL)
 
-Always truncate cargo output:
+Always truncate output. CI runs only through `just` (same recipes locally and in T1):
 ```bash
 # Build: first error + summary
 cargo build --workspace 2>&1 | grep -A5 "^error" | head -20
 cargo build --workspace 2>&1 | tail -3
 
-# Test: hardened workspace run — own process group + hard ceiling + file-not-pipe (see rust-workspace.md).
-# CARGO_TEST_TIMEOUT_SECS: hard ceiling so an interrupted run cannot orphan cargo children
-log="$(mktemp -t uni-test.XXXXXX.log)"; setsid -w timeout "${CARGO_TEST_TIMEOUT_SECS:-600}" cargo test --workspace > "$log" 2>&1; rc=$?; tail -30 "$log"; rm -f "$log"; exit $rc
-# Never rewrite as a pipeline (`cargo test ... | tail`) or background it: rc=$? must
-# capture cargo test, not tail. timeout rc=124 = killed-at-ceiling (investigate the hang).
-
-# Clippy: first warnings only
-cargo clippy --workspace -- -D warnings 2>&1 | head -30
-
-# Dependency audit (run during Gate 3b)
-cargo audit 2>&1 | tail -20
+# Gates (the only CI method; same recipes as T1). Each prints a final `T1-GATE <gate> <result>` line.
+just rust-fmt        # formatting
+just rust-clippy     # clippy, -D warnings, pinned 1.89.0
+just rust-test       # nextest + quarantine + doctests; hardened timeout/setsid inside
+just deny            # cargo-deny advisories/bans/licenses (warn-only)
+just ci-pr           # whole Linux subset; prints the gate table + NOT RUN LOCALLY list
 ```
+Inner loop stays `cargo test -p <crate>` / `cargo check -p <crate>`.
 
 NEVER pipe full cargo output into context.
 

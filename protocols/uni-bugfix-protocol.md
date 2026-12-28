@@ -183,7 +183,7 @@ Task(subagent_type: "uni-zero-reviewer",
 ```
 
 **Product Review Rules** (apply at every `uni-zero-reviewer` spawn):
-- **Reviewers are always freshly spawned (PR review).** Every PR review — including a re-review after rework — spawns a NEW `uni-security-reviewer` / `uni-zero-reviewer`. Never resume a prior reviewer via `SendMessage`, even one from this same session. The new reviewer MAY read prior review comments on the PR (`gh pr view --comments`) to check whether earlier findings were addressed; the spawn prompt states only that prior reviews exist, never what they concluded. (Applies to the pr-review spawn and to the `/uni-review-pr` security reviewer.)
+- **Reviewers are always freshly spawned (PR review).** Every PR review — including a re-review after rework — spawns a NEW `uni-security-reviewer` / `uni-zero-reviewer`. Never resume a prior reviewer via `SendMessage`, even one from this same session. The new reviewer MAY read prior review comments on the PR (`gh pr view {n} --json comments,reviews`) to check whether earlier findings were addressed; the spawn prompt states only that prior reviews exist, never what they concluded. (Applies to the pr-review spawn and to the `/uni-review-pr` security reviewer.)
 - The spawn prompt carries ONLY agent ID, gate, and issue/PR identifiers — never summaries, conclusions, or framing from this session. The fresh, disconnected context is the point.
 - The reviewer posts an advisory comment on the GH Issue. The Bugfix Leader returns stance + comment link unaltered at the checkpoint and NEVER acts on or gates on it. The primary may use it to decide or recommend. Advisory — does not block.
 
@@ -305,12 +305,11 @@ Task(subagent_type: "uni-tester",
     Read: product/test/infra-001/USAGE-PROTOCOL.md
 
     Execute:
-    1. The new bug-specific tests written by the developer
-    2. Full workspace test suite (cargo test --workspace)
-    3. Clippy check (cargo clippy --workspace -- -D warnings)
-    4. Integration smoke tests (MANDATORY):
-       cd product/test/infra-001 && python -m pytest suites/ -v -m smoke --timeout=60
-    5. Integration suites relevant to the bug area (see USAGE-PROTOCOL.md suite table)
+    1. The new bug-specific tests written by the developer (`cargo test -p <crate> <filter>`)
+    2. Merge `origin/main` into the branch first (`git fetch origin main && git merge origin/main`),
+       so the tested code is the code that merges. Push the branch; run `just ci-pr` (fmt, clippy, rust-test, infra-smoke, ...)
+    3. Integration suites relevant to the bug area via `just infra-suite "<suites>"` (see USAGE-PROTOCOL.md suite table)
+    4. Wait for T1 on HEAD, then `just t1-evidence` and post the run ID and the `just t1-macos-status` line
 
     INTEGRATION TEST FAILURE TRIAGE (CRITICAL):
     - CAUSED BY THIS BUG FIX → Report back to Bugfix Leader for rework.
@@ -323,7 +322,7 @@ Task(subagent_type: "uni-tester",
     a specific test), verify that specific test now passes and remove its
     @pytest.mark.xfail marker.
 
-    Return: test results summary, any failures, clippy warnings,
+    Return: `just ci-pr` table, `t1-evidence` run ID and the `just t1-macos-status` line, any failures,
             integration test counts, any GH Issues filed.")
 ```
 
@@ -346,28 +345,30 @@ Task(subagent_type: "uni-validator",
     Issue: #{issue-number}
 
     Validate FROM ARTIFACTS — read the diff and the tester's already-posted results
-    (its GH Issue comment). Do NOT re-execute cargo/clippy/pytest suites yourself:
-    the tester (Phase 3) already ran them; re-running duplicates minutes of work and
-    risks the gate hanging mid-suite and never posting a verdict (lesson #5207).
-    If the tester's results are missing or ambiguous, return REWORKABLE FAIL rather
-    than re-running — the gap is the tester's to close.
+    (its GH Issue comment). Run only `just ci-pr`, `just t1-evidence` and `just t1-macos-status` (FR-58/D-019);
+    do not run ad-hoc cargo, clippy, or pytest suites yourself. Gate needs `gh` auth;
+    branch must be pushed and T1 complete before validation. If the tester's results
+    are missing or ambiguous, return REWORKABLE FAIL rather than re-running — the gap
+    is the tester's to close.
 
     Validate:
     - Fix addresses the diagnosed root cause (not just symptoms)
     - No todo!(), unimplemented!(), TODO, FIXME, or placeholder functions
-    - All tests pass (new bug-specific tests + existing suite) — per the tester's posted results
-    - No new clippy warnings — per the tester's posted results
+    - `just ci-pr` passed (table posted)
     - No unsafe code introduced
     - Fix is minimal (no unrelated changes included)
     - New test(s) would have caught the original bug
-    - Integration smoke tests passed — per the tester's posted results
+    - `just t1-evidence` passes on HEAD under the shared rule (run ID cited)
+
+    **Shared rule (T1 evidence):** `just t1-evidence` exit 0 is the pass. Exit 3 (SCOPE-SKIP) is accepted only when the change under review has no code; cite the marker line. For any code change, exit 3 is a blocker. macOS is not part of T1. Report the `just t1-macos-status` line as it is: `missing`, `pending` or `failed` never blocks and is never written as passed. Do not wait for it. Copy the `CI machinery` line into your report.
+
     - Any xfail markers added have corresponding GH Issues
     - If bug was discovered by integration test, that test's xfail marker was removed
     - Knowledge stewardship: investigator, architect, and rust-dev phase comments each contain
       a ## Knowledge Stewardship block with Queried/Stored/Declined entries
 
     To verify Knowledge Stewardship:
-      Run: gh issue view {issue-number} --comments
+      Run: gh issue view {issue-number} --json body,comments
       Read all phase comments. Verify each of the three agents has a ## Knowledge Stewardship
       block. Missing block = REWORKABLE FAIL. Present with no reason after "nothing novel" = WARN.
 
@@ -429,6 +430,10 @@ Task(subagent_type: "uni-zero-reviewer",
 
 Product Review Rules apply (see Phase 1c). The reviewer posts an advisory comment with recommended actions; reviewer failure → note "product review failed" and proceed.
 
+**Everything the cycle produces before merge goes in the PR**: gate reports and their delta notes,
+security and re-review reports, `DECISIONS.md`, `STALLS.md`. Commit them to the branch before the merge
+escalation. After merge, only `/uni-retro` commits to `main`.
+
 When the security review returns with no blocking findings, **KEEP the bug-review phase OPEN and proceed
 to Phase 5 (Human Review & Merge). Do NOT stop the cycle yet** — the merge/rework activity must be
 attributed to the still-open cycle. If the review returns blocking findings, resolve them before
@@ -489,8 +494,9 @@ Human action required: Review PR and approve merge.
 ```
 
 **On resume with the human's approval to merge**, the Bugfix Manager:
-1. Merges the PR with `gh pr merge --squash --delete-branch` (if human requests it) — squash preferred: one commit = one revert target if backout is needed
-2. Closes the GH Issue with reference to the PR (if applicable)
+1. Checks the branch is current: `gh pr view {pr} --json mergeStateStatus,headRefOid`. If `BEHIND`, or HEAD is not the SHA the gate cited, re-gate per procedure #6350 (rebase or merge `origin/main`, push, `just t1-evidence` on the new SHA, re-gate section in the report) and return to the primary before merging.
+2. Merges the PR with `gh pr merge --squash --delete-branch` (if human requests it) — squash preferred: one commit = one revert target if backout is needed
+3. Closes the GH Issue with reference to the PR (if applicable)
 
 ---
 
@@ -536,25 +542,22 @@ Root cause is deeper than expected, fix requires architectural changes, bug is a
 
 ---
 
-## Cargo Output Truncation (CRITICAL)
+## CI Commands and Output Truncation (CRITICAL)
 
-Always truncate cargo output:
+Always truncate output. CI runs only through `just` (same recipes locally and in T1):
 ```bash
 # Build: first error + summary
 cargo build --workspace 2>&1 | grep -A5 "^error" | head -20
 cargo build --workspace 2>&1 | tail -3
 
-# Test: hardened workspace run — own process group + hard ceiling + file-not-pipe (see rust-workspace.md).
-# CARGO_TEST_TIMEOUT_SECS: hard ceiling so an interrupted run cannot orphan cargo children
-log="$(mktemp -t uni-test.XXXXXX.log)"; setsid -w timeout "${CARGO_TEST_TIMEOUT_SECS:-600}" cargo test --workspace > "$log" 2>&1; rc=$?; tail -30 "$log"; rm -f "$log"; exit $rc
-
-# Clippy: first warnings only
-cargo clippy --workspace -- -D warnings 2>&1 | head -30
+# Gates (the only CI method; same recipes as T1). Each prints a final `T1-GATE <gate> <result>` line.
+just rust-fmt        # formatting
+just rust-clippy     # clippy, -D warnings, pinned 1.89.0
+just rust-test       # nextest + quarantine + doctests; hardened timeout/setsid inside
+just deny            # cargo-deny advisories/bans/licenses (warn-only)
+just ci-pr           # whole Linux subset; prints the gate table + NOT RUN LOCALLY list
 ```
-
-Never rewrite the test line as a pipeline (`cargo test ... | tail`) or background it —
-`rc=$?` must capture `cargo test`, not `tail`. `timeout` rc=124 = killed-at-ceiling
-(investigate the hang), not an ordinary test failure.
+Inner loop stays `cargo test -p <crate>` / `cargo check -p <crate>`.
 
 NEVER pipe full cargo output into context.
 
@@ -636,7 +639,7 @@ Then use Unimatrix skills as applicable:
 
 ### Stewardship Compliance
 
-The bugfix gate validator checks stewardship compliance for all three agents via `gh issue view --comments`:
+The bugfix gate validator checks stewardship compliance for all three agents via `gh issue view {issue-number} --json body,comments`:
 - Investigator phase comment must include `## Knowledge Stewardship` with `Queried:` and `Stored:`/`Declined:` entries
 - Architect phase comment must include `## Knowledge Stewardship` with `Queried:` and `Stored:`/`Declined:` entries
 - Rust-dev phase comment must include `## Knowledge Stewardship` with `Queried:` and `Stored:`/`Declined:` entries

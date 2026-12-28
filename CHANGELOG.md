@@ -3,7 +3,11 @@
 All notable changes to Unimatrix are documented here.
 Format based on [Keep a Changelog](https://keepachangelog.com/).
 
-## [Unreleased]
+## [0.13.0] - 2026-12-28
+
+### Breaking Changes
+- require Node.js >= 22, drop Node 18 and 20 (#1133)
+- default client bundles are now bound to their project slug and the host-wide token is off by default. Every previously issued default bundle gets 401 until re-issued with `client-bundle <slug> --label ...` (#1088)
 
 ### Fixes
 - context_edge: every call that changes the graph writes one attributed `audit_log` row with the edge rows removed and inserted; a failed add now returns an error instead of "edge added", and a call that changes nothing says so and writes no row (#1146, #1185)
@@ -13,6 +17,29 @@ Format based on [Keep a Changelog](https://keepachangelog.com/).
 - `UNIMATRIX_WRITE_RATE_LIMIT=0` refuses every call to the four rate-checked write tools (context_store, context_correct, context_tag, context_edge) instead of panicking (#1188). Limit 0 is not a read-only switch.
 - context_cycle_review requires the Write capability: HTTP `read` tokens and agents without Write are denied. A call without `agent_id` runs as `anonymous`, which may lack Write (`default_trust = "strict"`, or an older registry record); pass an `agent_id` that holds Write (#1115)
 - snapshot: `snapshot --out` could replace another project's vector index through a symlinked `vector/`. `snapshot` now needs an output directory without a `vector` entry, so a second snapshot into the same directory is refused; it also refuses if the `vector` link of a project under the same data base leads there. Still open: checking that an index belongs to its database (#1190)
+- harden vector index persistence and snapshot (#1182, #1183) (#1192)
+- check vector index files before loading and never reuse data IDs (#1119) (#1181)
+- chown -h in repair docs; report data directory access errors (#1112)
+- credential commands refuse a missing data directory and survive a closed stdout (#1112)
+- lock the data directory instead of tokens.lock for credential writes (#1117)
+- warn when a state directory was writable by other users (#1154)
+- init passes binary warnings through (#1154)
+- no chmod through symlinks; tighten writable store files (#1121)
+- refuse model sources that resolve outside the hub repo (#1121)
+- OR 022 into umask and write config.toml files 0644 (#1121)
+- create and enforce state directories without group/world write (#1121)
+- make project delete --purge safe and keep state private under umask 0000 (#1121)
+- ci: keep the whole ci-cache listing when stdout is a slow pipe (#1133)
+- HTTP sessions never get client_type (#1083) (#1141)
+- vector: upgrade hnsw_rs to 0.3.5 and rebuild older graphs in the background (#1099) (#1130)
+- revoke slug-bound tokens on project purge (#1089) (#1128)
+- mcp-bridge fails the MCP handshake visibly on 401/403/connect failure (#1081) (#1124)
+- use slug-bound tokens in client tests; correct the pin-mismatch remedy (#1088)
+- rename credential gate library; assert host token off in fallback config (#1088)
+- bind client bundles to their project; host token off by default (#1088)
+- persist topic_delivery counters on first cycle review (#1084)
+- bring usage.rs back under the size baseline (#1105)
+- wait for detached usage writes in usage_tests instead of fixed sleeps (#1105)
 
 ## [0.12.1] - 2026-11-27
 
