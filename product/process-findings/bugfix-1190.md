@@ -1,0 +1,8 @@
+# Process findings — bugfix-1190
+
+- [ ] `.claude/protocols/uni/uni-bugfix-protocol.md:566-579`, `.claude/agents/uni/uni-scrum-master.md:230` — SM told to wait for automatic child-completion notifications; they reached the primary instead, causing both stalls (STALLS.md) → replace with the #6253 rule: one bounded background waiter on each child's issue comment
+- [ ] `.claude/protocols/uni/uni-bugfix-protocol.md:312`; `scripts/ci/t1-evidence.js` (no wait mode) — "wait for T1 on HEAD" names no command, so agents sleep-polled (34×) → cite the #6253 CI waiter, or add a `just t1-wait` recipe (CI change, via issue)
+- [ ] `.claude/skills/uni-release/SKILL.md:96-120` — changelog built from commit subjects ignores existing `[Unreleased]`, duplicating hand-written lines (#1190); behaviour-narrowing fixes listed as fixes, not breaking → merge `[Unreleased]` into the release section, dedupe by issue number, add a rule for when a narrowing fix is breaking
+- [ ] `.claude/skills/uni-zero-delivery/SKILL.md:44` — security findings require a recorded decision, product-review findings don't (runbook issue raised 3× before acted on) → require a register entry for product-review findings too
+- [ ] `.claude/protocols/uni/uni-bugfix-protocol.md:139-150` — design-review prompt doesn't require running callers' cleanup-and-rerun steps, scenario-backed coverage claims, or delete-advice naming only created paths → add those three checks
+- [ ] `.claude/protocols/uni/uni-primary-authority.md:56` — allowed decision sources exclude repo precedent (D-013 source still outside list) → add precedent, or settle changelog entries via the P3 rule
