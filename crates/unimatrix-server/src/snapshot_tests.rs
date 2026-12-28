@@ -595,7 +595,8 @@ fn test_failed_copy_says_what_to_delete() {
     let readable = fs::read(&graph).is_ok();
     let out_dir = TempDir::new().unwrap();
 
-    let result = project.snapshot(&base, &out_dir.path().join("s.db"));
+    let out = out_dir.path().join("s.db");
+    let result = project.snapshot(&base, &out);
 
     if readable {
         // Root ignores the mode.
@@ -603,8 +604,16 @@ fn test_failed_copy_says_what_to_delete() {
         return;
     }
     let error = result.unwrap_err();
-    let hint = format!("delete the output directory '{}'", out_dir.path().display());
-    assert!(error.contains(&hint), "{error}");
+    let vector = out_dir.path().join("vector");
+    let hint = format!(
+        "delete '{}' and '{}' before you retry",
+        out.display(),
+        vector.display()
+    );
+    assert!(error.ends_with(&hint), "{error}");
+    // The output directory can hold the databases of all projects.
+    let directory = format!("'{}'", out_dir.path().display());
+    assert!(!error.contains(&directory), "{error}");
 }
 
 #[test]

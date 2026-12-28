@@ -145,9 +145,7 @@ fn run_snapshot_inner(
     // 6. Copy the HNSW vector files (FR-new, GH-323).
     copy_vector_files(&paths.vector_dir, &vector_files, &out_vector_dir).map_err(|e| {
         format!(
-            "{e}\n  the snapshot is incomplete; delete the output directory '{}' before you retry, \
-             or only '{}' and '{}' if it holds other files",
-            out_parent.display(),
+            "{e}\n  the snapshot is incomplete; delete '{}' and '{}' before you retry",
             out.display(),
             out_vector_dir.display()
         )
@@ -215,7 +213,7 @@ async fn do_snapshot(source: PathBuf, out: &Path) -> Result<(), Box<dyn std::err
 /// Refuse an `--out` in the data directory of a project.
 ///
 /// Its index would be next to the snapshot, and one from another project loads without an error
-/// (ADR #6415, #6381).
+/// (ADR #6416, #6381).
 fn refuse_project_directory(
     out_parent: &Path,
     paths: &project::ProjectPaths,
