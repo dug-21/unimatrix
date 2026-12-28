@@ -96,18 +96,22 @@ All scripts live in `product/test/ass-098/`. The one-command runner chains the w
 per-step commands below show what it does against the promoted scripts.
 
 ```bash
-# 0. paired snapshot (prerequisite — sensitive, never committed)
-unimatrix snapshot --out /var/tmp/rqa/snap.db
+# 0. paired snapshot (prerequisite — sensitive, never committed); a new directory per run
+SNAP_DIR=/var/tmp/rqa/$(date +%Y%m%d-%H%M%S)
+mkdir -p /var/tmp/rqa && mkdir -m 700 "$SNAP_DIR" &&
+  unimatrix snapshot --out "$SNAP_DIR/snap.db"
 
 # one command, end to end
 bash product/test/ass-098/run_odometer.sh \
-  --db /var/tmp/rqa/snap.db --out /var/tmp/rqa/out -n 150 -k 10 --model sonnet
+  --db "$SNAP_DIR/snap.db" --out "$SNAP_DIR/out" -n 150 -k 10 --model sonnet
 ```
 
 ### Step by step
 
 ```bash
-D=product/test/ass-098; OUT=/var/tmp/rqa/out; DB=/var/tmp/rqa/snap.db
+# SNAP_DIR is the snapshot directory from step 0 above
+D=product/test/ass-098; OUT=$SNAP_DIR/out; DB=$SNAP_DIR/snap.db
+mkdir -p "$OUT"
 
 # 1. sample Active targets E, stratified by category (n>=150 for gate use)
 python3 $D/rqa_sample.py --db $DB --out $OUT/entries.jsonl -n 150

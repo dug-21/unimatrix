@@ -61,13 +61,15 @@ stdlib-only). Calibration/scale/golden tooling (not in the one-command runner):
 ## Run
 
 ```bash
-# 0. paired snapshot (prerequisite — sensitive, never committed)
-unimatrix snapshot --out /var/tmp/rqa/snap.db
+# 0. paired snapshot (prerequisite — sensitive, never committed); a new directory per run
+SNAP_DIR=/var/tmp/rqa/$(date +%Y%m%d-%H%M%S)
+mkdir -p /var/tmp/rqa && mkdir -m 700 "$SNAP_DIR" &&
+  unimatrix snapshot --out "$SNAP_DIR/snap.db"
 
 # one command, end to end (sample → genq → leakage → build → eval run → known-item → judge → odometer)
 bash product/test/ass-098/run_odometer.sh \
-  --db  /var/tmp/rqa/snap.db \
-  --out /var/tmp/rqa/out \
+  --db  "$SNAP_DIR/snap.db" \
+  --out "$SNAP_DIR/out" \
   -n 150 -k 10 --model sonnet --workers 8
 ```
 
