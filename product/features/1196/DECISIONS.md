@@ -12,3 +12,4 @@
 | D-008 | merge | Limit-0 wording in README/CHANGELOG (H4) | Fix in this PR: name the four rate-checked write tools; state limit 0 is not a read-only switch | human | — | Docs-only; no gap shipped |
 | D-009 | merge | Disclosure wording of register entries | Reword D-007 rationale to neutral ("tracked in #1197") | human | — | PR is public |
 | D-010 | merge | Merge PR #1203 (H6) | Approved, after D-008/D-009 edits and re-check of head | human | — | Gates, T1, security review pass |
+| D-011 | merge | agent_registry enrollment growth (pre-existing) | Fold into #1187 design scope | human | — | Same root cause: self-declared agent_id |
