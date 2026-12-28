@@ -43,11 +43,20 @@ credential_gates() {
   host="$(vol cat "$hash_dir/token" | tr -d '\r\n')"
   [ -n "$host" ] || fail "empty host token file"
   _expect_status 401 "host token on a default server" "$(observe_status "$slug" "$host")"
-  docker logs "$CNAME" 2>&1 | grep -q "host token refused for project '$slug'" \
+  [ -n "$scoped" ] || fail "empty scoped token"
+  # The captured log may hold a token: NEVER print it, not even on failure (smoke output
+  # goes to the CI job log). It lives in $TMP, which the smoke's exit trap removes.
+  # Captured, not piped: under pipefail `docker logs | grep -q` can miss a match (#1211).
+  local clog="$TMP/container.log" rc=0
+  docker logs "$CNAME" >"$clog" 2>&1 || fail "docker logs failed; cannot check for leaked tokens"
+  grep -qF "host token refused for project '$slug'" "$clog" \
     || fail "refused host token was not logged for $slug"
-  if docker logs "$CNAME" 2>&1 | grep -qF -e "$host" -e "$scoped"; then
-    fail "a token appears in the container log"
-  fi
+  grep -qF -e "$host" -e "$scoped" "$clog" || rc=$?
+  case "$rc" in
+    0) fail "a token appears in the container log" ;;
+    1) ;;
+    *) fail "token-leak grep failed (rc=$rc)" ;;
+  esac
   log "host token refused (401) and logged by default. PASS credential gate 1"
 
   before="$(vol sha256sum "$hash_dir/token")"
