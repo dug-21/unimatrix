@@ -24,6 +24,15 @@ If no bump level is provided, ask the user before proceeding.
 
 2. Ensure you are on a branch that can be pushed (typically `main` or a release branch).
 
+3. Ensure the local branch is in sync with origin:
+   ```bash
+   git fetch origin
+   git rev-parse HEAD
+   git rev-parse @{u}
+   ```
+   If the two hashes differ, stop with: **"Local branch is not in sync with origin. Pull or rebase before releasing."**
+   A stale base cuts the release from old code and gives the CHANGELOG the wrong range.
+
 ---
 
 ## Step 1: Read Current Version
@@ -54,8 +63,9 @@ Look inside the `[workspace.package]` section for the `version = "X.Y.Z"` line. 
 Check that the git tag `v{new_version}` does not already exist:
 ```bash
 git tag -l "v{new_version}"
+git ls-remote --tags origin "v{new_version}"
 ```
-If it exists, stop with: **"Tag v{new_version} already exists."**
+If either command prints output, stop with: **"Tag v{new_version} already exists."**
 
 ---
 
@@ -222,7 +232,7 @@ Both diffs must produce zero output.
 
 Stage only the release-related files:
 ```bash
-git add Cargo.toml packages/unimatrix/package.json packages/unimatrix-linux-x64/package.json packages/unimatrix-linux-arm64/package.json CHANGELOG.md protocols/ skills/uni-retro/ packages/unimatrix/protocols/ packages/unimatrix/skills/uni-retro/
+git add Cargo.toml Cargo.lock packages/unimatrix/package.json packages/unimatrix-linux-x64/package.json packages/unimatrix-linux-arm64/package.json CHANGELOG.md protocols/ skills/uni-retro/ packages/unimatrix/protocols/ packages/unimatrix/skills/uni-retro/
 ```
 
 Commit with the release message:
@@ -242,10 +252,25 @@ git tag "v{new_version}"
 
 ## Step 9: Push Commit and Tag
 
+Push the commit and the tag in one atomic push, so the server accepts both or neither:
 ```bash
-git push origin HEAD
-git push origin "v{new_version}"
+git push --atomic origin HEAD "v{new_version}"
 ```
+Run it unpiped (no `| tail`, `| head`, etc.) and check its exit code. A pipe hides a failed push.
+
+If the push is rejected, delete the local tag and stop:
+```bash
+git tag -d "v{new_version}"
+```
+Stop with: **"Atomic push rejected. Nothing was released. Resolve and re-run."**
+
+Then verify the remote state:
+```bash
+git rev-parse HEAD
+git ls-remote origin "refs/tags/v{new_version}" "refs/heads/$(git branch --show-current)"
+```
+Both remote refs must equal the local `HEAD` hash. If either differs or is missing, stop with:
+**"Remote tag or branch does not match the release commit."** The release pipeline may need to be cancelled.
 
 The tag push triggers the release pipeline defined in `.github/workflows/release.yml`.
 
@@ -260,6 +285,7 @@ Version: {old_version} -> {new_version}
 
 Files modified:
   - Cargo.toml (workspace version)
+  - Cargo.lock
   - packages/unimatrix/package.json
   - packages/unimatrix-linux-x64/package.json
   - packages/unimatrix-linux-arm64/package.json
@@ -274,7 +300,7 @@ Git:
   - Tag: v{new_version}
   - Pushed to origin
 
-CI pipeline: https://github.com/anthropic/unimatrix/actions
+CI pipeline: https://github.com/dug-21/unimatrix/actions
 ```
 
 ---
@@ -288,4 +314,8 @@ CI pipeline: https://github.com/anthropic/unimatrix/actions
 | New version <= current version | Stop: "New version must be greater than {current}" |
 | Git tag already exists | Stop: "Tag v{version} already exists" |
 | Uncommitted changes in worktree | Stop: "Clean worktree required for release" |
+| Local HEAD differs from upstream after fetch | Stop: "Local branch is not in sync with origin" |
+| Tag exists on origin | Stop: "Tag v{version} already exists" |
+| Atomic push rejected | Delete local tag; stop: "Atomic push rejected" |
+| Remote tag or branch head ≠ release commit | Stop: "Remote tag or branch does not match the release commit" |
 | `just rust-test-build` fails | Stop: "Build check failed, review changes" |
