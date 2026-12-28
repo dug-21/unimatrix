@@ -1,5 +1,28 @@
 # Gate Bugfix Report: bugfix-1195 (#1195)
 
+## Re-gate on 4e73ccfb (2026-12-28)
+
+> Result: PASS
+> HEAD: 4e73ccfb9aff6be670ade53db4fd245e5ba69e13
+> Base: ce4bc1db3a51f56efeb3367aa1a79e722c88a050 (origin/main after fetch, ancestor of HEAD)
+> Procedure: #6350
+
+Delta `c3eb3733..4e73ccfb` (6 files, no code): `docs/testing/eval-harness.md` and `eval-two-corpus-model.md` (`$SNAP_DIR` quoting, D-009 link, #1200 caveat) and `product/features/1195/` records (DECISIONS, STALLS, security report, this report). The link anchor matches the Step 1 heading; #1200 is open. The verification grep is empty (exit 1).
+
+```
+CI machinery unchanged
+T1-GATE t1-evidence SCOPE-SKIP run=52195957554 attempt=1 sha=4e73ccfb9aff6be670ade53db4fd245e5ba69e13 base=ce4bc1db3a51f56efeb3367aa1a79e722c88a050 reason=all 6 path(s) allowlisted
+T1-GATE t1-macos-status SCOPE-SKIP outcome=missing not required: non-code change run=52195957433 attempt=1 sha=4e73ccfb9aff6be670ade53db4fd245e5ba69e13
+```
+
+`t1-evidence` exit 3 is accepted: the change has no code. No `ci-pr` or cargo run for this delta. The walkthrough was run at c3eb3733 and not re-run.
+
+Unimatrix entries consulted: #6350. Stored: nothing novel to store -- no gate failure.
+
+---
+
+The results below are the earlier gate at c3eb3733, unchanged.
+
 > Gate: Bug Fix Validation
 > Date: 2026-12-28
 > HEAD: c3eb3733678ccbdc069c0b10b0aa7d600374f44a (pushed)
