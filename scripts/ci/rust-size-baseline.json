@@ -330,11 +330,6 @@
       "lines": 1476,
       "inline_test_mods": 1
     },
-    "crates/unimatrix-server/src/services/gateway.rs": {
-      "kind": "prod",
-      "lines": 808,
-      "inline_test_mods": 1
-    },
     "crates/unimatrix-server/src/services/graph_enrichment_tick.rs": {
       "kind": "prod",
       "lines": 502,
