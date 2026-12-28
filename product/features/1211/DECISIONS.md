@@ -8,3 +8,4 @@
 | D-004 | pr-review | Merge PR #1215? | Approved, on condition the follow-up items are filed first | human | — | H6 |
 | D-005 | pr-review | Accept that the logic test runs only by hand until #1063 | Accepted, as part of the conditional merge approval | human | — | H4 |
 | D-006 | pr-review | Split #1213 item 3 (tokens issued after gate 1 are never scanned) into its own issue | Yes, file it before merging | human | — | H2 |
+| D-007 | pr-review | Independence check of D-001/D-002 | D-001 holds but its source is weak. Item 3 of D-002 (tokens issued after gate 1 never scanned) was H1/H4 and should have gone to the human; the human has since ruled on it in D-004 and D-006 (separate issue, merge on condition it is filed). No further action. | uni-zero-bugfix | D-004, D-006 | escalation miss, resolved by human ruling; retro item |
