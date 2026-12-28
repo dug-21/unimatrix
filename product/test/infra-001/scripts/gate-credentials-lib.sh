@@ -66,10 +66,13 @@ credential_gates() {
   docker exec -u 0 "$CNAME" unimatrix --project-dir /data rotate-host-token 2>/dev/null \
     || fail "rotate-host-token as root failed"
   local f
-  for f in tokens.json tokens.lock token; do
+  for f in tokens.json token; do
     [ "$(_owner_mode "$hash_dir/$f")" = "65532:600" ] \
       || fail "$f is $(_owner_mode "$hash_dir/$f") after a root run (expected 65532:600)"
   done
+  local lock
+  lock="$(vol find "$hash_dir" -maxdepth 1 -name tokens.lock)" || fail "could not list $hash_dir"
+  [ -z "$lock" ] || fail "tokens.lock exists after the credential commands (#1117)"
   _expect_status 204 "existing token after a root run" "$(observe_status "$slug" "$scoped")"
   _expect_status 204 "token issued as root" "$(observe_status "$slug" "$root_token")"
   log "docker exec -u 0 keeps credential files readable by the server. PASS credential gate 3"
