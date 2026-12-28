@@ -1,0 +1,83 @@
+# Gate Bugfix Report: 1190 (finding 1)
+
+> Gate: Bug Fix Validation
+> Date: 2026-12-28
+> HEAD: 4c5838159a52bc23472416f2eabcd6920b7051f0 (contains origin/main 81d27a73)
+> Result: PASS
+
+## Summary
+
+| Check | Status | Notes |
+|---|---|---|
+| Root cause addressed | PASS | Guard no longer infers the owner of an existing `vector/`; `create_dir` refuses any entry, and a link check covers missing targets (ADR #6415) |
+| Minimal, in scope | PASS | `snapshot.rs`, its tests, `--out` help, README, eval-harness, decision/ADR/stall records; matches D-001 as widened by D-004..D-006 |
+| No stubs / unsafe / non-test unwrap | PASS | None in the added non-test code |
+| `just ci-pr` | PASS | rc=0, table below |
+| Tests catch the original bug | PASS | Posted red-first table: new tests fail on `ce4bc1db`, pass now; not re-run here |
+| `just t1-evidence` | PASS | exit 0, run 52198488456 attempt 1 |
+| xfail hygiene | PASS | No xfail markers added |
+| Knowledge stewardship | PASS | Investigator, design review (architect) and rust-dev comments have `Queried:` and `Declined:` with reasons |
+
+## Findings
+
+- Fix: the directory is reserved before `VACUUM INTO`; on failure only the empty new directory is removed (`remove_dir`). Refusal messages do not suggest deleting `vector`.
+- Documented residual gaps are those accepted in ADR #6415 (D-006 and others).
+- `test_snapshots_with_different_names_share_a_directory` was replaced by `test_snapshot_file_names` plus `test_second_snapshot_in_a_directory_is_refused`, because sharing a directory is now refused (D-004).
+- Unit tests were covered here by `rust-test` inside `ci-pr`; no ad-hoc cargo or pytest runs.
+- The tester's own `ci-pr` exited 2 (missing pytest deps). This gate's full run, after `just py-deps` in a venv, passed.
+
+## Notes (non-blocking)
+
+- Tester observation, not introduced here: if the active project's own `vector` is a dangling link, `snapshot` fails with a bare `AlreadyExists` error naming no path. No issue filed.
+- The PR should say "Refs #1190": findings 2-4 (existing directories) and the identity check remain open. The new refusal needs a release note.
+
+## T1 evidence
+
+```
+T1 11.0 min (limit 15), cache warm (build warm, build-arm64 warm), attempt 1
+T1-GATE t1-evidence PASS run=52198488456 attempt=1 sha=4c5838159a52bc23472416f2eabcd6920b7051f0 ci_machinery=unchanged
+T1-GATE t1-macos-status FAIL missing run=52198488263 attempt=1 sha=4c5838159a52bc23472416f2eabcd6920b7051f0 cancelled before provisioning (unassigned or superseded)
+```
+
+CI machinery: unchanged. All gating cells success (Linux and Windows). macOS status is `missing`: it did not run, is not part of T1 and does not block.
+
+## `just ci-pr`
+
+| gate | result | exit | detail |
+|------|--------|------|--------|
+| tools-check | PASS | 0 | tools-check PASS |
+| t1-scope | PASS | 0 | t1-scope PASS code=true base=81d27a7373faa4941ec4f15e1da0913ad00d247b reason=4 code path(s) |
+| toolchain | PASS | 0 | no marker; log target/t1-out/ci-pr/toolchain.log |
+| toolchain-guard | PASS | 0 | toolchain-guard PASS pin=1.89.0 parity=1.89 (Cargo.toml, release.yml x2, Dockerfile, infra-001) |
+| rust-fmt | PASS | 0 | rust-fmt PASS |
+| rust-clippy | PASS | 0 | rust-clippy PASS |
+| build-release | PASS | 0 | build-release PASS sha=4c5838159a52bc23472416f2eabcd6920b7051f0 version=0.12.1 dirty=false wall_s=209 |
+| rust-test | PASS | 0 | rust-test PASS quarantined=3 wall_s=102 |
+| infra-smoke | PASS | 0 | infra-smoke PASS collected=56 passed=56 xfailed=0 |
+| init-temp-home | PASS | 0 | init-temp-home PASS read-back install-layout cred-mode installed-version (hash=c81f24fddd3114bb) |
+| node-wiring-local | PASS | 0 | node-wiring-local PASS |
+| parity-layer2 | PASS | 0 | parity-layer2 PASS |
+| contract | PASS | 0 | contract PASS 0 contract checks registered |
+| node-hook-client | PASS | 0 | no marker; log target/t1-out/ci-pr/node-hook-client.log |
+| node-package | PASS | 0 | no marker; log target/t1-out/ci-pr/node-package.log |
+| node-zero-deps | PASS | 0 | no marker; log target/t1-out/ci-pr/node-zero-deps.log |
+| node-size | PASS | 0 | no marker; log target/t1-out/ci-pr/node-size.log |
+| node-audit-suites | PASS | 0 | no marker; log target/t1-out/ci-pr/node-audit-suites.log |
+| node-test-count | PASS | 0 | no marker; log target/t1-out/ci-pr/node-test-count.log |
+| node-wiring-e2e | PASS | 0 | no marker; log target/t1-out/ci-pr/node-wiring-e2e.log |
+| inference-sites | PASS | 0 | inference-sites PASS |
+| size-ratchet | WARN | 0 | size-ratchet WARN findings 9 |
+| deny-advisories | WARN | 0 | deny-advisories WARN findings=27 |
+| deny-bans | PASS | 0 | deny-bans PASS findings=0 |
+| deny-licenses | WARN | 0 | deny-licenses WARN findings=6 |
+| ci-selftest | PASS | 0 | no marker; log target/t1-out/ci-pr/ci-selftest.log |
+| one-method-guard | PASS | 0 | one-method-guard PASS 0 retired forms in 57 files |
+| negative-proof | PASS | 0 | no-op: no in-scope paths changed |
+
+Not run locally (covered by the T1 run): Windows cells, linux-arm64 jobs, other Node versions, latency, t1-verdict.
+
+## Knowledge Stewardship
+- Queried: context_briefing; context_get #6415
+- Stored: nothing novel to store -- no recurring gate failure; the design lesson is already in #6381
+
+Unimatrix entries consulted: #6415
