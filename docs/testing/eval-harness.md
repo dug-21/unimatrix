@@ -144,24 +144,27 @@ HNSW index files (`unimatrix.hnsw.graph`, `unimatrix.hnsw.data`,
 `unimatrix-vector.meta`) alongside the snapshot database file. When `eval run`
 constructs an `EvalServiceLayer` from the snapshot, it automatically loads the
 vector index from this sibling directory, restoring full search fidelity. If the
-live index is empty or has never been dumped, the `vector/` directory is omitted
-and `eval run` falls back to a fresh empty index (backward-compatible with
-pre-fix snapshots).
+live index has never been dumped, the `vector/` directory is empty and `eval run`
+falls back to a fresh empty index (backward-compatible with pre-fix snapshots, which
+have no `vector/`).
 
 **Use a new, empty directory for each snapshot.** The index is always written to
 `vector/` next to the snapshot file, whatever the file is called. A second snapshot in
-the same directory replaces the index of the first, so `eval run` on the first can
-silently find nothing by vector search, or use the wrong vectors. If you move a
-snapshot, move its `vector/` directory with it. If you already have several snapshots
-in one directory, do not rely on eval results from them; take a new snapshot in its
-own directory. If `snapshot` fails, delete the directory and start again.
+the same directory is refused. Earlier versions replaced the index of the first, so
+`eval run` on the first can silently find nothing by vector search, or use the wrong
+vectors. If you move a snapshot, move its `vector/` directory with it. If you already
+have several snapshots in one directory, do not rely on eval results from them; take a
+new snapshot in its own directory. If `snapshot` fails in a directory you just created
+for it, delete that directory and start again.
 
 The later steps use `$SNAP_DIR`. In a new shell, set it to the existing directory; do
 not run the `date` line again.
 
-`snapshot` refuses an `--out` in a project's data directory, because the `vector/`
-files would replace the index of that project. It recognizes such a directory by a
-file named `unimatrix.db`.
+`snapshot` refuses an `--out` whose directory holds a `unimatrix.db` (a project's data
+directory) or anything named `vector`, even a link, because the `vector/` files could
+replace the index of a project or of another snapshot. It also refuses if a project's
+`vector` is a link to the directory it would create. Choose a new directory then; do
+not delete the existing `vector`, which may be a live index.
 
 **Flags:**
 

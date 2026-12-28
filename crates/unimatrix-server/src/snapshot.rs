@@ -12,8 +12,11 @@
 //!   are rejected (AC-02, R-06, NFR-06).
 //! * An output directory that belongs to a project is refused, because the index files are
 //!   written next to the output file (GH #1183).
-//! * Everything is checked before `VACUUM INTO`, so that a refused snapshot leaves no
-//!   database without its index.
+//! * The `vector/` directory next to the output file must be new. The snapshot creates it, also
+//!   when there is no index to copy, so that no index is replaced and no later snapshot can add
+//!   one to a database it does not belong to (GH #1190).
+//! * Everything is checked before `VACUUM INTO`, so that a refused snapshot leaves nothing
+//!   behind.
 //! * `SqlxStore::open()` is never called here — doing so would trigger schema
 //!   migrations against a potentially stale snapshot or produce spurious writes
 //!   (R-02, C-02).
@@ -54,8 +57,10 @@ const PROJECT_DB_NAME: &str = "unimatrix.db";
 /// - The active DB path cannot be resolved via `canonicalize` (DB not initialised).
 /// - The parent directory of `out` does not exist.
 /// - `out` (after canonicalization) resolves to the same path as the active DB.
-/// - The directory of `out` belongs to a project, or its `vector` entry leads into one. This
-///   includes a directory with an earlier snapshot named `unimatrix.db`.
+/// - The directory of `out` belongs to a project. This includes a directory with an earlier
+///   snapshot named `unimatrix.db`.
+/// - Anything exists at `vector` next to `out`, also a link, or the `vector` of a project leads
+///   to that path.
 /// - The index metadata names a file that is not an index file, or an index file is not a
 ///   regular file.
 /// - The sqlx pool cannot be opened (permissions, disk, etc.).
@@ -117,15 +122,36 @@ fn run_snapshot_inner(
     refuse_project_directory(out_parent, &paths)?;
     let vector_files = find_vector_files(&paths.vector_dir)?;
 
-    // 4. Bridge to async via block_export_sync (C-09, ADR-001).
+    // 4. Reserve the directory of the index files (a sibling of `out`, not nested inside it).
+    let out_vector_dir = out_parent.join(VECTOR_DIR);
+    create_vector_dir(&out_vector_dir)?;
+
+    // 5. Bridge to async via block_export_sync (C-09, ADR-001).
     let source = paths.db_path.clone();
-    block_export_sync(async move { do_snapshot(source, out).await })?;
+    let written = refuse_linked_project(&out_vector_dir, &paths)
+        .and_then(|()| block_export_sync(async move { do_snapshot(source, out).await }));
+    if let Err(e) = written {
+        // Never recursively: only the empty directory from step 4 may go.
+        return Err(match std::fs::remove_dir(&out_vector_dir) {
+            Ok(()) => e,
+            Err(remove) => format!(
+                "{e}\n  cannot remove the new directory '{}': {remove}",
+                out_vector_dir.display()
+            )
+            .into(),
+        });
+    }
 
-    // 5. Copy HNSW vector files into a sibling `vector/` directory next to `out`
-    //    (FR-new, GH-323). The vector dir is a sibling of out, not nested inside it.
-    copy_vector_files(&paths.vector_dir, &vector_files, out_parent)?;
+    // 6. Copy the HNSW vector files (FR-new, GH-323).
+    copy_vector_files(&paths.vector_dir, &vector_files, &out_vector_dir).map_err(|e| {
+        format!(
+            "{e}\n  the snapshot is incomplete; delete '{}' and '{}' before you retry",
+            out.display(),
+            out_vector_dir.display()
+        )
+    })?;
 
-    // 6. Report success.
+    // 7. Report success.
     eprintln!("snapshot written to {}", out.display());
 
     Ok(())
@@ -184,10 +210,10 @@ async fn do_snapshot(source: PathBuf, out: &Path) -> Result<(), Box<dyn std::err
     Ok(())
 }
 
-/// Refuse an `--out` whose files would land in the data directory of a project.
+/// Refuse an `--out` in the data directory of a project.
 ///
-/// The index files go to `{out_parent}/vector`. There they would replace the index of that
-/// project, and one from another project loads without an error (ADR #6377, #6374).
+/// Its index would be next to the snapshot, and one from another project loads without an error
+/// (ADR #6416, #6381).
 fn refuse_project_directory(
     out_parent: &Path,
     paths: &project::ProjectPaths,
@@ -196,33 +222,71 @@ fn refuse_project_directory(
         std::fs::canonicalize(path)
             .map_err(|e| format!("cannot resolve directory '{}': {e}", path.display()))
     };
-    let mut targets = vec![resolve(out_parent)?];
-    let vector = out_parent.join(VECTOR_DIR);
-    // Without following links, so that a dangling one is an error and not "absent".
-    if exists(&vector)? {
-        let vector = resolve(&vector)?;
-        if !vector.is_dir() {
-            return Err(format!("'{}' is not a directory", vector.display()).into());
-        }
-        targets.extend(vector.parent().map(Path::to_path_buf));
-        targets.push(vector);
-    }
-
+    let target = resolve(out_parent)?;
+    let db = target.join(PROJECT_DB_NAME);
     let active = [resolve(&paths.data_dir)?, resolve(&paths.vector_dir)?];
-    for target in &targets {
-        let db = target.join(PROJECT_DB_NAME);
-        let reason = if active.contains(target) {
-            format!("'{}' belongs to the active project", target.display())
-        } else if exists(&db)? {
-            format!("a project database exists at '{}'", db.display())
+    let reason = if active.contains(&target) {
+        format!("'{}' belongs to the active project", target.display())
+    } else if exists(&db)? {
+        format!("a project database exists at '{}'", db.display())
+    } else {
+        return Ok(());
+    };
+    Err(format!(
+        "snapshot --out would write index files into a project directory: {reason}\n  \
+         refusing to overwrite its vector index; choose another directory for --out"
+    )
+    .into())
+}
+
+/// Create `vector_dir`, and refuse if anything is there, also a dangling link.
+///
+/// The owner of an existing directory cannot be determined: nothing in it points back to a
+/// project whose `vector` is a link (GH #1190).
+fn create_vector_dir(vector_dir: &Path) -> Result<(), Box<dyn std::error::Error>> {
+    std::fs::create_dir(vector_dir).map_err(|e| {
+        let path = vector_dir.display();
+        if e.kind() == std::io::ErrorKind::AlreadyExists {
+            format!(
+                "snapshot --out needs a directory without a 'vector' entry: '{path}' already exists\n  \
+                 the index is written there and would replace the one of another snapshot or project\n  \
+                 nothing was written; choose a new directory for --out"
+            )
         } else {
-            continue;
-        };
-        return Err(format!(
-            "snapshot --out would write index files into a project directory: {reason}\n  \
-             refusing to overwrite its vector index; choose another directory for --out"
-        )
-        .into());
+            format!("failed to create output vector directory '{path}': {e}")
+        }
+        .into()
+    })
+}
+
+/// Refuse if the `vector` of a project in the same base is a link to the new directory `created`.
+///
+/// This finds a link whose target was missing until now, which only resolves once the target
+/// exists. A `vector` that is not a link is skipped: it can be `created` itself, if `--out` is in
+/// a new directory under the base. Entries that cannot be resolved are skipped too: they must
+/// not block a snapshot.
+fn refuse_linked_project(
+    created: &Path,
+    paths: &project::ProjectPaths,
+) -> Result<(), Box<dyn std::error::Error>> {
+    let created = std::fs::canonicalize(created)
+        .map_err(|e| format!("cannot resolve directory '{}': {e}", created.display()))?;
+    let Some(Ok(projects)) = paths.data_dir.parent().map(std::fs::read_dir) else {
+        return Ok(());
+    };
+    for project in projects.flatten() {
+        let vector = project.path().join(VECTOR_DIR);
+        if vector.is_symlink()
+            && std::fs::canonicalize(&vector).is_ok_and(|resolved| resolved == created)
+        {
+            return Err(format!(
+                "snapshot --out would write index files into a project directory: '{}' leads to '{}'\n  \
+                 nothing was written; choose another directory for --out",
+                vector.display(),
+                created.display()
+            )
+            .into());
+        }
     }
     Ok(())
 }
@@ -279,24 +343,15 @@ fn find_vector_files(src_vector_dir: &Path) -> Result<Vec<String>, Box<dyn std::
     Ok(names)
 }
 
-/// Copy the files `names` from `src_vector_dir` into `{out_parent}/vector/`, a sibling of the
-/// snapshot db file.
+/// Copy the files `names` from `src_vector_dir` into `dst_vector_dir`.
 fn copy_vector_files(
     src_vector_dir: &Path,
     names: &[String],
-    out_parent: &Path,
+    dst_vector_dir: &Path,
 ) -> Result<(), Box<dyn std::error::Error>> {
     if names.is_empty() {
         return Ok(());
     }
-
-    let dst_vector_dir = out_parent.join(VECTOR_DIR);
-    std::fs::create_dir_all(&dst_vector_dir).map_err(|e| {
-        format!(
-            "failed to create output vector directory '{}': {e}",
-            dst_vector_dir.display()
-        )
-    })?;
 
     for name in names {
         let src = src_vector_dir.join(name);

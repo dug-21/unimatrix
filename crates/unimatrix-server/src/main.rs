@@ -497,7 +497,7 @@ enum Command {
     ///
     /// Synchronous path (pre-tokio). Uses block_export_sync internally for async sqlx.
     Snapshot {
-        /// Output SQLite file (required), not in a directory that holds a `unimatrix.db`.
+        /// Output SQLite file (required), in a directory without a `unimatrix.db` or `vector` entry.
         #[arg(long)]
         out: PathBuf,
     },
