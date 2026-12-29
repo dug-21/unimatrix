@@ -9,6 +9,7 @@
 //! 1. Database restore: header validation, pre-flight, JSONL ingestion, hash check
 //! 2. Embedding reconstruction: re-embed all entries, build HNSW index (separate component)
 
+mod bootstrap;
 mod inserters;
 
 use std::fs::File;
@@ -26,8 +27,8 @@ use crate::project;
 use crate::projects::slug_store::{SlugStorePaths, resolve_slug_store};
 
 use inserters::{
-    insert_agent_registry, insert_audit_log, insert_co_access, insert_counter, insert_cycle_event,
-    insert_entry, insert_entry_tag, insert_feature_entry, insert_graph_edge, insert_observation,
+    insert_audit_log, insert_co_access, insert_counter, insert_cycle_event, insert_entry,
+    insert_entry_tag, insert_feature_entry, insert_graph_edge, insert_observation,
     insert_outcome_index,
 };
 
@@ -222,16 +223,13 @@ async fn run_import_async(
 
     // Phase 6: Acquire a dedicated connection and BEGIN IMMEDIATE.
     //
-    // Must use a single connection (not the pool) for the entire import transaction.
-    // BEGIN IMMEDIATE acquires a write lock on this connection; all subsequent INSERTs
-    // must execute on the same connection — using the pool would dispatch them to a
-    // different connection that cannot see the open transaction and would deadlock
-    // (SQLITE_BUSY code 5) trying to acquire its own write lock.
+    // All ingest queries must use this connection: pool re-entry risks SQLITE_BUSY.
     let mut conn = pool.acquire().await?;
     sqlx::query("BEGIN IMMEDIATE").execute(&mut *conn).await?;
 
     // Phase 7: Ingest JSONL
-    let counts = match ingest_rows(&mut conn, lines).await {
+    let seed_db = (slug.is_some() && !force).then_some(db_target.as_path());
+    let counts = match ingest_rows(&mut conn, lines, seed_db).await {
         Ok(counts) => counts,
         Err(e) => {
             let _ = sqlx::query("ROLLBACK").execute(&mut *conn).await;
@@ -410,7 +408,9 @@ async fn drop_all_data(pool: &SqlitePool) -> Result<(), Box<dyn std::error::Erro
 async fn ingest_rows(
     conn: &mut SqliteConnection,
     lines: impl Iterator<Item = io::Result<String>>,
+    seed_db: Option<&Path>,
 ) -> Result<ImportCounts, Box<dyn std::error::Error>> {
+    let mut seeds = bootstrap::Seeds::snapshot(conn, seed_db).await?;
     let mut counts = ImportCounts::default();
 
     // header was line 1; data lines start at line 2.
@@ -453,7 +453,7 @@ async fn ingest_rows(
                 counts.outcome_index += 1;
             }
             ExportRow::AgentRegistry(r) => {
-                insert_agent_registry(conn, &r).await?;
+                seeds.restore(conn, &r).await?;
                 counts.agent_registry += 1;
             }
             ExportRow::AuditLog(r) => {

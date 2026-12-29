@@ -21,7 +21,7 @@ pub struct EnrollResult {
 }
 
 /// Agent IDs that cannot be modified via enrollment (ADR-002).
-const PROTECTED_AGENTS: &[&str] = &["system", "human"];
+pub(crate) const PROTECTED_AGENTS: &[&str] = &["system", "human"];
 
 /// Manages agent identity, trust levels, and capabilities.
 pub struct AgentRegistry {
