@@ -3,6 +3,12 @@
 All notable changes to Unimatrix are documented here.
 Format based on [Keep a Changelog](https://keepachangelog.com/).
 
+## [0.13.2] - 2026-12-30
+
+### Fixes
+- make forced imports atomic and preserve the target schema version (#1218)
+- reconcile pristine agent defaults during non-force slug restore (#1217) (#1222)
+
 ## [0.13.1] - 2026-12-28
 
 ### Fixes
