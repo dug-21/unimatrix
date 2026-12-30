@@ -206,7 +206,7 @@ async fn run_import_async(
         .into());
     }
 
-    // Phase 5: Force-drop if needed
+    // Phase 5: Warn before acquiring the sole writer.
     if force {
         let entry_count: i64 = sqlx::query_scalar::<_, i64>("SELECT COUNT(*) FROM entries")
             .fetch_one(pool)
@@ -218,37 +218,36 @@ async fn run_import_async(
                 paths.data_dir.display()
             );
         }
-        drop_all_data(pool).await?;
     }
 
-    // Phase 6: Acquire a dedicated connection and BEGIN IMMEDIATE.
-    //
-    // All ingest queries must use this connection: pool re-entry risks SQLITE_BUSY.
+    // Phases 6–9: one writer and one transaction from first DELETE through verification.
     let mut conn = pool.acquire().await?;
     sqlx::query("BEGIN IMMEDIATE").execute(&mut *conn).await?;
-
-    // Phase 7: Ingest JSONL
-    let seed_db = (slug.is_some() && !force).then_some(db_target.as_path());
-    let counts = match ingest_rows(&mut conn, lines, seed_db).await {
+    let restore = async {
+        if force {
+            drop_all_data(&mut conn).await?;
+        }
+        let seed_db = (slug.is_some() && !force).then_some(db_target.as_path());
+        let counts = ingest_rows(&mut conn, lines, seed_db).await?;
+        if !skip_hash_validation {
+            validate_hashes(&mut conn).await?;
+        } else {
+            eprintln!("WARNING: hash validation skipped (--skip-hash-validation)");
+        }
+        sqlx::query("COMMIT").execute(&mut *conn).await?;
+        Ok::<_, Box<dyn std::error::Error>>(counts)
+    }
+    .await;
+    let counts = match restore {
         Ok(counts) => counts,
-        Err(e) => {
-            let _ = sqlx::query("ROLLBACK").execute(&mut *conn).await;
-            return Err(e);
+        Err(error) => {
+            if let Err(e) = sqlx::query("ROLLBACK").execute(&mut *conn).await {
+                conn.close_on_drop();
+                tracing::warn!(%e, "Import rollback failed; discarding writer");
+            }
+            return Err(error);
         }
     };
-
-    // Phase 8: Hash validation (inside transaction, before commit)
-    if !skip_hash_validation {
-        if let Err(e) = validate_hashes(&mut conn).await {
-            let _ = sqlx::query("ROLLBACK").execute(&mut *conn).await;
-            return Err(e);
-        }
-    } else {
-        eprintln!("WARNING: hash validation skipped (--skip-hash-validation)");
-    }
-
-    // Phase 9: COMMIT
-    sqlx::query("COMMIT").execute(&mut *conn).await?;
     // Release write connection back to pool before Phase 10+. embed_reconstruct
     // and record_provenance both acquire from the same single-connection write
     // pool; leaving conn alive would cause a pool timeout (GH#303).
@@ -369,7 +368,7 @@ fn preflight_live_pid_refusal(pid_path: &Path) -> Result<(), Box<dyn std::error:
     Ok(())
 }
 
-/// Drop all data from importable tables (excludes audit_log).
+/// Clear portable data, preserving the target's physical schema marker and audit_log.
 ///
 /// Uses DELETE (not DROP TABLE) to preserve schema.
 /// FK-dependent tables deleted first, then parent tables.
@@ -377,7 +376,7 @@ fn preflight_live_pid_refusal(pid_path: &Path) -> Result<(), Box<dyn std::error:
 /// audit_log is excluded: append-only triggers (vnc-014 / ASS-050 schema v25)
 /// reject DELETE statements. Audit history is preserved across import resets
 /// per ADR-005. See retention.rs gc_audit_log for the GC deferral note.
-async fn drop_all_data(pool: &SqlitePool) -> Result<(), Box<dyn std::error::Error>> {
+async fn drop_all_data(conn: &mut SqliteConnection) -> Result<(), Box<dyn std::error::Error>> {
     sqlx::query(
         "DELETE FROM entry_tags;
          DELETE FROM co_access;
@@ -391,9 +390,9 @@ async fn drop_all_data(pool: &SqlitePool) -> Result<(), Box<dyn std::error::Erro
          DELETE FROM observations;
          DELETE FROM cycle_events;
          DELETE FROM entries;
-         DELETE FROM counters;",
+         DELETE FROM counters WHERE name <> 'schema_version';",
     )
-    .execute(pool)
+    .execute(conn)
     .await?;
     Ok(())
 }
@@ -425,6 +424,7 @@ async fn ingest_rows(
             .map_err(|e| format!("JSON parse error on line {line_number}: {e}"))?;
 
         match row {
+            ExportRow::Counter(r) if r.name == "schema_version" => continue,
             ExportRow::Counter(r) => {
                 insert_counter(conn, &r).await?;
                 counts.counters += 1;
