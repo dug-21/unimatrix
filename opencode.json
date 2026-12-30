@@ -26,11 +26,8 @@
     "unimatrix": {
       "type": "local",
       "command": [
-        "/usr/local/share/nvm/versions/node/v24.18.1/lib/node_modules/@dug-21/unimatrix/node_modules/@dug-21/unimatrix-linux-x64/bin/unimatrix"
+        "/usr/local/cargo/bin/unimatrix"
       ],
-      "environment": {
-        "LD_LIBRARY_PATH": "/usr/local/share/nvm/versions/node/v24.18.1/lib/node_modules/@dug-21/unimatrix/node_modules/@dug-21/unimatrix-linux-x64/bin"
-      },
       "enabled": true
     }
   },
