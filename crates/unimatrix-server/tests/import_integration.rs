@@ -1,9 +1,9 @@
 //! Integration tests for the knowledge import module (nan-002).
 //!
-//! These tests exercise `run_import` end-to-end: real database, real file I/O,
-//! real export + import round-trips. They verify acceptance criteria from the
-//! import-pipeline test plan.
+//! Exercise `run_import` end-to-end with real databases, files and export round-trips.
 
+#[path = "import_integration/atomic.rs"]
+mod atomic;
 #[path = "import_integration/bootstrap.rs"]
 mod bootstrap;
 #[cfg(target_os = "linux")]
