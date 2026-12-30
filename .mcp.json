@@ -1,9 +1,0 @@
-{
-  "mcpServers": {
-    "unimatrix": {
-      "command": "/usr/local/cargo/bin/unimatrix",
-      "args": [],
-      "env": {}
-    }
-  }
-}

@@ -22,15 +22,7 @@
       "git log*": "allow"
     }
   },
-  "mcp": {
-    "unimatrix": {
-      "type": "local",
-      "command": [
-        "/usr/local/cargo/bin/unimatrix"
-      ],
-      "enabled": true
-    }
-  },
+  "mcp": {},
   "provider": {
     "myollama": {
       "npm": "@ai-sdk/openai-compatible",
