@@ -76,6 +76,8 @@ unimatrix --project-dir <dir> export --slug <slug> -o dump.jsonl
 
 `exported 0 entries` means the resolve found an empty or wrong store — check the slug and `--project-dir`.
 
+**Restore only trusted backups.** Entry hashes do not authenticate agent permissions.
+
 **Restore (import) — canonical sequence (the order is load-bearing):**
 
 ```bash
