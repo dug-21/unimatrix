@@ -30,7 +30,7 @@ opt-level = 3
 [workspace.package]
 version = "0.13.2"
 edition = "2024"
-rust-version = "1.89"
+rust-version = "1.101"
 license = "MIT OR Apache-2.0"
 
 # Baseline lint guard (GH #798): keep the workspace clippy-clean. Members inherit via

@@ -3,7 +3,7 @@ set shell := ["bash", "-euo", "pipefail", "-c"]
 set windows-shell := ["pwsh.exe", "-NoLogo", "-NoProfile", "-Command"]
 set positional-arguments := false
 
-rust_pin          := "1.89.0"
+rust_pin          := "1.101.0"
 just_version      := "1.59.0"
 nextest_version   := "0.9.152"
 deny_version      := "0.21.0"

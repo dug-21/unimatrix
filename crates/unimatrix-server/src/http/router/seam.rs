@@ -83,6 +83,10 @@ impl std::fmt::Display for ProjectSlug {
     }
 }
 
+#[allow(
+    clippy::try_from_instead_of_from_str,
+    reason = "slug security allowlist: keep TryFrom as the only public constructor"
+)]
 impl TryFrom<&str> for ProjectSlug {
     type Error = RouteError;
 

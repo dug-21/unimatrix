@@ -14,7 +14,7 @@ RUN ORT_PREFIX=/opt/ort/lib ORT_LDCONFIG=0 bash /ort/install-ort-linux.sh && \
     test -e /opt/ort/lib/libonnxruntime.so
 
 # -- Stage 1: Builder --------------------------------------------------
-FROM rust:1.89-bookworm AS builder
+FROM rust:1.101.0-bookworm AS builder
 
 WORKDIR /app
 

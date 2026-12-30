@@ -88,8 +88,8 @@ mod tests {
         assert!((d.features[5] - 0.25).abs() < 1e-6); // 50/200
         assert!((d.features[6] - 0.2).abs() < 1e-6); // 2/10
         // slots 7-31 all zero
-        for i in 7..32 {
-            assert_eq!(d.features[i], 0.0, "slot {i} should be zero");
+        for (i, &v) in d.features.iter().enumerate().skip(7) {
+            assert_eq!(v, 0.0, "slot {i} should be zero");
         }
     }
 
