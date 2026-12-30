@@ -9,6 +9,44 @@ use crate::db::SqlxStore;
 use crate::error::{Result, StoreError};
 use crate::schema::{AgentRecord, Capability, TrustLevel};
 
+/// Canonical on-disk bootstrap policy. All seeds are active with both scopes NULL.
+#[derive(Debug, Clone)]
+pub struct BootstrapAgent {
+    pub id: &'static str,
+    pub trust: i64,
+    pub capabilities: String,
+}
+
+/// Shared by provisioning and offline restore; timestamps are store-local.
+pub fn bootstrap_agents() -> Result<[BootstrapAgent; 3]> {
+    let system_caps = serde_json::to_string(&[
+        Capability::Read as u8,
+        Capability::Write as u8,
+        Capability::Search as u8,
+        Capability::Admin as u8,
+    ])
+    .map_err(|e| StoreError::Serialization(e.to_string()))?;
+    let ci_caps = serde_json::to_string(&[Capability::Read as u8, Capability::Search as u8])
+        .map_err(|e| StoreError::Serialization(e.to_string()))?;
+    Ok([
+        BootstrapAgent {
+            id: "system",
+            trust: TrustLevel::System as i64,
+            capabilities: system_caps.clone(),
+        },
+        BootstrapAgent {
+            id: "human",
+            trust: TrustLevel::Privileged as i64,
+            capabilities: system_caps,
+        },
+        BootstrapAgent {
+            id: "cortical-implant",
+            trust: TrustLevel::Internal as i64,
+            capabilities: ci_caps,
+        },
+    ])
+}
+
 impl SqlxStore {
     /// Bootstrap default agents (system, human, cortical-implant) if they don't exist.
     ///
@@ -21,60 +59,21 @@ impl SqlxStore {
             .await
             .map_err(|e| StoreError::Database(e.into()))?;
 
-        // Bootstrap "system"
-        let system_caps = serde_json::to_string(&[
-            Capability::Read as u8,
-            Capability::Write as u8,
-            Capability::Search as u8,
-            Capability::Admin as u8,
-        ])
-        .map_err(|e| StoreError::Serialization(e.to_string()))?;
-        sqlx::query(
-            "INSERT OR IGNORE INTO agent_registry
-             (agent_id, trust_level, capabilities, allowed_topics, allowed_categories,
-              enrolled_at, last_seen_at, active)
-             VALUES (?1, ?2, ?3, NULL, NULL, ?4, ?4, 1)",
-        )
-        .bind("system")
-        .bind(TrustLevel::System as u8 as i64)
-        .bind(&system_caps)
-        .bind(now as i64)
-        .execute(&mut *txn)
-        .await
-        .map_err(|e| StoreError::Database(e.into()))?;
-
-        // Bootstrap "human"
-        sqlx::query(
-            "INSERT OR IGNORE INTO agent_registry
-             (agent_id, trust_level, capabilities, allowed_topics, allowed_categories,
-              enrolled_at, last_seen_at, active)
-             VALUES (?1, ?2, ?3, NULL, NULL, ?4, ?4, 1)",
-        )
-        .bind("human")
-        .bind(TrustLevel::Privileged as u8 as i64)
-        .bind(&system_caps)
-        .bind(now as i64)
-        .execute(&mut *txn)
-        .await
-        .map_err(|e| StoreError::Database(e.into()))?;
-
-        // Bootstrap "cortical-implant"
-        let ci_caps = serde_json::to_string(&[Capability::Read as u8, Capability::Search as u8])
-            .map_err(|e| StoreError::Serialization(e.to_string()))?;
-        sqlx::query(
-            "INSERT OR IGNORE INTO agent_registry
-             (agent_id, trust_level, capabilities, allowed_topics, allowed_categories,
-              enrolled_at, last_seen_at, active)
-             VALUES (?1, ?2, ?3, NULL, NULL, ?4, ?4, 1)",
-        )
-        .bind("cortical-implant")
-        .bind(TrustLevel::Internal as u8 as i64)
-        .bind(&ci_caps)
-        .bind(now as i64)
-        .execute(&mut *txn)
-        .await
-        .map_err(|e| StoreError::Database(e.into()))?;
-
+        for seed in bootstrap_agents()? {
+            sqlx::query(
+                "INSERT OR IGNORE INTO agent_registry
+                 (agent_id, trust_level, capabilities, allowed_topics, allowed_categories,
+                  enrolled_at, last_seen_at, active)
+                 VALUES (?1, ?2, ?3, NULL, NULL, ?4, ?4, 1)",
+            )
+            .bind(seed.id)
+            .bind(seed.trust)
+            .bind(seed.capabilities)
+            .bind(now as i64)
+            .execute(&mut *txn)
+            .await
+            .map_err(|e| StoreError::Database(e.into()))?;
+        }
         txn.commit()
             .await
             .map_err(|e| StoreError::Database(e.into()))?;

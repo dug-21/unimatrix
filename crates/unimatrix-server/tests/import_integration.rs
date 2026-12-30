@@ -4,6 +4,8 @@
 //! real export + import round-trips. They verify acceptance criteria from the
 //! import-pipeline test plan.
 
+#[path = "import_integration/bootstrap.rs"]
+mod bootstrap;
 #[cfg(target_os = "linux")]
 mod fake_daemon_common;
 
@@ -2000,8 +2002,8 @@ async fn test_import_slug_all_tables_into_fresh_slug_b_vector_redirect() {
         a.close().await.unwrap();
     }
 
-    // Slug B: fresh, audit-empty restore target.
-    let b_dir = seed_slug_store(base_dir.path(), "bslug").await;
+    // No defaults in this dump: provisioning must survive untouched.
+    let (b_dir, seeds) = bootstrap::provision(base_dir.path()).await;
 
     let tmp = TempDir::new().unwrap();
     let input = write_jsonl(&tmp, &all_tables_dump(sv));
@@ -2017,8 +2019,8 @@ async fn test_import_slug_all_tables_into_fresh_slug_b_vector_redirect() {
     )
     .expect("AC-10: restore into fresh slug B must succeed");
 
-    // All tables restored into B's db.
     let b = open_store(&b_dir.join(SLUG_DB_NAME));
+    assert_eq!(bootstrap::registry(&b).await, seeds);
     let pool = b.write_pool_server();
     let entries: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM entries")
         .fetch_one(pool)
@@ -2141,12 +2143,12 @@ async fn test_restore_sequence_serves_vector_search_from_start() {
     let base_dir = TempDir::new().unwrap();
     let paths = paths_for(project_dir.path(), base_dir.path());
 
-    // 1. register slug A + seed a semantically-distinct source corpus.
     let a_dir = seed_slug_store(base_dir.path(), "aslug").await;
-    {
+    let expected = {
         let a = SqlxStore::open(&a_dir.join(SLUG_DB_NAME), PoolConfig::default())
             .await
             .unwrap();
+        let expected = bootstrap::source(&a).await;
         let pool = a.write_pool_server();
         insert_semantic_entry(
             pool,
@@ -2177,7 +2179,8 @@ async fn test_restore_sequence_serves_vector_search_from_start() {
             .await
             .unwrap();
         a.close().await.unwrap();
-    }
+        expected
+    };
 
     // 2. export --slug A → dump (the operator's real export invocation).
     let dump = base_dir.path().join("aslug-export.jsonl");
@@ -2191,9 +2194,7 @@ async fn test_restore_sequence_serves_vector_search_from_start() {
     )
     .expect("export --slug A must succeed");
 
-    // 3. register a FRESH slug B, then import --slug B (the register → stop →
-    //    import path; the live-PID gate is clear because no daemon is up).
-    let b_dir = seed_slug_store(base_dir.path(), "bslug").await;
+    let (b_dir, _) = bootstrap::provision(base_dir.path()).await;
     run_import_with_base(
         Some(project_dir.path()),
         &dump,
@@ -2213,17 +2214,16 @@ async fn test_restore_sequence_serves_vector_search_from_start() {
         "slug-mode import must not touch the path-hash vector dir"
     );
 
-    // 4. Simulate `start` FAITHFULLY — reuse the daemon's boot-time per-slug
-    //    vector-load path (build_project_server, http_provision.rs:186-224)
-    //    against the POST-IMPORT on-disk state. Open the slug store the boot
-    //    way, then load the index the boot way (meta probe → VectorIndex::load).
-    //    No pre-import in-memory index exists to reuse.
+    // Simulate daemon restart: reopen, bootstrap, load persisted index.
     let b_db = b_dir.join(SLUG_DB_NAME);
     let boot_store = Arc::new(
         SqlxStore::open(&b_db, PoolConfig::default())
             .await
             .expect("boot: open the restored slug store"),
     );
+    assert_eq!(bootstrap::registry(&boot_store).await, expected);
+    boot_store.agent_bootstrap_defaults().await.unwrap();
+    assert_eq!(bootstrap::registry(&boot_store).await, expected);
     let meta_path = b_vector_dir.join(SLUG_VECTOR_META);
     assert!(
         meta_path.exists(),
