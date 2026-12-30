@@ -11,7 +11,6 @@
     "test/codex-install.test.js": 25,
     "test/codex-toml-surgical.test.js": 27,
     "test/compat-matrix.test.js": 7,
-    "test/dogfood-effect.test.js": 8,
     "test/headless-smoke.test.js": 9,
     "test/init-integration.test.js": 8,
     "test/init-remote.test.js": 56,
