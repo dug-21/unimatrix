@@ -321,15 +321,9 @@ pub(crate) fn scope_predicate(
         }
     }
 
-    if ctx
-        .compiled
+    ctx.compiled
         .as_ref()
-        .is_some_and(|re| !re.is_match(&candidate.text))
-    {
-        return false;
-    }
-
-    true
+        .is_none_or(|re| re.is_match(&candidate.text))
 }
 
 /// Response-transient loss/honesty projection (FR-14/15/16, R-01 — the central

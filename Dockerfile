@@ -9,7 +9,7 @@
 # Run:    docker run -v unimatrix-data:/data -v unimatrix-shared:/shared unimatrix
 
 # --- Pinned versions (update deliberately) ---
-ARG RUST_VERSION=1.89
+ARG RUST_VERSION=1.101.0
 ARG ORT_VERSION=1.20.1
 ARG CHEF_VERSION=0.1.71
 

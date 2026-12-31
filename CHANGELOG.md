@@ -3,6 +3,11 @@
 All notable changes to Unimatrix are documented here.
 Format based on [Keep a Changelog](https://keepachangelog.com/).
 
+## [Unreleased]
+
+### Changed
+- building from source now requires Rust 1.101 or newer (#1227)
+
 ## [0.13.2] - 2026-12-30
 
 ### Fixes

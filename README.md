@@ -96,7 +96,7 @@ After `start`, the restored slug serves the full corpus — **including vector s
 ### Build from Source
 
 Prerequisites:
-- Rust 1.89+ (edition 2024)
+- Rust 1.101+ (edition 2024)
 - ONNX Runtime 1.20.x shared library
 
 

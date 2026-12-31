@@ -1021,14 +1021,10 @@ fn is_bash_failure(extra: &serde_json::Value) -> bool {
     {
         return true;
     }
-    if extra
+    extra
         .get("interrupted")
         .and_then(|v| v.as_bool())
         .unwrap_or(false)
-    {
-        return true;
-    }
-    false
 }
 
 /// Extract file_path for Edit or Write tools.

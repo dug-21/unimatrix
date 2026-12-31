@@ -194,7 +194,7 @@ cargo build --workspace 2>&1 | tail -3
 
 # Gates (the only CI method; same recipes as T1). Each prints a final `T1-GATE <gate> <result>` line.
 just rust-fmt        # formatting
-just rust-clippy     # clippy, -D warnings, pinned 1.89.0
+just rust-clippy     # clippy, -D warnings, pinned by `rust_pin`
 just rust-test       # nextest + quarantine + doctests; hardened timeout/setsid inside
 just deny            # cargo-deny advisories/bans/licenses (warn-only)
 just ci-pr           # whole Linux subset; prints the gate table + NOT RUN LOCALLY list
