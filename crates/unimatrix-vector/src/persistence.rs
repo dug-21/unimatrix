@@ -16,6 +16,7 @@ use crate::error::{Result, VectorError};
 use crate::graph_rebuild::GRAPH_REVISION;
 use crate::index::{GraphState, VectorIndex};
 use crate::metadata::{DUMP_BASENAME, METADATA_FILENAME, Metadata, is_dump_name};
+use crate::saved_index;
 
 /// The base name given to `hnsw_rs`. It may add `-<digits>` to it.
 const TEMP_BASENAME: &str = ".unimatrix.tmp";
@@ -234,34 +235,13 @@ impl VectorIndex {
             return Ok(index);
         }
 
-        // Validate dimension
-        if let Some(dim) = metadata.dimension.filter(|&d| d != config.dimension) {
-            return Err(VectorError::Persistence(format!(
-                "dimension mismatch: metadata says {dim}, config says {}",
-                config.dimension
-            )));
-        }
-
         let basename = &metadata.basename;
-        let found = dump_check::check_files(
+        saved_index::verify(
+            &metadata,
             &dir.join(format!("{basename}.hnsw.graph")),
             &dir.join(format!("{basename}.hnsw.data")),
-            Expected {
-                config: &config,
-                point_count: metadata.point_count,
-                recompute: metadata.checksums.is_none(),
-            },
+            &config,
         )?;
-        if metadata
-            .checksums
-            .as_ref()
-            .is_some_and(|saved| *saved != found)
-        {
-            return Err(VectorError::Persistence(format!(
-                "index files in {} do not match their checksums",
-                dir.display()
-            )));
-        }
 
         // Box::leak the HnswIo so the loaded Hnsw can be 'static.
         // hnsw_rs requires load_hnsw's lifetime to be tied to HnswIo ('a: 'b).

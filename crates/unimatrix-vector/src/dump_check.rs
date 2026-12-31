@@ -9,6 +9,7 @@
 //! [`VectorConfig`]: files saved with other values are rejected.
 
 use std::any::type_name;
+use std::collections::HashMap;
 use std::fs::File;
 use std::io::{BufReader, Read};
 use std::path::Path;
@@ -61,6 +62,15 @@ pub(crate) struct Expected<'a> {
 
 /// Read both files once. `Ok` means that `hnsw_rs` can load them.
 pub(crate) fn check_files(graph: &Path, data: &Path, expected: Expected) -> Result<Checksums> {
+    check_files_with_points(graph, data, expected).map(|(checksums, _)| checksums)
+}
+
+/// Like [`check_files`], and also returns the number of points of each origin ID.
+pub(crate) fn check_files_with_points(
+    graph: &Path,
+    data: &Path,
+    expected: Expected,
+) -> Result<(Checksums, HashMap<u64, usize>)> {
     let mut graph = Source::open(graph, "graph")?;
     let mut data = Source::open(data, "data")?;
     let points = check_headers(&mut graph, &mut data, expected)?;
@@ -110,10 +120,11 @@ pub(crate) fn check_files(graph: &Path, data: &Path, expected: Expected) -> Resu
             return Err(graph.damaged("link distance"));
         }
     }
-    Ok(Checksums {
+    let checksums = Checksums {
         graph: graph.finish()?,
         data: data.finish()?,
-    })
+    };
+    Ok((checksums, contents.points_by_id()))
 }
 
 /// Returns the number of points, which the size of the data file confirms.
@@ -268,6 +279,15 @@ struct Contents {
 }
 
 impl Contents {
+    /// Counts all layers: a point is only in its own.
+    fn points_by_id(&self) -> HashMap<u64, usize> {
+        let mut points_by_id = HashMap::new();
+        for (origin, _) in self.layers.iter().flatten() {
+            *points_by_id.entry(*origin).or_default() += 1;
+        }
+        points_by_id
+    }
+
     /// The point a link refers to, if it exists under the same origin ID.
     fn target(&self, link: &Link) -> Option<usize> {
         let layer = self.layers.get(usize::from(link.layer))?;

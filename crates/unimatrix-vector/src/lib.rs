@@ -10,6 +10,7 @@ mod graph_rebuild;
 mod index;
 mod metadata;
 mod persistence;
+mod saved_index;
 
 #[cfg(test)]
 mod reachability_tests;
