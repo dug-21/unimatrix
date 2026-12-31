@@ -6238,3 +6238,209 @@ def test_index_with_entry_point_below_top_layer_starts_empty(tmp_path):
     meta = _read_index_meta(vector_dir)
     assert meta["point_count"] == "1"
     assert meta["reembed_pending"] == "1"
+
+
+# === vnc-051: `snapshot --slug` of a store that a real server wrote, up to `eval run` ===
+
+_SNAPSHOT_ENTRIES = _INDEX_ENTRIES + [
+    "sourdough bread needs a long cold fermentation before it is baked",
+]
+_ADDED_ENTRIES = [
+    "volcanic basalt cools quickly and forms hexagonal columns",
+    "the lighthouse keeper polishes the brass lamp every morning",
+]
+
+
+@pytest.fixture
+def short_home():
+    """A `HOME` with a short path: the server's socket is below it, and `tmp_path` is too long."""
+    import tempfile
+    from pathlib import Path
+
+    with tempfile.TemporaryDirectory(prefix="uni-") as home:
+        yield Path(home)
+
+
+def _snapshot_env(home):
+    """`HOME` is changed for the child only. The model cache is not below it."""
+    import os
+
+    cache = os.environ.get("UNIMATRIX_MODEL_CACHE") or os.path.join(
+        os.environ.get("XDG_CACHE_HOME") or os.path.expanduser("~/.cache"), "unimatrix", "models"
+    )
+    return {"HOME": str(home), "UNIMATRIX_MODEL_CACHE": cache}
+
+
+def _run_cli(home, *args):
+    import os
+    import subprocess
+
+    done = subprocess.run(
+        [str(get_binary_path()), *map(str, args)],
+        env={**os.environ, **_snapshot_env(home)},
+        capture_output=True,
+        text=True,
+        timeout=60,
+    )
+    assert done.returncode == 0, f"{args}: {done.stderr}"
+    return done
+
+
+def _serve_entries(home, contents):
+    """Store and search `contents` through a server with its own `HOME`.
+
+    Returns the client, which still runs, the entry IDs and the store directory.
+    """
+    project = home / "project"
+    project.mkdir(parents=True, exist_ok=True)
+    client = _start_server(project, **_snapshot_env(home))
+    try:
+        ids = [
+            extract_entry_id(client.context_store(
+                content, "testing", "convention", agent_id="human", format="json"
+            ))
+            for content in contents
+        ]
+        for entry_id, content in zip(ids, contents):
+            assert entry_id in _found_ids(client, content)
+    except Exception:
+        client.shutdown()
+        raise
+    digest = _hashlib.sha256(_os.path.realpath(project).encode()).hexdigest()[:16]
+    return client, ids, home / ".unimatrix" / digest
+
+
+def _wait_for_query_log(store, rows):
+    """The server writes the log of searches in batches, and a stop can lose the last one."""
+    deadline = time.monotonic() + 20
+    while True:
+        conn = _sqlite3.connect(store / "unimatrix.db")
+        try:
+            (count,) = conn.execute("SELECT COUNT(*) FROM query_log").fetchone()
+        finally:
+            conn.close()
+        if count >= rows:
+            return
+        assert time.monotonic() < deadline, f"{count} of {rows} searches in query_log"
+        time.sleep(0.1)
+
+
+def _copy_store(source, target):
+    import shutil
+
+    # A killed server leaves its sockets, which cannot be copied.
+    shutil.copytree(source, target, ignore=shutil.ignore_patterns("*.sock"))
+
+
+def _snapshot_slug(home, slug):
+    """Returns the snapshot directory, the only line on stdout, and stderr."""
+    from pathlib import Path
+
+    done = _run_cli(home, "snapshot", "--slug", slug)
+    lines = done.stdout.splitlines()
+    assert len(lines) == 1, done.stdout
+    snapshot = Path(lines[0])
+    assert snapshot.parent == home / "archive" / slug
+    return snapshot, done.stderr
+
+
+def _eval_found(home, snapshot, scenarios, name):
+    """`eval run` on the snapshot. Returns the found entry IDs for each scenario's query."""
+    work = home / f"eval-{name}"
+    work.mkdir()
+    profile = work / "base.toml"
+    profile.write_text('[profile]\nname = "base"\n')
+    _run_cli(
+        home, "eval", "run", "--db", snapshot / "unimatrix.db", "--scenarios", scenarios,
+        "--configs", profile, "--out", work / "results",
+    )
+    found = {}
+    for path in (work / "results").glob("*.json"):
+        result = _json_v44lc.loads(path.read_text())
+        if "scenario_id" in result:  # not profile-meta.json
+            entries = result["profiles"]["base"]["entries"]
+            found[result["query"]] = [entry["id"] for entry in entries]
+    return found
+
+
+@pytest.mark.smoke
+def test_snapshot_slug_round_trip_eval_run(short_home):
+    """AC-36, B-09: entries stored through MCP are found by `eval run` on a slug snapshot."""
+    client, ids, store = _serve_entries(short_home, _SNAPSHOT_ENTRIES)
+    try:
+        _wait_for_query_log(store, len(ids))
+        _stop_server(client)
+    finally:
+        client.shutdown()
+    # A store without a registration is valid (D-013).
+    _copy_store(store, short_home / ".unimatrix" / "acme")
+
+    snapshot, stderr = _snapshot_slug(short_home, "acme")
+    assert "WARNING" not in stderr
+    scenarios = short_home / "scenarios.jsonl"
+    _run_cli(short_home, "eval", "scenarios", "--db", snapshot / "unimatrix.db", "--out", scenarios)
+
+    found = _eval_found(short_home, snapshot, scenarios, "round-trip")
+    assert set(found) == set(_SNAPSHOT_ENTRIES), "one scenario for each search"
+    for entry_id, content in zip(ids, _SNAPSHOT_ENTRIES):
+        assert found[content][:1] == [entry_id]
+
+
+@pytest.mark.timeout(180)
+def test_snapshot_slug_eval_run_after_index_warning(short_home):
+    """B-09: `snapshot` warns about exactly the entries that `eval run` then cannot find."""
+    import shutil
+
+    client, ids, store = _serve_entries(short_home, _SNAPSHOT_ENTRIES)
+    try:
+        _stop_server(client)
+    finally:
+        client.shutdown()
+    saved = short_home / "saved-store"
+    _copy_store(store, saved)
+
+    # The new entries are in the database, and a crash keeps them out of the saved index.
+    client, added, store = _serve_entries(short_home, _ADDED_ENTRIES)
+    client._process.kill()
+    client.wait_exit()
+    client.shutdown()
+
+    def without_index(path):
+        shutil.rmtree(path / "vector")
+
+    def without_checksums(path):
+        meta = path / "vector" / "unimatrix-vector.meta"
+        lines = meta.read_text().splitlines(keepends=True)
+        kept = [line for line in lines if "_sha256=" not in line]
+        assert len(kept) == len(lines) - 2
+        meta.write_text("".join(kept))
+
+    everything = dict(zip(_SNAPSHOT_ENTRIES + _ADDED_ENTRIES, ids + added))
+    old = set(ids)
+    cases = [
+        ("no-index", saved, without_index, "has no saved vector index", set()),
+        ("added", store, lambda path: None, "finds only 4 of 6 entries", old),
+        ("no-checksums", saved, without_checksums, "could not be verified", old),
+        ("truncated", saved, lambda path: _truncate_file(path / "vector" / "unimatrix.hnsw.graph"),
+         "Vector search on it will find nothing", set()),
+    ]
+    scenarios = short_home / "scenarios.jsonl"
+    context = {"agent_id": "t", "feature_cycle": "", "session_id": "t", "retrieval_mode": "flexible"}
+    scenarios.write_text("".join(
+        _json_v44lc.dumps({"id": f"q{i}", "query": query, "context": context,
+                           "baseline": None, "source": "mcp", "expected": None}) + "\n"
+        for i, query in enumerate(everything)
+    ))
+
+    for slug, source, change, warning, expected in cases:
+        path = short_home / ".unimatrix" / slug
+        _copy_store(source, path)
+        change(path)
+        snapshot, stderr = _snapshot_slug(short_home, slug)
+        assert stderr.count("WARNING: ") == 1 and warning in stderr, f"{slug}: {stderr}"
+        found = _eval_found(short_home, snapshot, scenarios, slug)
+        assert set(found) == set(everything), slug
+        assert {entry for entries in found.values() for entry in entries} == expected, slug
+        for query, entry_id in everything.items():
+            if entry_id in expected:
+                assert found[query][:1] == [entry_id], f"{slug}: {query}"
