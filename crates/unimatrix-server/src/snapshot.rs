@@ -38,6 +38,7 @@ mod database;
 mod files;
 mod guards;
 mod index_copy;
+mod index_source;
 mod refusals;
 mod resolve;
 
