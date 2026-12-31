@@ -88,7 +88,8 @@ fn test_undo_after_each_creation_removes_only_paths_of_the_run() {
         fs::write(at("other/file"), "kept").unwrap();
 
         let mut created = Created::new();
-        let creations: [&dyn Fn(&mut Created) -> io::Result<()>; 6] = [
+        type Creation<'a> = &'a dyn Fn(&mut Created) -> io::Result<()>;
+        let creations: [Creation; 6] = [
             &|c| c.shared_dir(&at("archive")),
             &|c| c.shared_dir(&at("archive/slug")),
             &|c| c.dir(&at("archive/slug/t.partial")),

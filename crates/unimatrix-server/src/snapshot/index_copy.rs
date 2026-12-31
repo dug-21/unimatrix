@@ -366,4 +366,4 @@ fn damage(reason: &dyn std::fmt::Display) -> CopyError {
 
 #[cfg(test)]
 #[path = "index_copy_tests.rs"]
-mod tests;
+pub(super) mod tests;

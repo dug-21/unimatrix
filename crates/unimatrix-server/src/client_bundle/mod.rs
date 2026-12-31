@@ -45,6 +45,7 @@ mod tokens_cli;
 pub use args::ClientBundleArgs;
 use args::{Action, Trust, USAGE, UsageError};
 use emit::Issued;
+pub(crate) use tokens_cli::rfc3339;
 
 /// Literal scheme prefix of the wire form (ADR-001). The client rejects anything
 /// without it.

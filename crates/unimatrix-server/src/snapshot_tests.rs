@@ -203,6 +203,43 @@ fn test_snapshot_no_sqlx_store_open_in_snapshot() {
 // refused snapshot could have written both.
 // ---------------------------------------------------------------------------
 
+/// Create the database `db` and save an index of 4 vectors in `vector_dir`.
+pub(super) fn fill_store(db: &Path, vector_dir: &Path) {
+    block_export_sync(async {
+        let store = std::sync::Arc::new(SqlxStore::open(db, PoolConfig::default()).await?);
+        let index = VectorIndex::new(store.clone(), VectorConfig::default())?;
+        for (id, vector) in (1..).zip(seeded_unit_vectors(1, 4, 384)) {
+            index.insert(id, &vector).await?;
+        }
+        index.dump(vector_dir)?;
+        // All of it in the database file, and no connection that changes the store later.
+        drop(index);
+        sqlx::query("PRAGMA wal_checkpoint(TRUNCATE)")
+            .execute(store.write_pool_server())
+            .await?;
+        let store = std::sync::Arc::into_inner(store).expect("no other user of the store");
+        Ok(store.close().await?)
+    })
+    .unwrap();
+    // The connections above close in threads of their own, and a read-only one that closes last
+    // leaves these files. So close a read-write one until it was the last.
+    let sidecars = ["-wal", "-shm"].map(|suffix| format!("{}{suffix}", db.display()));
+    let start = std::time::Instant::now();
+    while sidecars.iter().any(|path| Path::new(path).exists()) {
+        assert!(start.elapsed().as_secs() < 30, "the store is still open");
+        block_export_sync(async {
+            let options = sqlx::sqlite::SqliteConnectOptions::new().filename(db);
+            let pool = sqlx::SqlitePool::connect_with(options).await?;
+            sqlx::query("SELECT count(*) FROM vector_map")
+                .execute(&pool)
+                .await?;
+            pool.close().await;
+            Ok(())
+        })
+        .unwrap();
+    }
+}
+
 pub(super) struct Project {
     pub(super) dir: TempDir,
     pub(super) paths: project::ProjectPaths,
@@ -214,16 +251,7 @@ impl Project {
         let dir = TempDir::new().unwrap();
         let db_path = resolve_db_path(dir.path(), base.path());
         let paths = project::ensure_data_directory(Some(dir.path()), Some(base.path())).unwrap();
-        let vector_dir = paths.vector_dir.clone();
-        block_export_sync(async move {
-            let store = SqlxStore::open(&db_path, PoolConfig::default()).await?;
-            let index = VectorIndex::new(std::sync::Arc::new(store), VectorConfig::default())?;
-            for (id, vector) in (1..).zip(seeded_unit_vectors(1, 4, 384)) {
-                index.insert(id, &vector).await?;
-            }
-            Ok(index.dump(&vector_dir)?)
-        })
-        .unwrap();
+        fill_store(&db_path, &paths.vector_dir);
         Project { dir, paths }
     }
 
@@ -448,6 +476,8 @@ fn test_snapshot_refuses_linked_index_with_missing_target() {
             .unwrap_err();
 
         assert!(error.contains("leads to"), "{case}: {error}");
+        assert!(error.contains("nothing was copied"), "{case}: {error}");
+        assert!(!error.contains("nothing was written"), "{case}: {error}");
         assert_eq!(fs::read_dir(ext.path()).unwrap().count(), 0, "{case}");
     }
 }
@@ -584,26 +614,28 @@ fn test_failed_vacuum_leaves_no_vector_directory() {
     assert_eq!(fs::read_dir(out_dir.path()).unwrap().count(), 1);
 }
 
-/// The project's index directory is missing and gets created before the refusal (D-103).
+/// The project's index directory is missing and gets created before the refusal (D-103, D-104).
 #[test]
-fn test_existing_out_says_what_was_created() {
-    let base = TempDir::new().unwrap();
-    let project = Project::new(&base);
-    fs::remove_dir_all(&project.paths.vector_dir).unwrap();
-    let out_dir = TempDir::new().unwrap();
-    let out = out_dir.path().join("s.db");
-    create_stub_file(&out);
+fn test_existing_target_says_what_was_created() {
+    for existing in ["s.db", "vector"] {
+        let base = TempDir::new().unwrap();
+        let project = Project::new(&base);
+        fs::remove_dir_all(&project.paths.vector_dir).unwrap();
+        let out_dir = TempDir::new().unwrap();
+        let out = out_dir.path().join("s.db");
+        create_stub_file(&out_dir.path().join(existing));
 
-    let error = project.snapshot(&base, &out).unwrap_err();
+        let error = project.snapshot(&base, &out).unwrap_err();
 
-    let created = format!("'{}' was created", project.paths.vector_dir.display());
-    assert!(error.contains("already exists"), "{error}");
-    assert!(error.contains(&created), "{error}");
-    assert!(!error.contains("nothing was written"), "{error}");
-    assert!(project.paths.vector_dir.is_dir());
+        let created = format!("'{}' was created", project.paths.vector_dir.display());
+        assert!(error.contains("already exists"), "{error}");
+        assert!(error.contains(&created), "{error}");
+        assert!(!error.contains("nothing was written"), "{error}");
+        assert!(project.paths.vector_dir.is_dir());
 
-    let error = project.snapshot(&base, &out).unwrap_err();
-    assert!(error.contains("nothing was written"), "{error}");
+        let error = project.snapshot(&base, &out).unwrap_err();
+        assert!(error.contains("nothing was written"), "{error}");
+    }
 }
 
 /// An unreadable index file is damage of the source: a warning, and no index in the snapshot.
@@ -697,10 +729,64 @@ fn test_copy_store_does_not_replace_a_new_file() {
     assert!(!vector.exists());
 }
 
+#[derive(Debug, clap::Parser)]
+struct Cli {
+    #[command(flatten)]
+    args: SnapshotArgs,
+}
+
 #[test]
-fn test_run_refuses_missing_target() {
-    let error = run(None, &SnapshotArgs { out: None }).unwrap_err();
-    assert!(error.to_string().contains("--out"), "{error}");
+fn test_snapshot_args_exactly_one_mode() {
+    use clap::Parser;
+    let parse = |args: &[&str]| Cli::try_parse_from([&["snapshot"], args].concat());
+    for (args, expected) in [
+        (&["--out", "x"][..], (Some("x"), None, false)),
+        (&["--slug", "s"], (None, Some("s"), false)),
+        (&["--slug", "s", "--dry-run"], (None, Some("s"), true)),
+    ] {
+        let SnapshotArgs { out, slug, dry_run } = parse(args).unwrap().args;
+        let (out, slug) = (out.as_deref().and_then(Path::to_str), slug.as_deref());
+        assert_eq!((out, slug, dry_run), expected);
+    }
+    for args in [
+        &[][..],
+        &["--slug", "s", "--out", "x"],
+        &["--slug", "s", "--out", "x", "--dry-run"],
+        &["--out", "x", "--dry-run"],
+        &["--dry-run"],
+    ] {
+        assert_eq!(parse(args).unwrap_err().exit_code(), 2, "{args:?}");
+    }
+}
+
+/// The library entry point does not depend on clap.
+#[test]
+fn test_run_refuses_invalid_combinations() {
+    let dir = TempDir::new().unwrap();
+    let out = dir.path().join("s.db");
+    for (with_out, with_slug, dry_run) in [
+        (false, false, false),
+        (true, true, false),
+        (true, true, true),
+        (true, false, true),
+        (false, false, true),
+    ] {
+        let args = SnapshotArgs {
+            out: with_out.then(|| out.clone()),
+            slug: with_slug.then(|| "s".to_string()),
+            dry_run,
+        };
+        let error = run(Some(dir.path()), &args).unwrap_err().to_string();
+        assert!(error.contains("either --slug <slug> or --out"), "{error}");
+        assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 0);
+    }
+}
+
+#[test]
+fn test_failure_is_printed_as_it_is() {
+    let failure = Failure("one \"two\"\n  three".to_string());
+    assert_eq!(format!("{failure:?}"), "one \"two\"\n  three");
+    assert_eq!(failure.to_string(), "one \"two\"\n  three");
 }
 
 #[test]
