@@ -203,14 +203,14 @@ fn test_snapshot_no_sqlx_store_open_in_snapshot() {
 // refused snapshot could have written both.
 // ---------------------------------------------------------------------------
 
-struct Project {
-    dir: TempDir,
-    paths: project::ProjectPaths,
+pub(super) struct Project {
+    pub(super) dir: TempDir,
+    pub(super) paths: project::ProjectPaths,
 }
 
 impl Project {
     /// A project in `base` with a database and a saved index.
-    fn new(base: &TempDir) -> Self {
+    pub(super) fn new(base: &TempDir) -> Self {
         let dir = TempDir::new().unwrap();
         let db_path = resolve_db_path(dir.path(), base.path());
         let paths = project::ensure_data_directory(Some(dir.path()), Some(base.path())).unwrap();
@@ -227,15 +227,15 @@ impl Project {
         Project { dir, paths }
     }
 
-    fn snapshot(&self, base: &TempDir, out: &Path) -> Result<(), String> {
+    pub(super) fn snapshot(&self, base: &TempDir, out: &Path) -> Result<(), String> {
         run_snapshot_with_base(Some(self.dir.path()), out, base.path()).map_err(|e| e.to_string())
     }
 
-    fn meta(&self) -> PathBuf {
+    pub(super) fn meta(&self) -> PathBuf {
         self.paths.vector_dir.join(VECTOR_META_FILENAME)
     }
 
-    fn set_basename(&self, name: &str) {
+    pub(super) fn set_basename(&self, name: &str) {
         let text = fs::read_to_string(self.meta()).unwrap();
         let edited = text.replace("basename=unimatrix\n", &format!("basename={name}\n"));
         assert_ne!(edited, text);
@@ -244,7 +244,7 @@ impl Project {
 
     /// Move the index to `target` and leave the link `link` to it.
     #[cfg(unix)]
-    fn link_vector(&self, target: &Path, link: &Path) {
+    pub(super) fn link_vector(&self, target: &Path, link: &Path) {
         fs::rename(&self.paths.vector_dir, target).unwrap();
         std::os::unix::fs::symlink(link, &self.paths.vector_dir).unwrap();
     }
@@ -578,42 +578,129 @@ fn test_failed_vacuum_leaves_no_vector_directory() {
 
     let error = project.snapshot(&base, &out).unwrap_err();
 
-    assert!(error.contains("VACUUM INTO"), "{error}");
+    assert!(error.contains("already exists"), "{error}");
+    assert!(error.contains("nothing was written"), "{error}");
     assert_eq!(fs::read(&out).unwrap(), b"stub");
     assert_eq!(fs::read_dir(out_dir.path()).unwrap().count(), 1);
 }
 
-/// An unreadable index file passes the checks, but cannot be copied.
+/// The project's index directory is missing and gets created before the refusal (D-103).
+#[test]
+fn test_existing_out_says_what_was_created() {
+    let base = TempDir::new().unwrap();
+    let project = Project::new(&base);
+    fs::remove_dir_all(&project.paths.vector_dir).unwrap();
+    let out_dir = TempDir::new().unwrap();
+    let out = out_dir.path().join("s.db");
+    create_stub_file(&out);
+
+    let error = project.snapshot(&base, &out).unwrap_err();
+
+    let created = format!("'{}' was created", project.paths.vector_dir.display());
+    assert!(error.contains("already exists"), "{error}");
+    assert!(error.contains(&created), "{error}");
+    assert!(!error.contains("nothing was written"), "{error}");
+    assert!(project.paths.vector_dir.is_dir());
+
+    let error = project.snapshot(&base, &out).unwrap_err();
+    assert!(error.contains("nothing was written"), "{error}");
+}
+
+/// An unreadable index file is damage of the source: a warning, and no index in the snapshot.
 #[test]
 #[cfg(unix)]
-fn test_failed_copy_says_what_to_delete() {
+fn test_unreadable_index_leaves_vector_empty() {
     use std::os::unix::fs::PermissionsExt;
     let base = TempDir::new().unwrap();
     let project = Project::new(&base);
     let graph = project.paths.vector_dir.join("unimatrix.hnsw.graph");
     fs::set_permissions(&graph, fs::Permissions::from_mode(0o000)).unwrap();
-    let readable = fs::read(&graph).is_ok();
+    // Root ignores the mode.
+    let files = if fs::read(&graph).is_ok() { 3 } else { 0 };
     let out_dir = TempDir::new().unwrap();
 
-    let out = out_dir.path().join("s.db");
-    let result = project.snapshot(&base, &out);
+    project
+        .snapshot(&base, &out_dir.path().join("s.db"))
+        .unwrap();
 
-    if readable {
-        // Root ignores the mode.
-        result.unwrap();
-        return;
+    assert!(out_dir.path().join("s.db").exists());
+    assert_eq!(contents(&out_dir.path().join("vector")).len(), files);
+}
+
+/// A failed write removes what the run created, and only that. The same command then works.
+#[test]
+fn test_failed_database_copy_is_cleaned_up() {
+    let base = TempDir::new().unwrap();
+    let project = Project::new(&base);
+    let data_dir = &project.paths.data_dir;
+    // With its `-wal`, which holds pages of the database.
+    let database: Vec<_> = contents(data_dir)
+        .into_iter()
+        .filter(|(path, _)| path.to_str().unwrap().contains("unimatrix.db"))
+        .collect();
+    let out_dir = TempDir::new().unwrap();
+    let out = out_dir.path().join("s.db");
+    for name in ["neighbour", "s.db-journal", "s.db-wal", "s.db-shm"] {
+        fs::write(out_dir.path().join(name), name).unwrap();
     }
-    let error = result.unwrap_err();
-    let vector = out_dir.path().join("vector");
-    let hint = format!(
-        "delete '{}' and '{}' before you retry",
-        out.display(),
-        vector.display()
-    );
-    assert!(error.ends_with(&hint), "{error}");
-    // The output directory can hold the databases of all projects.
-    let directory = format!("'{}'", out_dir.path().display());
-    assert!(!error.contains(&directory), "{error}");
+    let before = contents(out_dir.path());
+    for (path, _) in &database {
+        fs::remove_file(path).unwrap();
+    }
+    fs::write(&project.paths.db_path, [b'x'; 8192]).unwrap();
+
+    let error = project.snapshot(&base, &out).unwrap_err();
+
+    assert!(error.contains("VACUUM INTO"), "{error}");
+    assert!(contents(out_dir.path()) == before);
+    assert_eq!(fs::read_dir(out_dir.path()).unwrap().count(), before.len());
+
+    for (path, content) in database {
+        fs::write(path, content).unwrap();
+    }
+    project.snapshot(&base, &out).unwrap();
+}
+
+/// Something appears at the output path after the checks: it stays, and all else goes.
+#[test]
+fn test_copy_store_does_not_replace_a_new_file() {
+    let base = TempDir::new().unwrap();
+    let project = Project::new(&base);
+    let out_dir = TempDir::new().unwrap();
+    let (out, vector) = (out_dir.path().join("s.db"), out_dir.path().join("vector"));
+    let mut created = Created::new();
+    created.dir(&vector).unwrap();
+    let stages = std::cell::RefCell::new(Vec::new());
+
+    let error = copy_store(
+        &CopyJob {
+            source_db: &project.paths.db_path,
+            source_vector: &project.paths.vector_dir,
+            db_out: &out,
+            vector_out: &vector,
+            open: OpenMode::ReadOnlyOrFallback,
+            retry: &RetryPolicy::default(),
+            on_stage: &|stage| {
+                stages.borrow_mut().push(stage);
+                assert_eq!(contents(&vector).len(), 3);
+                fs::write(&out, b"other").unwrap();
+            },
+        },
+        &mut created,
+    )
+    .unwrap_err();
+    let error = created.undo(error).to_string();
+
+    assert!(error.contains("cannot create"), "{error}");
+    assert_eq!(*stages.borrow(), [Stage::IndexCopied]);
+    assert_eq!(contents(out_dir.path()), [(out, b"other".to_vec())]);
+    assert!(!vector.exists());
+}
+
+#[test]
+fn test_run_refuses_missing_target() {
+    let error = run(None, &SnapshotArgs { out: None }).unwrap_err();
+    assert!(error.to_string().contains("--out"), "{error}");
 }
 
 #[test]
@@ -657,7 +744,7 @@ fn test_snapshot_file_names() {
     assert!(!marked.path().join("next.db").exists());
 }
 
-/// Absent files are skipped: the index is empty or was never saved.
+/// Metadata without its files is damage; without metadata the index was never saved.
 #[test]
 fn test_snapshot_without_index_files() {
     let base = TempDir::new().unwrap();
@@ -667,7 +754,8 @@ fn test_snapshot_without_index_files() {
     }
     let empty = TempDir::new().unwrap();
     project.snapshot(&base, &empty.path().join("s.db")).unwrap();
-    assert_eq!(contents(&empty.path().join("vector")).len(), 1);
+    assert!(empty.path().join("s.db").exists());
+    assert_eq!(contents(&empty.path().join("vector")).len(), 0);
 
     fs::remove_file(project.meta()).unwrap();
     let never = TempDir::new().unwrap();

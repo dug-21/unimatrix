@@ -212,7 +212,7 @@ mod layer_tests {
 
         // -------------------------------------------------------
         // 2. Dump HNSW files into the sibling `vector/` directory
-        //    (mimics what `snapshot copy_vector_files` produces)
+        //    (mimics what `snapshot` produces)
         // -------------------------------------------------------
         let vector_dir = dir.path().join("vector");
         vi.dump(&vector_dir).expect("dump vector index");
