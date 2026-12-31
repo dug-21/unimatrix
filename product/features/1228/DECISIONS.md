@@ -14,3 +14,4 @@
 | D-010 | merge | Security finding 3: other release.yml actions on mutable tags | Separate issue #1243 | human | — | H1/H2 |
 | D-011 | merge | xfail markers for flakes #1239, #1241 (both reproduce on main) | Leave unmarked; tracked by their issues | human | — | H8 |
 | D-012 | merge | Enable Dependabot security updates? | Decide outside this PR | human | — | H2 |
+| D-013 | merge | Merge PR #1242? | Approved; squash-merged as 02e9d1c4 | human | — | H6 |
