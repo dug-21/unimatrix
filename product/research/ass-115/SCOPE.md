@@ -79,6 +79,7 @@ The findings also include a note on what #703 AC-07 now considers measured. The 
 
 ## Dependencies
 - **Inputs:**
+  - **Blocked on #1245** (`unimatrix snapshot --slug`). Snapshots are taken with that command once it ships; no out-of-band sqlite workaround is used (human decision 2026-12-31).
   - The human provides read-only snapshot(s) of the stores in scope: at least the main cloud slug, plus a store with OpenCode activity (for example arch-research) if one exists.
   - The snapshot path(s) are added under "Data" below before Phase 2 starts.
 - **Unblocks:**
