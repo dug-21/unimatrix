@@ -12,11 +12,15 @@
 //!   are rejected (AC-02, R-06, NFR-06).
 //! * An output directory that belongs to a project is refused, because the index files are
 //!   written next to the output file (GH #1183).
-//! * The `vector/` directory next to the output file must be new. The snapshot creates it, also
-//!   when there is no index to copy, so that no index is replaced and no later snapshot can add
-//!   one to a database it does not belong to (GH #1190).
-//! * Everything is checked before `VACUUM INTO`, so that a refused snapshot leaves nothing
-//!   behind.
+//! * Nothing may exist at the output path, also no link (vnc-051 D-019). The `vector/` directory
+//!   next to it must be new too. The snapshot creates it, also when there is no index to copy, so
+//!   that no index is replaced and no later snapshot can add one to a database it does not belong
+//!   to (GH #1190).
+//! * Everything is checked before the first file is written. After a failure the command removes
+//!   what it created, and only that.
+//! * The command creates every file itself, with mode 0600, and SQLite fills the database file
+//!   (vnc-051 ADR-005). The index is copied first and checked against the database copy
+//!   (vnc-051 ADR-004). The rules for `--out` are in ADR #6529.
 //! * `SqlxStore::open()` is never called here — doing so would trigger schema
 //!   migrations against a potentially stale snapshot or produce spurious writes
 //!   (R-02, C-02).
@@ -42,13 +46,104 @@ mod index_source;
 mod refusals;
 mod resolve;
 
-use database::{OpenMode, write_copy};
-use index_copy::{copy_vector_files, find_vector_files};
+use database::{OpenMode, vector_mappings, write_copy};
+use files::Created;
+use guards::quote;
+use index_copy::{IndexCopy, IndexOutcome, RetryPolicy, find_files};
 
 const VECTOR_META_FILENAME: &str = "unimatrix-vector.meta";
 const VECTOR_DIR: &str = "vector";
 /// The database name in the data directory of every project.
 const PROJECT_DB_NAME: &str = "unimatrix.db";
+
+/// Take a full-fidelity snapshot of the active database using VACUUM INTO.
+///
+/// The snapshot is a self-contained SQLite file containing ALL tables, with the saved vector
+/// index in `vector/` next to it. It is the input to `unimatrix eval scenarios` and
+/// `unimatrix eval run`.
+///
+/// WARNING: The snapshot contains all database content including agent_id,
+/// session_id, and query history. Do not commit snapshots to version control
+/// or share outside your development environment. (NFR-07)
+///
+/// The snapshot can be taken while the daemon is running. WAL-mode SQLite
+/// guarantees isolation: VACUUM INTO reads a consistent point-in-time snapshot.
+#[derive(Debug, clap::Args)]
+pub struct SnapshotArgs {
+    /// Output SQLite file. Nothing may exist at this path, and its directory must have no
+    /// `unimatrix.db` or `vector` entry.
+    #[arg(long, required = true)]
+    pub out: Option<PathBuf>,
+}
+
+/// Run `unimatrix snapshot`.
+///
+/// # Errors
+///
+/// See [`run_snapshot`]. Also if `args` does not say where to write.
+pub fn run(
+    project_dir: Option<&Path>,
+    args: &SnapshotArgs,
+) -> Result<(), Box<dyn std::error::Error>> {
+    match &args.out {
+        Some(out) => run_snapshot(project_dir, out),
+        None => Err("use --out <path>".into()),
+    }
+}
+
+/// A point in [`copy_store`] at which tests can change the source or the target.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Stage {
+    IndexCopied,
+    DatabaseWritten,
+}
+
+/// What [`copy_store`] copies, and where to.
+struct CopyJob<'a> {
+    source_db: &'a Path,
+    source_vector: &'a Path,
+    /// Absolute and resolved. Nothing exists there.
+    db_out: &'a Path,
+    /// An empty directory that this run created.
+    vector_out: &'a Path,
+    open: OpenMode,
+    retry: &'a RetryPolicy,
+    on_stage: &'a dyn Fn(Stage),
+}
+
+/// Copy the index and then the database, and compare the two (vnc-051 ADR-004).
+///
+/// After an error the caller removes what is in `created`.
+fn copy_store(
+    job: &CopyJob<'_>,
+    created: &mut Created,
+) -> Result<IndexOutcome, Box<dyn std::error::Error>> {
+    let db_out = job.db_out;
+    let mut index = IndexCopy::new(job.source_vector, job.vector_out, job.retry);
+    index.copy(created)?;
+    (job.on_stage)(Stage::IndexCopied);
+
+    created
+        .sidecars_of(db_out)
+        .map_err(|e| format!("cannot look beside {}: {e}", quote(db_out)))?;
+    // The handle is closed at once: SQLite opens the file itself.
+    drop(
+        created
+            .file(db_out)
+            .map_err(|e| format!("cannot create {}: {e}", quote(db_out)))?,
+    );
+    block_export_sync(write_copy(job.source_db, db_out, job.open))?;
+    (job.on_stage)(Stage::DatabaseWritten);
+
+    let mut mappings = None;
+    if index.has_copy() {
+        block_export_sync(async {
+            mappings = Some(vector_mappings(db_out).await);
+            Ok(())
+        })?;
+    }
+    index.compare(mappings, created)
+}
 
 /// Produce a full-fidelity SQLite snapshot of the active database at `out`.
 ///
@@ -65,12 +160,15 @@ const PROJECT_DB_NAME: &str = "unimatrix.db";
 /// - `out` (after canonicalization) resolves to the same path as the active DB.
 /// - The directory of `out` belongs to a project. This includes a directory with an earlier
 ///   snapshot named `unimatrix.db`.
+/// - Anything exists at `out`, also an empty file or a link.
 /// - Anything exists at `vector` next to `out`, also a link, or the `vector` of a project leads
 ///   to that path.
 /// - The index metadata names a file that is not an index file, or an index file is not a
 ///   regular file.
 /// - The sqlx pool cannot be opened (permissions, disk, etc.).
-/// - `VACUUM INTO` fails (disk full, target path not writable, etc.).
+/// - `VACUUM INTO` or a write of the index copy fails (disk full, target path not writable, etc.).
+///
+/// A damaged or missing index is no error: `vector/` stays empty, with a warning on stderr.
 pub fn run_snapshot(
     project_dir: Option<&Path>,
     out: &Path,
@@ -96,7 +194,9 @@ fn run_snapshot_inner(
     out: &Path,
     base_dir: Option<&Path>,
 ) -> Result<(), Box<dyn std::error::Error>> {
-    // 1. Resolve project paths.
+    // 1. Resolve project paths. This can create the index directory of the project.
+    let had_vector_dir =
+        project::resolve_paths(project_dir, base_dir).is_ok_and(|paths| paths.vector_dir.exists());
     let paths = project::ensure_data_directory(project_dir, base_dir)?;
 
     // 2. Live-DB path guard (C-13, FR-04, NFR-06, ADR-001).
@@ -126,42 +226,56 @@ fn run_snapshot_inner(
         None => return Err("snapshot --out path has no parent directory".into()),
     };
     refuse_project_directory(out_parent, &paths)?;
-    let vector_files = find_vector_files(&paths.vector_dir)?;
-
-    // 4. Reserve the directory of the index files (a sibling of `out`, not nested inside it).
-    let out_vector_dir = out_parent.join(VECTOR_DIR);
-    create_vector_dir(&out_vector_dir)?;
-
-    // 5. Bridge to async via block_export_sync (C-09, ADR-001).
-    let written = refuse_linked_project(&out_vector_dir, &paths).and_then(|()| {
-        block_export_sync(write_copy(
-            &paths.db_path,
-            &out_resolved,
-            OpenMode::ReadOnlyOrFallback,
-        ))
-    });
-    if let Err(e) = written {
-        // Never recursively: only the empty directory from step 4 may go.
-        return Err(match std::fs::remove_dir(&out_vector_dir) {
-            Ok(()) => e,
-            Err(remove) => format!(
-                "{e}\n  cannot remove the new directory '{}': {remove}",
-                out_vector_dir.display()
+    if exists(out)? {
+        // The database exists, so its directory did too: only `vector` can be new.
+        let written = if had_vector_dir {
+            "nothing was written".to_string()
+        } else {
+            format!(
+                "only the missing directory '{}' was created",
+                paths.vector_dir.display()
             )
-            .into(),
+        };
+        return Err(format!(
+            "snapshot --out: '{}' already exists\n  {written}; choose a new path for --out",
+            out.display()
+        )
+        .into());
+    }
+    find_files(&paths.vector_dir)?;
+
+    // 4. Absolute paths: SQLite takes a relative `file:` name as a URI.
+    let out_dir = std::fs::canonicalize(out_parent)
+        .map_err(|e| format!("cannot resolve directory '{}': {e}", out_parent.display()))?;
+    let db_out = out_dir.join(
+        out.file_name()
+            .ok_or("snapshot --out path has no file name")?,
+    );
+    let vector_out = out_dir.join(VECTOR_DIR);
+
+    // 5. Reserve the directory of the index files (a sibling of `out`, not nested inside it),
+    //    and copy.
+    let mut created = Created::new();
+    let result = create_vector_dir(&vector_out, &mut created)
+        .and_then(|()| refuse_linked_project(&vector_out, &paths))
+        .and_then(|()| {
+            let job = CopyJob {
+                source_db: &paths.db_path,
+                source_vector: &paths.vector_dir,
+                db_out: &db_out,
+                vector_out: &vector_out,
+                open: OpenMode::ReadOnlyOrFallback,
+                retry: &RetryPolicy::default(),
+                on_stage: &|_| (),
+            };
+            copy_store(&job, &mut created)
         });
+    match result {
+        Ok(outcome) => outcome.warn(&mut std::io::stderr()),
+        Err(e) => return Err(created.undo(e)),
     }
 
-    // 6. Copy the HNSW vector files (FR-new, GH-323).
-    copy_vector_files(&paths.vector_dir, &vector_files, &out_vector_dir).map_err(|e| {
-        format!(
-            "{e}\n  the snapshot is incomplete; delete '{}' and '{}' before you retry",
-            out.display(),
-            out_vector_dir.display()
-        )
-    })?;
-
-    // 7. Report success.
+    // 6. Report success.
     eprintln!("snapshot written to {}", out.display());
 
     Ok(())
@@ -170,7 +284,7 @@ fn run_snapshot_inner(
 /// Refuse an `--out` in the data directory of a project.
 ///
 /// Its index would be next to the snapshot, and one from another project loads without an error
-/// (ADR #6416, #6381).
+/// (ADR #6529, #6381).
 fn refuse_project_directory(
     out_parent: &Path,
     paths: &project::ProjectPaths,
@@ -200,8 +314,11 @@ fn refuse_project_directory(
 ///
 /// The owner of an existing directory cannot be determined: nothing in it points back to a
 /// project whose `vector` is a link (GH #1190).
-fn create_vector_dir(vector_dir: &Path) -> Result<(), Box<dyn std::error::Error>> {
-    std::fs::create_dir(vector_dir).map_err(|e| {
+fn create_vector_dir(
+    vector_dir: &Path,
+    created: &mut Created,
+) -> Result<(), Box<dyn std::error::Error>> {
+    created.dir(vector_dir).map_err(|e| {
         let path = vector_dir.display();
         if e.kind() == std::io::ErrorKind::AlreadyExists {
             format!(
@@ -271,9 +388,11 @@ fn canonicalize_or_parent(path: &Path) -> Result<PathBuf, Box<dyn std::error::Er
         Ok(p) => Ok(p),
         Err(_) => {
             // Output file does not exist yet — canonicalize the parent instead.
-            let parent = path
-                .parent()
-                .ok_or("snapshot --out has no parent directory")?;
+            let parent = match path.parent() {
+                Some(parent) if parent.as_os_str().is_empty() => Path::new("."),
+                Some(parent) => parent,
+                None => return Err("snapshot --out has no parent directory".into()),
+            };
             let canon_parent = std::fs::canonicalize(parent).map_err(|e| {
                 format!(
                     "parent directory not found for --out '{}': {e}",

@@ -345,9 +345,9 @@ enum Command {
 
         /// Back up a named per-slug project store ({base}/<slug>/unimatrix.db), the
         /// store the running daemon uses — not the CLI's path-hash store. The base is
-        /// derived from --project-dir; the in-container invocation (HOME=/data) is the
-        /// expected posture. `--slug` names a store DIR under the base, not a registered
-        /// [[projects]] entry.
+        /// `$HOME/.unimatrix`; --project-dir does not select it. Expected posture:
+        /// in-container (HOME=/data). `--slug` names a store DIR under the base, not a
+        /// registered [[projects]] entry.
         #[arg(long)]
         slug: Option<String>,
 
@@ -373,9 +373,9 @@ enum Command {
         input: PathBuf,
 
         /// Restore into a named per-slug project store ({base}/<slug>/unimatrix.db) and
-        /// rebuild its vector index. The base is derived from --project-dir; run
-        /// in-container (HOME=/data). `--slug` names a store DIR under the base, not a
-        /// registered [[projects]] entry. Canonical restore sequence:
+        /// rebuild its vector index. Base: `$HOME/.unimatrix`; --project-dir does
+        /// not select it. Run in-container (HOME=/data). `--slug` names a store DIR under the
+        /// base, not a registered [[projects]] entry. Canonical restore sequence:
         /// `project register <slug>` -> stop -> import --slug -> start
         /// (see README "Restore a per-slug project").
         #[arg(long)]
@@ -483,24 +483,7 @@ enum Command {
     /// Exit codes: 0 = stopped, 1 = no daemon / stale PID, 2 = timeout.
     Stop,
 
-    /// Take a full-fidelity snapshot of the active database using VACUUM INTO.
-    ///
-    /// The snapshot is a self-contained SQLite file containing ALL tables.
-    /// It is the input to `unimatrix eval scenarios` and `unimatrix eval run`.
-    ///
-    /// WARNING: The snapshot contains all database content including agent_id,
-    /// session_id, and query history. Do not commit snapshots to version control
-    /// or share outside your development environment. (NFR-07)
-    ///
-    /// The snapshot can be taken while the daemon is running. WAL-mode SQLite
-    /// guarantees isolation: VACUUM INTO reads a consistent point-in-time snapshot.
-    ///
-    /// Synchronous path (pre-tokio). Uses block_export_sync internally for async sqlx.
-    Snapshot {
-        /// Output SQLite file (required), in a directory without a `unimatrix.db` or `vector` entry.
-        #[arg(long)]
-        out: PathBuf,
-    },
+    Snapshot(unimatrix_server::snapshot::SnapshotArgs),
 
     /// Project lifecycle (vnc-034 Wave 2, FR-C4): register / list / delete.
     ///
@@ -658,10 +641,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             let code = run_stop(cli.project_dir);
             std::process::exit(code);
         }
-        Some(Command::Snapshot { out }) => {
+        Some(Command::Snapshot(args)) => {
             // Sync path: dispatched pre-tokio (C-09, C-10).
-            // run_snapshot uses block_export_sync internally for async sqlx.
-            unimatrix_server::snapshot::run_snapshot(cli.project_dir.as_deref(), &out)
+            // It uses block_export_sync internally for async sqlx.
+            unimatrix_server::snapshot::run(cli.project_dir.as_deref(), &args)
         }
         Some(Command::Eval { command: eval_cmd }) => {
             // Sync path: dispatched pre-tokio (C-10, ADR-005).

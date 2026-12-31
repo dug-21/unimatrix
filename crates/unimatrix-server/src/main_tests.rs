@@ -196,7 +196,7 @@ fn test_cli_export_slug_help_states_contract() {
     let help = subcommand_long_help("export");
     assert!(
         help.contains("--project-dir"),
-        "export --slug help must state base is derived from --project-dir; got:\n{help}"
+        "export --slug help must state --project-dir does not select the base; got:\n{help}"
     );
     assert!(
         help.contains("in-container"),
@@ -215,7 +215,7 @@ fn test_cli_import_slug_help_carries_readme_pointer() {
     let help = subcommand_long_help("import");
     assert!(
         help.contains("--project-dir"),
-        "import --slug help must state base is derived from --project-dir; got:\n{help}"
+        "import --slug help must state --project-dir does not select the base; got:\n{help}"
     );
     assert!(
         help.contains("in-container"),
@@ -600,8 +600,8 @@ fn test_arc_confidence_params_from_empirical_preset() {
 fn test_snapshot_command_parsed() {
     let cli = Cli::try_parse_from(["unimatrix", "snapshot", "--out", "/tmp/snap.db"]).unwrap();
     match cli.command {
-        Some(Command::Snapshot { out }) => {
-            assert_eq!(out, PathBuf::from("/tmp/snap.db"));
+        Some(Command::Snapshot(args)) => {
+            assert_eq!(args.out, Some(PathBuf::from("/tmp/snap.db")));
         }
         other => panic!("expected Snapshot, got {other:?}"),
     }
