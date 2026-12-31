@@ -56,6 +56,10 @@ runs:
     - if: inputs.nextest-deny == 'true'
       shell: bash
       run: echo "T1_NEXTEST_DENY=true" >> "$GITHUB_ENV"
+    # vnc-051: the snapshot tests trace system calls, and rust-test fails without strace.
+    - if: inputs.nextest-deny == 'true'
+      shell: bash
+      run: sudo -n apt-get update && sudo -n apt-get install -y --no-install-recommends strace
     - shell: bash
       run: just tools-check
     - if: inputs.rust == 'true' || inputs.model == 'true'

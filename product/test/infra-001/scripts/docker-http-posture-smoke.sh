@@ -37,6 +37,7 @@ cleanup() {
     docker rm -f -v "$CNAME" >/dev/null 2>&1 || true  # -v reaps the container's anonymous volumes (image VOLUME /shared is unmounted => anon; #915/#916 leak fix)
     docker volume rm "$VOL" >/dev/null 2>&1 || true
     [ "${COMPOSE_UP:-0}" = "1" ] && compose_teardown  # #915 Gate 10: compose down -v from trap
+    [ "${SNAP_UP:-0}" = "1" ] && snapshot_slug_teardown  # vnc-051 snapshot gate
   fi
   [ -n "${TMP:-}" ] && rm -rf "$TMP"
   [ -n "${SANDBOX:-}" ] && rm -rf "$SANDBOX"   # nan-020: hermetic sandbox teardown
@@ -329,14 +330,15 @@ bundle_attach_gates() {
 # === end nan-020 seam ======================================================
 
 # === Sourced gate libs (<=500-line split; each only DEFINES functions on source) ===
-# cloud-cycle-lib.sh: Gate 8 cloud cycle. claim-floor-lib.sh: Gate 9 client-works (#916),
-# Gate 10 compose boot (#915), compose_teardown. Both use the smoke's log/fail + scope.
+# cloud-cycle-lib.sh: Gate 8. claim-floor-lib.sh: Gates 9 (#916) and 10 (#915), compose_teardown.
 # shellcheck source=product/test/infra-001/scripts/cloud-cycle-lib.sh
 . "$(dirname "${BASH_SOURCE[0]}")/cloud-cycle-lib.sh"
 # shellcheck source=product/test/infra-001/scripts/claim-floor-lib.sh
 . "$(dirname "${BASH_SOURCE[0]}")/claim-floor-lib.sh"
 # shellcheck source=product/test/infra-001/scripts/gate-credentials-lib.sh
 . "$(dirname "${BASH_SOURCE[0]}")/gate-credentials-lib.sh"
+# shellcheck source=product/test/infra-001/scripts/snapshot-slug-lib.sh
+. "$(dirname "${BASH_SOURCE[0]}")/snapshot-slug-lib.sh"
 
 # Sourced-guard (#5192): when this file is SOURCED (the pre-merge gate-logic
 # test sources it to call bundle_attach_gates against stubs), stop here — do
@@ -467,9 +469,8 @@ SLUG_AFTER="$(store_size "$SLUG_DIR")"
 HASH_AFTER="$(store_size "$HASH_DIR")"
 
 # GATE 4 (AC-05): the per-slug write must have GROWN the per-slug store and the
-# hash store must be UNCHANGED — pinning the literal #783 mis-route symptom
-# (slug dir empty, hash dir populated) even if the route returns 204 via some
-# future different mechanism. Both via the existing fail() (exit 1).
+# hash store must be UNCHANGED — pinning the literal #783 mis-route symptom (slug dir
+# empty, hash dir populated) even if the route returns 204. Both via fail() (exit 1).
 [ "$SLUG_AFTER" -gt "$SLUG_BEFORE" ] \
   || fail "per-slug store did not grow after the write (before=$SLUG_BEFORE after=$SLUG_AFTER) => write did not land in the per-slug store"
 [ "$HASH_AFTER" -eq "$HASH_BEFORE" ] \
@@ -478,8 +479,7 @@ log "per-slug store grew ($SLUG_BEFORE -> $SLUG_AFTER) and hash store unchanged 
 
 credential_gates "$SLUG" "$HASH_DIR" "$TOKEN"  # #1088: refusal, rotation, file ownership
 
-# Gates 5–7 (documented bundle attach) — defined in the seam section above as
-# bundle_attach_gates(); reuses the SAME container/volume/slug/port/cert as Gates 1–4.
+# Gates 5–7 (documented bundle attach): on the SAME container/volume/slug/port/cert as Gates 1–4.
 bundle_attach_gates
 
 client_works_gate  # Gate 9 (#916/C15): ONE stateless context_status THROUGH the shipped bridge
@@ -492,6 +492,7 @@ if [ -n "${MANIFEST_PATH:-}" ] && [ -n "${RUN_TOKEN:-}" ] && [ -n "${HTTPS_VECTO
   cloud_cycle_gates
 else
   log "nan-021 C2 inputs absent — skipping gate 8 (standalone #783 posture smoke)."
+  snapshot_slug_gate  # vnc-051. Takes minutes, so not again in the time-limited nan-021 leg.
 fi
 
 compose_boot_gate  # Gate 10 (#915/C1): boot the shipped docker-compose.yml (version-under-test pinned)

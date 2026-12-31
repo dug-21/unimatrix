@@ -129,9 +129,10 @@ between runs.
 
 ```bash
 # A new directory for each snapshot: its index is stored next to it in vector/.
-SNAP_DIR=/tmp/eval/$(date +%Y%m%d-%H%M%S)
-mkdir -p /tmp/eval && mkdir -m 700 "$SNAP_DIR" &&
+SNAP_DIR=$HOME/unimatrix-eval/$(date +%Y%m%d-%H%M%S)
+mkdir -p -m 700 "$HOME/unimatrix-eval" && mkdir -m 700 "$SNAP_DIR" &&
   unimatrix snapshot --out "$SNAP_DIR/snap.db"
+  # Delete "$SNAP_DIR" when the evaluation is done: it holds sensitive data.
 ```
 
 This runs `VACUUM INTO` against the active database and writes a read-only SQLite
@@ -154,17 +155,24 @@ the same directory is refused. Earlier versions replaced the index of the first,
 `eval run` on the first can silently find nothing by vector search, or use the wrong
 vectors. If you move a snapshot, move its `vector/` directory with it. If you already
 have several snapshots in one directory, do not rely on eval results from them; take a
-new snapshot in its own directory. If `snapshot` fails in a directory you just created
-for it, delete that directory and start again.
+new snapshot in its own directory. A failed run removes what it created.
 
 The later steps use `$SNAP_DIR`. In a new shell, set it to the existing directory; do
-not run the `date` line again.
+not run the `date` line again. Delete `$SNAP_DIR` when the evaluation is done: the
+snapshot holds agent IDs, session IDs and the full query history.
 
-`snapshot` refuses an `--out` whose directory holds a `unimatrix.db` (a project's data
-directory) or anything named `vector`, even a link, because the `vector/` files could
-replace the index of a project or of another snapshot. It also refuses if a project's
-`vector` is a link to the directory it would create. Choose a new directory then; do
-not delete the existing `vector`, which may be a live index.
+`snapshot --out` refuses anything that exists at the `--out` path, also a link. It also
+refuses a directory that holds a `unimatrix.db` (a project's data directory) or an entry
+named `vector`, because the `vector/` files could replace the index of a project or of
+another snapshot, and a project's `vector` that is a link to the directory it would
+create. Choose a new path then; do not delete the existing `vector`, which may be a live
+index.
+
+An unusable index does not fail the snapshot: the command writes an empty `vector/` and
+a warning. A partly searchable index is copied with a warning that gives the counts.
+Links in the index are still refused. On a server project, `snapshot --slug <slug>` writes to
+`$HOME/archive/<slug>/<UTC-timestamp>/` instead, prints that path, and `--dry-run` shows
+the plan first. Its index limits are in [client-setup](../client-setup.md#snapshots-of-a-project).
 
 **Flags:**
 
@@ -287,7 +295,7 @@ model, different confidence weights, etc.). One of the profiles should be the
 unimatrix eval run \
   --db       "$SNAP_DIR/snap.db" \
   --scenarios "$SNAP_DIR/scenarios.jsonl" \
-  --configs  /tmp/eval/baseline.toml,/tmp/eval/candidate.toml \
+  --configs  $HOME/unimatrix-eval/baseline.toml,$HOME/unimatrix-eval/candidate.toml \
   --out      "$SNAP_DIR/results/" \
   --k        5
 ```
@@ -911,9 +919,10 @@ cargo build --release --workspace
 
 # 1. Snapshot — take a copy while the daemon is running normally
 # A new directory for each snapshot: its index is stored next to it in vector/.
-SNAP_DIR=/tmp/eval/$(date +%Y%m%d-%H%M%S)
-mkdir -p /tmp/eval && mkdir -m 700 "$SNAP_DIR" &&
+SNAP_DIR=$HOME/unimatrix-eval/$(date +%Y%m%d-%H%M%S)
+mkdir -p -m 700 "$HOME/unimatrix-eval" && mkdir -m 700 "$SNAP_DIR" &&
   unimatrix snapshot --out "$SNAP_DIR/snap.db"
+  # Delete "$SNAP_DIR" when the evaluation is done: it holds sensitive data.
 
 # 2. Extract scenarios from query_log
 unimatrix eval scenarios \
@@ -924,14 +933,14 @@ unimatrix eval scenarios \
 wc -l "$SNAP_DIR/scenarios.jsonl"
 
 # 3. Write your profile TOMLs (see "Writing profile TOMLs" above)
-#    /tmp/eval/baseline.toml     -- empty, compiled defaults
-#    /tmp/eval/candidate.toml    -- your proposed change
+#    $HOME/unimatrix-eval/baseline.toml     -- empty, compiled defaults
+#    $HOME/unimatrix-eval/candidate.toml    -- your proposed change
 
 # 4. Run evaluation
 unimatrix eval run \
   --db        "$SNAP_DIR/snap.db" \
   --scenarios "$SNAP_DIR/scenarios.jsonl" \
-  --configs   /tmp/eval/baseline.toml,/tmp/eval/candidate.toml \
+  --configs   $HOME/unimatrix-eval/baseline.toml,$HOME/unimatrix-eval/candidate.toml \
   --out       "$SNAP_DIR/results/" \
   --k         5
 

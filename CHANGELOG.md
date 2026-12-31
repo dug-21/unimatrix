@@ -5,8 +5,16 @@ Format based on [Keep a Changelog](https://keepachangelog.com/).
 
 ## [Unreleased]
 
+### Added
+- `snapshot --slug <slug>` writes a self-contained snapshot to a new timestamped directory under `$HOME/archive/<slug>/` and prints its path; `--dry-run` shows the plan and every check and writes nothing (#1245)
+
 ### Changed
 - building from source now requires Rust 1.101 or newer (#1227)
+- `snapshot --out` refuses anything that exists at that path, including a link (#1194); its files are created with mode 0600; an unusable saved index gives a warning and an empty `vector/` (#1245)
+
+### Fixes
+- a dangling `vector` link in a project's store is named in the error, with the missing target (#1204)
+- `export --slug` and `import --slug` help texts: the store base comes from `HOME`, not `--project-dir` (#1245)
 
 ## [0.13.2] - 2026-12-30
 
