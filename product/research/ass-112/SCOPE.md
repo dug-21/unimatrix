@@ -1,7 +1,7 @@
 # ASS-112 — OpenCode as the heading-primary harness: capability re-baseline, Claude-behind-OpenCode behaviour, and client architecture
 
 Issue: #1093. Input to #998 (OpenCode v2 hook harness), #1091, and C18 (#5834).
-Status: **DRAFT**, revised in uni-zero on 2026-12-31. The scope still needs human sign-off before it runs.
+Status: **SIGNED OFF** by the human on 2026-12-31 (uni-zero). Ready for a research session.
 
 ## Question
 On the current OpenCode release, what can Unimatrix actually do (observe, inject, attest), and how does that change with the model route behind OpenCode, Claude in particular? What client architecture lets OpenCode become the primary harness while Claude Code stays a supported backup?
@@ -60,6 +60,8 @@ Questions 2, 3, 4, 8 and 10 each feed this bar. For each cell, say which channel
 ## Questions
 Each answer must be **validated on a real binary of the current OpenCode release at spike start** (V) unless marked otherwise. Source-read (S) and docs-only (D) findings are labelled as such. Where opencode-002 already holds V evidence on 2.6.7, re-validate it on the current release rather than re-deriving it.
 
+**Protocol and server build.** Every finding that touches MCP records the negotiated protocol version and the server build it ran on. Today rmcp 1.7 answers `server/discover` with a 422 and OpenCode falls back to the old protocol. After #1229 the server is pinned to `known_up_to(V_2025_11_25)` (ass-114 F). Validate Q4 and the headline matrix on the server that will be current when #998 is designed, so the results carry over.
+
 1. **Delta 2.6.7 → current.** What changed in plugin/hook types and session APIs since opencode-002's pin? Is `experimental.step` still the injection surface? Has it left experimental?
 2. **Injection: can the model actually see it, on each route?** Run each case end to end on **R1 (Claude Agent) and R3 (direct Anthropic API)**, plus one non-Claude route:
    - PreCompact, both manual `session.compact` (opencode-002 W2 case D passed on R1) **and automatic compaction**. Under R1, the Claude Code subprocess may compact on its own, invisible to OpenCode hooks (`disableAllHooks`, Unimatrix #395). Does a restore payload survive that, and which side owns compaction on each route? This is the central unknown.
@@ -69,6 +71,7 @@ Each answer must be **validated on a real binary of the current OpenCode release
    - The latency of each synchronous round trip (plugin → client → server), checked against a budget.
 3. **Observation.** Map all 7 canonical events. Are Stop and SessionStart first-class yet? Since OpenCode keeps no transcript file, where does usage and message content come from (#1091 gap 1, opencode-002 F12)?
 4. **Identity.** Re-validate P1–P7. Can a plugin set `_meta` or headers on outbound MCP calls, on a channel distinct from arguments the LLM writes? Does OpenCode's own `_meta` `sessionID` (ass-114) give that channel? Has the confinement of credentials away from the LLM's shell changed?
+   - **Wire capture (stateless readiness, ass-114 G).** Capture the stdio wire for both harnesses. Does each request carry `_meta.clientInfo` and `MCP-Protocol-Version`? What happens when a harness negotiates `2026-07-28` through our bridge? Add a `clientInfo` / `client_type` row to the headline matrix (bears on #1135, where the bridge stamps its own name).
 5. **Better-than-Claude-Code opportunities.** Rank the following by delivery value, and mark each as additive or as needing a contract change:
    - per-request context mutation;
    - per-agent tool filtering and model assignment;
@@ -83,6 +86,7 @@ Each answer must be **validated on a real binary of the current OpenCode release
      - which OpenCode context mutations reach the model (#395: not all of them do);
      - what the Claude Code runtime inside R1 adds or suppresses.
    - **Tool calls.** How are Unimatrix MCP tools presented to the model on each route? Cover names, schemas, server instructions, and eager versus deferred loading. Do agents call `context_*` as correctly as under Claude Code? Answer this with a side-by-side run of the same task.
+   - **Code Mode and structured output (ass-114 B).** OpenCode defaults to Code Mode, where the model calls tools through code. Do `context_*` calls behave correctly under it? OpenCode prefers `content`; Claude Code shows the model only `structuredContent`. Note how the two harnesses would diverge if we later adopt structured output.
    - **Telemetry and attribution.** Can every Unimatrix write and hook event be attributed to provider, model, session and parent session on each route? Today this fails on the Claude Code baseline too (opencode-002 UMX-1, UMX-2). What does Unimatrix need to receive in order to record it?
    - **Plan and cost accounting.** What can be measured per session on each route, and where does R1 plan usage show up?
 9. **The smarter system: using OpenCode's own features.** Leave the symlinked port behind.
@@ -96,6 +100,7 @@ Each answer must be **validated on a real binary of the current OpenCode release
     - **Claude Code plugin.** Should a Claude Code plugin (bundling hooks, the MCP server, skills and agents) replace `init`'s config merging (C-DARK, #1036)?
     - **Distribution.** How is each adapter versioned and distributed?
     - **Skills delivery.** Plugin-shipped skills versus Skills over MCP (ass-114 E #8).
+    - **MCP transport for OpenCode (ass-114 G: the bridge gates stateless).** Compare keeping our stdio bridge, OpenCode's own remote-MCP client over HTTPS directly (no bridge; the bearer sits in `opencode.json`, UMX-3), and the plugin carrying the transport. For each, give a verdict on stateless readiness, credential confinement, and whether it can carry the identity stamp.
     - **Regression bar.** What test proves Claude Code has not regressed?
 
 ## Contributed inputs
