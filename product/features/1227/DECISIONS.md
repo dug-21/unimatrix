@@ -10,3 +10,8 @@
 | D-006 | diagnosis | workflow_dispatch release.yml on PR branch pre-merge? | No. Dispatch publishes no version/npm/GH release, but pushes `latest-amd64`/`latest-arm64` to GHCR; human rejects any overwrite. arm64 compile/test covered by T1 (build-arm64, rust-test-arm64); arm64 Docker image first built at tag | human | — | No pre-merge publishing |
 | D-007 | diagnosis | Close #688 with this PR? | Yes, once `just ci-pr` confirms observe/engine clippy-clean | human | — | 1.101.0 clippy shows no findings there |
 | D-008 | diagnosis | toolchain-guard self-test gap + `just rust-test` exit 2 (junit.xml path with external target dir) | One follow-up issue, filed immediately (this session) covering both | human | — | Not investigated here; must not be lost |
+| D-009 | merge | 1.101.0 -O3 miscompilations (rust-lang/rust#164295, #166733) | No release tag until a toolchain with the fixes is available | human | — | H1/H4 |
+| D-010 | merge | #833 flake failing 4/6 on 1.101.0 | Separate issue to track and debug; not classified pre-existing | human | — | H8 |
+| D-011 | merge | Follow-up: SHA-pin release action + release-mode tests in T1 | Yes; likely bundled with the toolchain bump that picks up the compiler fixes | human | — | — |
+| D-012 | merge | Docker image build gap | CI never builds the Docker image (amd64 or arm64) before tag; D-011 follow-up adds a no-push image build job per arch to T1 | human | — | Supersedes the arm64-only framing |
+| D-013 | merge | Merge #1234? | Approved, squash, with follow-ups D-010, D-011/D-012 filed | human | — | H6 |
