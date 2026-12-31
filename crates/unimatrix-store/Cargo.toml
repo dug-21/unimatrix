@@ -9,7 +9,7 @@ license.workspace = true
 test-support = ["dep:tempfile"]
 
 [dependencies]
-sqlx = { version = "0.8", features = ["sqlite", "runtime-tokio", "macros"] }
+sqlx = { workspace = true, features = ["macros"] }
 tokio = { version = "1", features = ["rt", "sync", "time", "macros"] }
 tracing = "0.1"
 serde = { workspace = true }

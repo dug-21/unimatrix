@@ -29,7 +29,7 @@ nix = { version = "0.31", features = ["fs", "user", "process"] }
 # petgraph: needed for NodeIndex in BFS traversal (neighbors depth>1, ADR-005, vnc-018)
 petgraph = { version = "0.8", default-features = false, features = ["stable_graph"] }
 fs2 = "0.4"
-sqlx = { version = "0.8", features = ["sqlite", "runtime-tokio", "macros"] }
+sqlx = { workspace = true, features = ["macros"] }
 rmcp = { version = "=1.7.0", features = ["server", "client", "transport-io", "macros", "transport-streamable-http-server", "transport-streamable-http-server-session"] }
 # rmcp-macros: lockstep pin with rmcp. rmcp 1.7.0 depends on rmcp-macros = "^1.7.0", and
 # `cargo install` ignores Cargo.lock, so a fresh resolve would pair rmcp 1.7.0 with a newer

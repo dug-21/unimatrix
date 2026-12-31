@@ -62,6 +62,9 @@ pub fn build_tls_acceptor(config: &TlsConfig) -> Result<Option<TlsAcceptor>, Ser
 
     // Build rustls ServerConfig with safe defaults (no client auth / no mTLS).
     // Use ring as the crypto provider (already a transitive dependency).
+    // rustls 0.23.48 deprecated the ring provider (no post-quantum key exchange). Moving to
+    // aws-lc-rs is a separate decision: https://github.com/dug-21/unimatrix/issues/1237
+    #[expect(deprecated)]
     let provider = rustls::crypto::ring::default_provider();
     let server_config = ServerConfig::builder_with_provider(Arc::new(provider))
         .with_safe_default_protocol_versions()
