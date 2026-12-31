@@ -25,20 +25,20 @@ const fn ms(ms: u64) -> Duration {
     Duration::from_millis(ms)
 }
 
-const SHORT: RetryPolicy = RetryPolicy {
+pub(in crate::snapshot) const SHORT: RetryPolicy = RetryPolicy {
     every: ms(10),
     settled_after: ms(30),
     give_up_after: ms(150),
 };
 /// For sources that do change: enough time also on a loaded machine.
-const PATIENT: RetryPolicy = RetryPolicy {
+pub(in crate::snapshot) const PATIENT: RetryPolicy = RetryPolicy {
     every: ms(10),
     settled_after: ms(30),
     give_up_after: ms(20_000),
 };
 
 /// The store of a running server, with `vector/` beside its database.
-struct Server {
+pub(in crate::snapshot) struct Server {
     rt: Runtime,
     index: TestVectorIndex,
     vectors: Vec<Vec<f32>>,
@@ -46,7 +46,7 @@ struct Server {
 
 impl Server {
     /// With the entries `1..=count`, saved.
-    fn new(count: usize) -> Self {
+    pub(in crate::snapshot) fn new(count: usize) -> Self {
         let rt = Runtime::new().unwrap();
         let index = rt.block_on(TestVectorIndex::new());
         let mut server = Server {
@@ -59,7 +59,11 @@ impl Server {
         server
     }
 
-    fn vector_dir(&self) -> PathBuf {
+    pub(in crate::snapshot) fn dir(&self) -> &Path {
+        self.index.dir()
+    }
+
+    pub(in crate::snapshot) fn vector_dir(&self) -> PathBuf {
         self.index.dir().join("vector")
     }
 
@@ -67,7 +71,7 @@ impl Server {
         self.vector_dir().join(name)
     }
 
-    fn add(&mut self, count: usize) {
+    pub(in crate::snapshot) fn add(&mut self, count: usize) {
         self.vectors = seeded_unit_vectors(1, self.vectors.len() + count, 384);
         let new = self.vectors.len() - count;
         for (id, vector) in (1..).zip(&self.vectors).skip(new) {
@@ -77,12 +81,12 @@ impl Server {
         }
     }
 
-    fn save(&self) {
+    pub(in crate::snapshot) fn save(&self) {
         self.index.vi().dump(&self.vector_dir()).unwrap();
     }
 
     /// Without the save that follows it in the server.
-    fn compact(&self) {
+    pub(in crate::snapshot) fn compact(&self) {
         let entries = (1..).zip(self.vectors.iter().cloned()).collect();
         self.rt.block_on(self.index.vi().compact(entries)).unwrap();
     }

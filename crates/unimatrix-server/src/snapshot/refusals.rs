@@ -45,7 +45,7 @@ pub(super) fn quote(path: &Path) -> String {
 }
 
 /// Like [`quote`], but without quotes if the path needs none.
-fn quote_if_needed(path: &Path) -> String {
+pub(super) fn quote_if_needed(path: &Path) -> String {
     let plain = |b: &u8| b.is_ascii_alphanumeric() || b"/._-+".contains(b);
     match path.to_str() {
         Some(text) if text.as_bytes().iter().all(plain) => text.to_string(),

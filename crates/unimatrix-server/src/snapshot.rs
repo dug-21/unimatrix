@@ -1,11 +1,14 @@
 //! Database snapshot command (nan-007, D1).
 //!
-//! Produces a self-contained, full-fidelity SQLite copy of the active database via
-//! `VACUUM INTO`. Unlike `export`, the snapshot includes *every* table — analytics
+//! Produces a self-contained, full-fidelity SQLite copy of a database via `VACUUM INTO`. Unlike `export`, the snapshot includes *every* table — analytics
 //! tables, query_log, co_access, shadow_evaluations — making it suitable as the
 //! immutable input for the offline eval pipeline (D2–D4).
 //!
-//! # Safety invariants
+//! There are two modes. `--slug` copies one project's store to the archive beside the store base
+//! ([`slug`], vnc-051 ADR-001 to ADR-006). `--out` copies the store of the project directory to a
+//! path that the user chooses; it is in this file. Both use [`copy_store`].
+//!
+//! # Safety invariants of `--out`
 //!
 //! * The output path is resolved via [`std::fs::canonicalize`] and compared against
 //!   the active DB path before any I/O. Symlinks that point back to the live database
@@ -43,13 +46,17 @@ mod files;
 mod guards;
 mod index_copy;
 mod index_source;
+mod plan;
+mod plan_output;
 mod refusals;
 mod resolve;
+mod slug;
 
 use database::{OpenMode, vector_mappings, write_copy};
 use files::Created;
 use guards::quote;
 use index_copy::{IndexCopy, IndexOutcome, RetryPolicy, find_files};
+use slug::{Env, Stage, run_slug};
 
 const VECTOR_META_FILENAME: &str = "unimatrix-vector.meta";
 const VECTOR_DIR: &str = "vector";
@@ -62,6 +69,12 @@ const PROJECT_DB_NAME: &str = "unimatrix.db";
 /// index in `vector/` next to it. It is the input to `unimatrix eval scenarios` and
 /// `unimatrix eval run`.
 ///
+/// With --slug, the snapshot is a new directory `$HOME/archive/<slug>/<UTC time>/` (in the
+/// container `/data/archive/<slug>/<UTC time>/`) with `unimatrix.db` and `vector/`. Its path is
+/// printed on stdout. The location is fixed: --slug cannot be combined with --out, and
+/// --project-dir selects neither the store nor the archive, but it must exist. Snapshots are
+/// never deleted automatically.
+///
 /// WARNING: The snapshot contains all database content including agent_id,
 /// session_id, and query history. Do not commit snapshots to version control
 /// or share outside your development environment. (NFR-07)
@@ -69,33 +82,62 @@ const PROJECT_DB_NAME: &str = "unimatrix.db";
 /// The snapshot can be taken while the daemon is running. WAL-mode SQLite
 /// guarantees isolation: VACUUM INTO reads a consistent point-in-time snapshot.
 #[derive(Debug, clap::Args)]
+// Not `#[group]`: the derived group also contains `dry_run`.
+#[command(group(clap::ArgGroup::new("target").required(true).multiple(false).args(["out", "slug"])))]
 pub struct SnapshotArgs {
-    /// Output SQLite file. Nothing may exist at this path, and its directory must have no
-    /// `unimatrix.db` or `vector` entry.
-    #[arg(long, required = true)]
+    /// Output SQLite file, for the project of --project-dir. Nothing may exist at this path, and
+    /// its directory must have no `unimatrix.db` or `vector` entry. Conflicts with --slug.
+    #[arg(long)]
     pub out: Option<PathBuf>,
+
+    /// Snapshot the store `$HOME/.unimatrix/<slug>` of this project. Conflicts with --out.
+    #[arg(long)]
+    pub slug: Option<String>,
+
+    /// Show the plan and the result of every check, and write nothing. Needs --slug. Exits
+    /// non-zero if a real run would be refused.
+    // clap does not apply `requires` if --out is given, because --out excludes --slug.
+    #[arg(long, requires = "slug", conflicts_with = "out")]
+    pub dry_run: bool,
 }
+
+/// An error of `--slug`. `main` prints the `Debug` form, which would escape the line breaks and
+/// quotes in the repair commands.
+struct Failure(String);
+
+impl std::fmt::Display for Failure {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+impl std::fmt::Debug for Failure {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+impl std::error::Error for Failure {}
 
 /// Run `unimatrix snapshot`.
 ///
 /// # Errors
 ///
-/// See [`run_snapshot`]. Also if `args` does not say where to write.
+/// See [`run_snapshot`]. With `--slug`, any refusal or failure; the text says what was written.
+/// Also if `args` does not select exactly one mode.
 pub fn run(
     project_dir: Option<&Path>,
     args: &SnapshotArgs,
 ) -> Result<(), Box<dyn std::error::Error>> {
-    match &args.out {
-        Some(out) => run_snapshot(project_dir, out),
-        None => Err("use --out <path>".into()),
+    match (&args.out, &args.slug, args.dry_run) {
+        (Some(out), None, false) => run_snapshot(project_dir, out),
+        (None, Some(slug), dry_run) => {
+            let mut stdout = std::io::stdout();
+            run_slug(project_dir, slug, dry_run, &Env::for_process(&mut stdout))
+                .map_err(|e| Failure(e.to_string()).into())
+        }
+        _ => Err("use either --slug <slug> or --out <path>; --dry-run needs --slug".into()),
     }
-}
-
-/// A point in [`copy_store`] at which tests can change the source or the target.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Stage {
-    IndexCopied,
-    DatabaseWritten,
 }
 
 /// What [`copy_store`] copies, and where to.
@@ -226,16 +268,17 @@ fn run_snapshot_inner(
         None => return Err("snapshot --out path has no parent directory".into()),
     };
     refuse_project_directory(out_parent, &paths)?;
+    // For the refusals (D-103, D-104). The database exists, so its directory did too: only
+    // `vector` can be new.
+    let written = if had_vector_dir {
+        "nothing was written".to_string()
+    } else {
+        format!(
+            "only the missing directory '{}' was created",
+            paths.vector_dir.display()
+        )
+    };
     if exists(out)? {
-        // The database exists, so its directory did too: only `vector` can be new.
-        let written = if had_vector_dir {
-            "nothing was written".to_string()
-        } else {
-            format!(
-                "only the missing directory '{}' was created",
-                paths.vector_dir.display()
-            )
-        };
         return Err(format!(
             "snapshot --out: '{}' already exists\n  {written}; choose a new path for --out",
             out.display()
@@ -256,7 +299,7 @@ fn run_snapshot_inner(
     // 5. Reserve the directory of the index files (a sibling of `out`, not nested inside it),
     //    and copy.
     let mut created = Created::new();
-    let result = create_vector_dir(&vector_out, &mut created)
+    let result = create_vector_dir(&vector_out, &written, &mut created)
         .and_then(|()| refuse_linked_project(&vector_out, &paths))
         .and_then(|()| {
             let job = CopyJob {
@@ -314,8 +357,11 @@ fn refuse_project_directory(
 ///
 /// The owner of an existing directory cannot be determined: nothing in it points back to a
 /// project whose `vector` is a link (GH #1190).
+///
+/// `written` says what this run has written so far.
 fn create_vector_dir(
     vector_dir: &Path,
+    written: &str,
     created: &mut Created,
 ) -> Result<(), Box<dyn std::error::Error>> {
     created.dir(vector_dir).map_err(|e| {
@@ -324,7 +370,7 @@ fn create_vector_dir(
             format!(
                 "snapshot --out needs a directory without a 'vector' entry: '{path}' already exists\n  \
                  the index is written there and would replace the one of another snapshot or project\n  \
-                 nothing was written; choose a new directory for --out"
+                 {written}; choose a new directory for --out"
             )
         } else {
             format!("failed to create output vector directory '{path}': {e}")
@@ -355,7 +401,7 @@ fn refuse_linked_project(
         {
             return Err(format!(
                 "snapshot --out would write index files into a project directory: '{}' leads to '{}'\n  \
-                 nothing was written; choose another directory for --out",
+                 nothing was copied; choose another directory for --out",
                 vector.display(),
                 created.display()
             )

@@ -12,6 +12,7 @@ use std::path::{Path, PathBuf};
 use nix::errno::Errno;
 use nix::fcntl::{AT_FDCWD, RenameFlags, renameat2};
 
+use super::guards::quote;
 use crate::http::state_owner::create_exclusive;
 
 const FILE_MODE: u32 = 0o600;
@@ -61,11 +62,14 @@ impl Created {
     }
 
     /// Create a directory that parallel runs share. Whatever exists at `path` is accepted
-    /// here; the store protection check judges it.
+    /// here; the store protection check judges it. One that a parallel run removed and this
+    /// run made again is recorded once.
     pub(super) fn shared_dir(&mut self, path: &Path) -> io::Result<()> {
         match create_dir_private(path) {
             Ok(()) => {
-                self.entries.push((path.to_path_buf(), Kind::SharedDir));
+                if self.position(path).is_err() {
+                    self.entries.push((path.to_path_buf(), Kind::SharedDir));
+                }
                 Ok(())
             }
             Err(e) if e.kind() == io::ErrorKind::AlreadyExists => Ok(()),
@@ -126,7 +130,7 @@ impl Created {
                 Err(e)
                     if *kind == Kind::SharedDir && e.kind() == io::ErrorKind::DirectoryNotEmpty => {
                 }
-                Err(e) => left.push_str(&format!("\n  cannot remove '{}': {e}", path.display())),
+                Err(e) => left.push_str(&format!("\n  cannot remove {}: {e}", quote(path))),
             }
         }
         if left.is_empty() {
