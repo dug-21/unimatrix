@@ -35,7 +35,7 @@ If `load` accepts a damaged set by falling back to an empty index, compare with 
 
 ## `names_other_directory`
 
-True: `/abs/x`, `../x`, `a/b`. False: `unimatrix`, a numbered basename, missing key, empty text. On a platform with `\` as a separator the same with `\`. `saved_basename` behaviour is unchanged.
+True: `/abs/x`, `../x`, `a/b`, `a\b`. `\` counts as a separator on every platform. False: `unimatrix`, `unimatrix-12`, a damaged name without a separator, missing key, empty text. `saved_basename` behaviour is unchanged.
 
 ## Integration
 

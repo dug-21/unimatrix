@@ -39,6 +39,11 @@ use unimatrix_vector::saved_basename;
 use crate::export::block_export_sync;
 use crate::project;
 
+mod files;
+mod guards;
+mod refusals;
+mod resolve;
+
 const VECTOR_META_FILENAME: &str = "unimatrix-vector.meta";
 const VECTOR_DIR: &str = "vector";
 /// The database name in the data directory of every project.
