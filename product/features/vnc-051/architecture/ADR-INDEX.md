@@ -1,0 +1,27 @@
+# ADR Index — vnc-051
+
+ADR content lives in Unimatrix (category `decision`), not in this file. This file is the index.
+
+**List every ADR for this feature:**
+`context_lookup({"category": "decision", "topic": "vnc-051", "agent_id": "<your agent type>"})`
+
+**Read one ADR in full:**
+`context_get({"id": <Unimatrix ID, integer>, "format": "markdown", "agent_id": "<your agent type>"})`
+`context_get` resolves a superseded ID to its current version, so an older ID still returns the live decision.
+
+Only uni-architect creates, corrects, or deprecates ADRs, or edits this file. If you find a conflict, raise it to the scrum master.
+
+| ADR | Unimatrix ID | Title | Decision (one line) | Status |
+|-----|--------------|-------|---------------------|--------|
+| ADR-001 | 6521 | Slug snapshots go to the archive beside the store base; --project-dir selects nothing in slug mode | `$HOME/archive/<slug>/<YYYYMMDDTHHMMSS.mmmZ>`, derived from the one store base; reserved by an exclusive `.partial` | active, supersedes 6499 |
+| ADR-002 | 6533 | Slug snapshots protect stores with one read-only check that resolves missing link targets, run three times, and refuse when it cannot look | Same check in the plan, after creation and before the rename; refuses unreadable entries, and an archive that others can write to or the server's user cannot use, also a HOME in which `archive` cannot be created; names the repair; two accepted gaps (D-035) | active, supersedes 6500, 6507, 6515 and 6524 |
+| ADR-003 | 6531 | A slug snapshot started as root continues as the server's user, taken from the owner of the store's database | Switch users before the first write; a linked database counts by its target; if the database cannot be examined, the owner of the store base, and no other fallback; no chown; no need for the hash directory | active, supersedes 6501, 6508, 6517, 6522, 6525 and 6530 |
+| ADR-004 | 6526 | A snapshot copies the index before the database, checks it with the rules of `load`, and counts searchable entries by data ID | Index first, so a retry copies only the index; unusable means empty `vector/` and a warning; an index without checksums is kept with a warning | active, supersedes 6502, 6509 and 6516 |
+| ADR-005 | 6527 | Snapshot files are created privately by us, synced, and published by a rename that replaces nothing; a list of created paths drives cleanup | `create_new` 0600 and absolute path for SQLite; in slug mode also sync before and after the rename (a failure after it is an error) and a refusal if there is no space for one full copy | active, supersedes 6503, 6510, 6513 and 6518 |
+| ADR-006 | 6534 | snapshot --dry-run is the planning phase of the real run, for --slug only | Same plan and guards as the real run, unsafe index files and free space included; usage error without `--slug` | active, supersedes 6504, 6511, 6514, 6519, 6523, 6528 and 6532 |
+
+Changed ADR of another feature:
+
+| ADR | Unimatrix ID | Title | Decision (one line) | Status |
+|-----|--------------|-------|---------------------|--------|
+| nan-007 ADR-001 | 6529 | VACUUM INTO via sqlx + block_on Wrapper + Live-DB Path Guard | Split into rules for both modes and guards for `--out` only; private file creation; index check | active, supersedes 6416, 6505, 6512 and 6520 |
