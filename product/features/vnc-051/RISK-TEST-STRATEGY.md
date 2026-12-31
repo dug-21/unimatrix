@@ -109,7 +109,7 @@ All questions are closed (D-047 to D-081), see "Closed Questions".
 2. The same without `--project-dir`, with the hash directory missing.
 3. After the switch, uid, gid and supplementary groups are those of the server's user in the real, effective and saved IDs, and root cannot be regained.
 4. The switch comes before the first write and the first database open. With the server stopped, `-wal`/`-shm` belong to the server's user, and the server then starts and writes (AC-38).
-5. Root with a database owner that differs from the store base owner, and a third user: refused, both owners or the required user named, nothing created (AC-43, AC-44). If the owners differ, the error prints `chown -hR` for the store directory with the owner of the base (D-064). After it, the snapshot succeeds as root and as the default user. If the base belongs to root, no `chown` is printed, and the error suggests running without `-u 0` (D-068).
+5. Root with a database owner that differs from the store base owner, and a third user: refused, both owners or the required user named, nothing created (AC-43, AC-44). If the owners differ, the error prints `chown -hR` for the store directory with the owner of the base (D-064). After it, the snapshot succeeds as root and as the default user. If the base belongs to root, no `chown` is printed, and the error suggests running without `-u 0` (D-068). If the store directory is a link that leads outside the store base and `archive`, no `chown` is printed (D-089).
 6. The switch fails (no CAP_SETUID): refused, nothing created.
 7. `--dry-run` as root gives the same guard results as the real run.
 8. `unimatrix.db` is a link (D-055): the owner of the target counts. A root-owned link to a database of the server's user is accepted. A link of the server's user to a foreign or root-owned database is refused, and the error names the target without a command for it.
@@ -157,12 +157,12 @@ All questions are closed (D-047 to D-081), see "Closed Questions".
 **Test Scenarios**:
 1. Every refusal case is run in both forms on the same tree: same exit status, same reason (AC-33).
 2. The `HOME` tree is identical before and after a dry run: archive absent, archive present, server stopped, refused run.
-3. Two refusals at once: the dry run prints both, and the real run reports the first one.
+3. Two refusals at once: the dry run prints both, and the real run reports the first one. If the caller is refused, the dry run shows the permission checks as "not determined" (D-090).
 4. A corrupt database and a damaged index do not change the exit code. The output contains "whether the database can be opened", "whether the index is complete" and "whether the target is writable" (D-052).
 5. An invalid slug and a missing store: the output shows the refusal and "not determined" for the rest.
 6. Metadata that names a file elsewhere, and a linked index file: refused in both forms.
 7. A root-owned `archive` with 0755 and no `archive/<slug>`: refused in both forms with the same repair (D-050).
-8. An unreadable source store: refused in both forms with the same reason. Of the later checks only the caller check is shown, everything else as "not determined". If the caller is refused, "slug and store" is "not determined" too (ADR #6534).
+8. An unreadable source store: refused in both forms with the same reason. Of the later checks only the caller check is shown, everything else as "not determined". If the caller is refused, "slug and store" is "not determined" too (ADR #6536).
 9. `archive` missing under a `HOME` with mode 0555: refused in both forms with the same reason. The error names `HOME` without a `chown`, and nothing is created (AC-50, D-081). The same `HOME` with a usable `archive`: accepted, and the snapshot succeeds.
 10. A read-only filesystem: the dry run may pass and says that it does not check whether the target is writable; the real run fails and leaves nothing (AC-35).
 
@@ -230,12 +230,12 @@ All questions are closed (D-047 to D-081), see "Closed Questions".
 
 ### R-13: A guard refuses without need, or its message misleads
 **Severity**: Med
-**Likelihood**: High. `~/archive` with 0775 is common, and a root-owned 0700 hash directory was reproduced with v0.13.2 (ADR #6533).
+**Likelihood**: High. `~/archive` with 0775 is common, and a root-owned 0700 hash directory was reproduced with v0.13.2 (ADR #6537).
 **Impact**: Snapshots are blocked for every slug, and the operator cannot repair it from the message.
 
 **Test Scenarios**:
 1. Existing `archive` of the server's user with 0755 and 0700: accepted. 0770, 0775, 0777 and 1777: refused, at both levels.
-2. The printed repair commands are executed as printed, in the image with the busybox form and on a host path with spaces and quotes. The next snapshot succeeds. This includes the repairs for D-036, D-041, D-048, D-050, D-059 and D-064, and a directory reached through a link, where the resolved path must be printed.
+2. The printed repair commands are executed as printed, in the image with the busybox form and on a host path with spaces and quotes. The next snapshot succeeds. This includes the repairs for D-036, D-041, D-048, D-050, D-059 and D-064, and a directory under the store base or `archive` that is reached through a link, where the resolved path must be printed. If the resolved directory is elsewhere, the error gives only the path and the system error, without a command (D-089).
 3. The unreadable directory is the source store itself, or a store base of the server's user whose owner can still be seen (D-048): the error names the directory at fault and the repair, and mentions neither "no store found" nor `project register`. A store that is really missing still gives "no store found".
 4. Root-owned with 0755 (D-050): `archive` without `archive/<slug>` is refused, `archive/<slug>` is refused, and `archive` with an `archive/<slug>` of the server's user is accepted. The refusals name the `chown`, not a `chmod`.
 5. Plain files and other non-store entries under the store base do not cause a refusal.
@@ -243,7 +243,7 @@ All questions are closed (D-047 to D-081), see "Closed Questions".
 7. Causes other than permissions (D-057): a plain file `<base>/<slug>` gives "no store found". A link loop at `unimatrix.db` gives the path and the system error. Neither prints a repair.
 8. An `archive` or `archive/<slug>` that can be written and searched but not read, such as 0300, or root-owned 0711 for `archive`: refused with the repair in both forms, before anything is created (D-059).
 9. `HOME` that cannot be read: refused, path and missing permission named, no command (D-059).
-10. The `vector` directory of the source or of another store cannot be read: refused with the repair (D-061).
+10. The `vector` directory of the source or of another store cannot be read: refused, with the repair if the resolved directory is under the store base or `archive` (D-061, D-089).
 11. Another store gives an error that is neither missing permission nor a link loop, for example a link whose target has a name of more than 255 bytes: refused in both forms with the path and the system error, no repair, nothing created (D-076). Only FR-13 requires this; AC-46 does not test it.
 
 **Coverage Requirement**: AC-43 to AC-46, and FR-13 for scenario 11, with scenario 2 proving the repair and not only its text.
@@ -337,7 +337,7 @@ All questions are closed (D-047 to D-081), see "Closed Questions".
 **Test Scenarios**:
 1. Review `docs/client-setup.md` against each item of AC-23.
 2. Execute the documented commands as written, apart from container and volume names, in the image. This is part of `just docker-smoke` (D-079).
-3. The docs contain the repair for an archive that the server's user cannot write to, and the "could not be verified" warning (AC-23). For a root-owned store they give `chown -hR`, which keeps the store. `project delete` with `project register` appears only for a store the operator means to discard (D-075).
+3. The docs contain the repair for an archive that the server's user cannot write to, and the "could not be verified" warning (AC-23). For a root-owned store they give `chown -hR` on the store directory as the only repair, without `project delete` and `project register` (D-084).
 4. `README.md` and the help of `export` and `import` say that the store base comes from `HOME`, not from `--project-dir` (AC-24, D-058).
 5. Search the eval docs for `/tmp/eval` and `/var/tmp/rqa`: no hits. Search the snapshot section for `docker cp`: no hits.
 
@@ -419,7 +419,7 @@ Every row of the lens, and `--dry-run`, which was added later (D-028). The scena
 
 | Failure | Expected behaviour |
 |---|---|
-| Any guard refuses | Non-zero exit, reason, nothing created; for permissions also the repair, except for `HOME` |
+| Any guard refuses | Non-zero exit, reason, nothing created; for permissions also the repair, but only for directories under the store base or `archive` (D-089) |
 | Index without checksums | Exit 0, index kept, warning that it could not be verified. If its files keep changing for 10 s: empty `vector/` with a warning |
 | `vector_map` cannot be read from the copy | Exit 0, empty `vector/`, warning |
 | Free space cannot be determined | Refused, nothing created |
@@ -444,7 +444,7 @@ Every row of the lens, and `--dry-run`, which was added later (D-028). The scena
 | SR-04 | R-03 | Messages and docs make no identity claim. GH #1190 owns the rest |
 | SR-05 | R-12 | Free-space refusal (D-038), cleanup, docs |
 | SR-06 | R-09 | Sync before and after the rename (D-037, D-043) |
-| SR-07 | R-01 | One check, run three times (ADR #6533). Two gaps accepted (D-035) |
+| SR-07 | R-01 | One check, run three times (ADR #6537). Two gaps accepted (D-035) |
 | SR-08 | R-20 | Accepted (D-006, D-011). Docs are the only control |
 | SR-09 | R-14 | Closed list in FR-36. Slug-only checks tested as absent |
 | SR-10 | R-05 | Owner taken from the store's database, through a link if it is one (ADR #6531, D-055) |
@@ -473,7 +473,7 @@ No open questions.
 | Q-9 | "Not checked" text | "whether the target is writable" (D-052). R-08 scenario 4 |
 | Q-10, Q-17 | Old ADR IDs and function names | D-074, D-078. Current IDs are in `ADR-INDEX.md`, and this file uses them |
 | Q-11 | Errors other than "permission denied" | Plain file: "no store found". Others: path and system error, no repair (D-057). R-13 scenario 7 |
-| Q-12 | Which checks run if the store cannot be examined | Only the caller check (ADR #6534, #6531). R-08 scenario 8 |
+| Q-12 | Which checks run if the store cannot be examined | Only the caller check (ADR #6536, #6531). R-08 scenario 8 |
 | Q-13 | Store and database both belong to root | AC-46 with `-u 0` covers only databases of the server's user. The owner refusals print `chown -hR` (D-064). Root switches to the owner of the base and is refused (D-065). R-05 scenarios 5, 9 and 10 |
 | Q-14 | Texts of `export` and `import`, README and help | AC-48, AC-24 (D-058). R-15, R-20 scenario 4 |
 | Q-15 | "Searchable" in AC-27 | As in AC-14 (D-066). R-03 scenario 7 |

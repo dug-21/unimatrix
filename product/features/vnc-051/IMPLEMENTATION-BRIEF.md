@@ -60,18 +60,18 @@ An operator snapshots one project's store from a running container with one comm
 | Decision | Resolution | Source | ADR (Unimatrix ID) |
 |----------|------------|--------|--------------------|
 | Archive location and names | `base.parent()/archive/<slug>/<YYYYMMDDTHHMMSS.mmmZ>`; `--project-dir` selects nothing, but a nonexistent one is refused; exclusive `.partial` reservation | D-005, D-006, D-014, D-024, D-080 | ADR-001 (#6521) |
-| Store protection | One read-only check that resolves missing link targets, run three times; refuses when it cannot look (in other stores only link loops are skipped; any other error refuses), or when the archive is writable by others or unusable, also a `HOME` without write access when `archive` must be created | D-003, D-018, D-035, D-036, D-041, D-046, D-050, D-057, D-059, D-062, D-071, D-076, D-081 | ADR-002 (#6533) |
+| Store protection | One read-only check that resolves missing link targets, run three times; refuses when it cannot look (in other stores only link loops are skipped; any other error refuses), or when the archive is writable by others or unusable, also a `HOME` without write access when `archive` must be created; repair commands only for directories under the store base or `archive` | D-003, D-018, D-035, D-036, D-041, D-046, D-050, D-057, D-059, D-062, D-071, D-076, D-081, D-089 | ADR-002 (#6537) |
 | Caller and root | Root switches to the owner of the store's database (link target), or of the store base if the database cannot be examined, with no further fallback; no chown; other callers refused | D-039, D-055, D-064, D-065, D-068, D-070, D-077 | ADR-003 (#6531) |
 | Index copy and check | Index before database; checked with the rules of `load`; counts searchable entries; unusable gives empty `vector/` and a warning | D-016, D-022, D-023, D-027, D-032, D-049, D-053, D-054, D-060, D-061, D-066 | ADR-004 (#6526) |
 | Files and publication | `create_new` 0600, list of created paths for cleanup, sync, rename without replacing, free-space refusal | D-009, D-037, D-038, D-043, D-051 | ADR-005 (#6527) |
-| Dry run | The planning phase of the real run; slug mode only; never opens the database | D-028 to D-031, D-034, D-042, D-052 | ADR-006 (#6534) |
+| Dry run | The planning phase of the real run; slug mode only; never opens the database; after a refused caller the permission checks are "not determined" | D-028 to D-031, D-034, D-042, D-052, D-090 | ADR-006 (#6536) |
 | `VACUUM INTO` and `--out` guards | Rules for both modes; `--out` guards kept. Supersedes #6416 | D-008, D-019, D-026 | nan-007 ADR-001 (#6529) |
 | Local mode | Unchanged except AC-12 to AC-20 and AC-27; no `.partial`, sync, caller or space check | D-008, D-033, D-040, D-044 | #6529 |
 | #1190 identity check | Out; refs only | D-002 | none |
 | Design-review gate | Approved. Limits on D-064 accepted (the root-owned-base case suggests running without `-u 0`); behaviour added after scope approval accepted as one batch | D-067 to D-069 | none |
 | Index without checksums | Support stays | D-073 | ADR-004 (#6526) |
 | Docs additions | Busybox delete command (image has no `rm`), which repair for a root-owned store, eval baselines need the project's config | D-072 | none |
-| Repair for a root-owned store (docs) | `chown -hR` on the store directory, which keeps the store; `project delete` + `project register` only for a store the operator means to discard | D-075 | none |
+| Repair for a root-owned store (docs) | `chown -hR` on the store directory is the only repair, and it keeps the store; `project delete` + `project register` is not given as a repair | D-075, D-084 | none |
 | Container evidence | `just docker-smoke` before merge, cited at Gate 3c with its commit | D-047 | none |
 
 ## Files to Create/Modify
@@ -135,10 +135,11 @@ pub fn run_snapshot(project_dir: Option<&Path>, out: &Path)                 // e
 pub(super) fn run_slug(project_dir: Option<&Path>, slug: &str, dry_run: bool, env: &Env) -> Result<(), Box<dyn Error>>
 fn plan(..) -> Result<Plan, Box<dyn Error>>          // Err only for failures that are no guard
 fn execute(plan: Plan, env: &Env) -> Result<PathBuf, Box<dyn Error>>
-pub(super) fn check(paths: &ArchivePaths, base: &Path, owner: StateOwner) -> Vec<Guard>
+pub(super) fn check(paths: &ArchivePaths, base: &Path, owner: StateOwner, caller_refused: bool) -> Vec<Guard>
+    // guards "store protection", "archive permissions" (absent if caller_refused); checks 2 and 3 pass false
 fn resolve_missing_ok(path: &Path) -> Result<Option<PathBuf>, Unreadable>   // None = link loop
 fn bytes_needed(store: &SlugStorePaths, index_files: &[String]) -> io::Result<u64>
-fn repair(dir: &Path, home: &Path, commands: &str) -> String
+fn repair(dir: &Path, base: &Path, commands: &str) -> Option<String>        // None outside base and archive (D-089)
 Created::{dir, shared_dir, file, sidecars_of, undo}  // undo(self, cause: Box<dyn Error>) -> Box<dyn Error>
 fn rename_no_replace(from: &Path, to: &Path) -> io::Result<()>
 fn sync_dir(dir: &Path) -> io::Result<()>
@@ -234,5 +235,5 @@ Design-review approved (D-067); D-068 to D-081 are folded in. No variances or ga
 | W-1 | Specification AC-23 omissions | Addressed in AC-23 |
 | W-2 | ADR fallback owner for the root switch | Dropped: root refuses instead (D-070, ADR #6531) |
 | W-3 | Link loops in other stores | Skipped; stated in FR-13 and AC-46 (D-071) |
-| W-4 | D-063 lists superseded ADR IDs | D-074 sets the ADR set; ADR-002 (#6533) and ADR-006 (#6534) were re-stored after it, and ADR-INDEX.md is current |
+| W-4 | D-063 lists superseded ADR IDs | D-074 sets the ADR set; ADR-002 (#6537) and ADR-006 (#6536) were re-stored after it, and ADR-INDEX.md is current |
 | W-5 | `just docker-smoke` is manual | Delivery note 1 |
