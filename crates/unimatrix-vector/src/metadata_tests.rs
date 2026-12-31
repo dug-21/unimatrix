@@ -102,3 +102,26 @@ fn test_saved_basename_is_checked_without_the_other_fields() {
         assert!(saved_basename(bad).is_err(), "{bad:?}");
     }
 }
+
+#[test]
+fn test_names_other_directory_finds_path_separators() {
+    for name in ["/abs/x", "../x", "a/b", "a\\b", "unimatrix/"] {
+        assert!(
+            names_other_directory(&format!("next_data_id=x\n basename = {name}\n")),
+            "{name}"
+        );
+    }
+    assert!(names_other_directory("basename=../x\nbasename=unimatrix\n"));
+    for text in [
+        "",
+        "basename\n",
+        "basename=\n",
+        "basename=unimatrix\n",
+        "basename=unimatrix-12\n",
+        "basename=\u{fffd}damaged\n",
+        "next_data_id=1\n",
+        "other=a/b\nbasename=unimatrix\n",
+    ] {
+        assert!(!names_other_directory(text), "{text:?}");
+    }
+}

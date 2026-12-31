@@ -63,6 +63,49 @@ impl StateOwner {
         })
     }
 
+    /// Owner of the file or directory at `path`. Links are followed, so for a linked
+    /// database it is the owner of the file that is read.
+    pub(crate) fn of_path(path: &Path) -> io::Result<Self> {
+        let meta = std::fs::metadata(path)?;
+        Ok(StateOwner {
+            uid: meta.uid(),
+            gid: meta.gid(),
+        })
+    }
+
+    pub(crate) fn uid(self) -> u32 {
+        self.uid
+    }
+
+    pub(crate) fn gid(self) -> u32 {
+        self.gid
+    }
+
+    /// Continue as this user for the rest of the process. Does nothing if the caller
+    /// already is that user.
+    ///
+    /// After an error the process may have lost its supplementary groups or its group,
+    /// so the caller must stop.
+    pub(crate) fn assume(self) -> Result<(), ServerError> {
+        use nix::unistd::{Gid, Uid, geteuid, setgid, setgroups, setuid};
+
+        if geteuid().as_raw() == self.uid {
+            return Ok(());
+        }
+        let gid = Gid::from_raw(self.gid);
+        // The groups go first, while the process may still change them. As root,
+        // `setuid` also sets the real and saved IDs, so there is no way back.
+        setgroups(&[gid])
+            .and_then(|()| setgid(gid))
+            .and_then(|()| setuid(Uid::from_raw(self.uid)))
+            .map_err(|e| {
+                ServerError::Config(format!(
+                    "cannot continue as the server's user (uid {}): {e}; nothing was written",
+                    self.uid
+                ))
+            })
+    }
+
     #[cfg(test)]
     pub(crate) fn owner_of(data_dir: &Path) -> Self {
         Self::of(data_dir).expect("data directory owner")
@@ -82,6 +125,38 @@ impl StateOwner {
                 self.uid
             )))
         }
+    }
+}
+
+/// Why [`check_caller`] refused.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum CallerRefusal {
+    /// The caller is neither root nor the server's user.
+    NotServerUser { required: StateOwner },
+    /// The store's database and the store base belong to different users, so it is
+    /// unclear which one the server runs as.
+    OwnersDiffer {
+        database: StateOwner,
+        base: StateOwner,
+    },
+}
+
+/// The user a command on a slug store must continue as, given the owners of the
+/// store's database and of the store base. Only user IDs are compared. The owner of
+/// the database may proceed even if the base belongs to someone else; root may not.
+pub(crate) fn check_caller(
+    database: StateOwner,
+    base: StateOwner,
+    euid: u32,
+) -> Result<StateOwner, CallerRefusal> {
+    if euid != 0 && euid == database.uid {
+        Ok(database)
+    } else if database.uid != base.uid {
+        Err(CallerRefusal::OwnersDiffer { database, base })
+    } else if euid == 0 {
+        Ok(database)
+    } else {
+        Err(CallerRefusal::NotServerUser { required: database })
     }
 }
 

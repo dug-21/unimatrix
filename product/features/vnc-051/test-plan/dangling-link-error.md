@@ -18,9 +18,9 @@ One test with four states of `vector`; result, created entries and modes are com
 
 | `vector` | Result |
 |---|---|
-| Real directory | `Ok`, mode corrected as before |
+| Real directory | `Ok`; only group and other write bits are removed (0777 becomes 0755), the other bits stay |
 | Link to a directory | `Ok`, link stays a link |
-| Missing | `Ok`, created 0700 |
+| Missing | `Ok`, created with 0755 minus the umask (`state_dirs::create`), not 0700. Umask 022 gives 0755. No group or other write bit under any umask |
 | Dangling link | `Err` as before; only the text is new; target not created |
 
 The four existing tests in the file pass without a change. A dangling data directory (not `vector`) gives the new text too.
