@@ -71,3 +71,7 @@ F5, W1, W2 and W3 are not in the test plan; W2: the plans expect plain `ok`.
 Other rows, read against `pseudocode/slug-mode.md` and `pseudocode/store-protection.md`: rows 1 and 3 (`owner` is `required`, the test user, so rule 2 passes; in row 3 the search of `archive/<slug>` fails and stops both checks) and rows 4 and 5 (rule 3 on `archive`; store rules and free space still run) give the expected results. No other error of this class found. This is a comparison of documents, not a test run.
 
 - Stored: nothing novel to store -- fixture correction for this feature only
+
+## Correction in Stage 3b
+
+`dangling-link-error.md` said that a missing `vector` is created 0700. Wrong: `state_dirs::create` uses 0755 minus the umask, and only the data directory itself is set to 0700 (`ensure_private`). Corrected from the code at HEAD (AC-40: unchanged behaviour). The row for a real directory now says what the correction is.

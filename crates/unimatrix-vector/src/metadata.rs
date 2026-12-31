@@ -113,6 +113,16 @@ pub fn saved_basename(metadata: &str) -> Result<String> {
     basename.ok_or_else(|| VectorError::Persistence("missing 'basename' in metadata".to_string()))
 }
 
+/// Whether a `basename` in the text of a metadata file has a path separator, so that it names
+/// files in another directory (GH #1183). [`saved_basename`] rejects such a name too, but also
+/// names that are only damaged.
+pub fn names_other_directory(metadata: &str) -> bool {
+    metadata
+        .lines()
+        .filter_map(|line| line.split_once('='))
+        .any(|(key, value)| key.trim() == "basename" && value.contains(['/', '\\']))
+}
+
 /// `next_data_id` from the metadata file in `dir`, even if the rest of it is damaged.
 pub(crate) fn read_next_data_id(dir: &Path) -> Option<u64> {
     let bytes = std::fs::read(dir.join(METADATA_FILENAME)).ok()?;
