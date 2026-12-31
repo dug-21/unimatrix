@@ -22,11 +22,11 @@ Both modes share file creation, the index copy and check, the database copy and 
 | # | Component | File | Responsibility | Tier |
 |---|---|---|---|---|
 | C1 | CLI and dispatch | `unimatrix-server/src/snapshot.rs`, `main.rs` | `SnapshotArgs`, mode selection, local mode and its guards. In `main.rs` also the help of `export --slug` and `import --slug`: the base comes from `HOME`, not from `--project-dir` (D-058) | hard |
-| C2 | Slug mode | `unimatrix-server/src/snapshot/slug.rs` | `plan()`, `execute()`, naming, reservation, rename, dry-run output | hard |
+| C2 | Slug mode | `unimatrix-server/src/snapshot/slug.rs`, `plan.rs`, `plan_output.rs` | `plan()`, `execute()`, naming, reservation, rename, dry-run output | hard |
 | C3 | Store protection | `unimatrix-server/src/snapshot/guards.rs`, `resolve.rs`, `refusals.rs` | `check()`, link resolver, refusal texts with repairs (D-097) | hard |
 | C4 | Files | `unimatrix-server/src/snapshot/files.rs` | Private creation, `Created` list, cleanup, sync, rename without replacing | hard |
 | C5 | Database copy | `unimatrix-server/src/snapshot/database.rs` | Open modes, `VACUUM INTO`, reading the copied `vector_map` | hard |
-| C6 | Index copy | `unimatrix-server/src/snapshot/index_copy.rs` | Source checks, copy, retry, comparison, warnings | hard |
+| C6 | Index copy | `unimatrix-server/src/snapshot/index_copy.rs`, `index_source.rs` (D-105) | Source checks, copy, retry, comparison, warnings | hard |
 | C7 | Saved-index check | `unimatrix-vector/src/saved_index.rs`, `dump_check.rs`, `persistence.rs`, `metadata.rs`, `lib.rs` (`mod saved_index;`, re-exports) | Public check that shares its rules with `load` | hard |
 | C8 | Server's user | `unimatrix-server/src/http/state_owner.rs` | Owner of a store, also through a link (D-055); caller check; switching to the owner | hard |
 | C9 | Slug resolution | `unimatrix-server/src/projects/slug_store.rs` | Return `base` and `slug`; tell "cannot look" from "missing" (D-048, D-057); correct the `--project-dir` advice | hard |
@@ -186,7 +186,7 @@ whether the target is writable.
 - The image has no shell, so files are inspected and changed with a busybox container on the same volume.
 - Before merge, `just docker-smoke` builds the image from the working tree and runs the whole smoke. Its output, with the commit it was built from, is cited at Gate 3c next to `just t1-evidence`. It is not part of `ci-pr` or T1, which have no Docker.
 - `gate-run.sh` turns every non-zero exit into a failure, so the smoke's "skipped, no Docker" (exit 3) is not a pass. The cited output must contain `ALL GATES PASSED`.
-- `release.yml` needs no change: it already runs this smoke on both architectures.
+- `release.yml` already runs this smoke on both architectures. Its two test jobs need one change: they install `strace`, because the AC-41 and AC-49 tests fail without it (D-099). That is proven only at a release tag.
 
 Checked: the existing smoke passes through `gate-run.sh` in the dev container with image v0.13.2.
 
@@ -240,12 +240,12 @@ Signatures marked "existing" are in the code today. The others are new.
 | Local mode | `pub fn run_snapshot(project_dir: Option<&Path>, out: &Path)`, `run_snapshot_with_base(.., base_dir: &Path)` | `snapshot.rs`, existing |
 | Slug mode | `pub(super) fn run_slug(project_dir: Option<&Path>, slug: &str, dry_run: bool, env: &Env) -> Result<(), Box<dyn Error>>` | `snapshot/slug.rs` |
 | Test seam | `pub(super) struct Env<'a> { base_dir: Option<&'a Path>, stdout: RefCell<&'a mut dyn Write>, retry: RetryPolicy, on_stage: &'a dyn Fn(Stage), free_space: &'a dyn Fn(&Path) -> io::Result<u64>, sync_dir: &'a dyn Fn(&Path) -> io::Result<()> }`; the last two default to `fs2::available_space` and `files::sync_dir`, so tests can simulate a full disk and a failing sync before or after the rename; `enum Stage { Reserved, IndexCopied, DatabaseWritten, BeforeRename }` | `snapshot/slug.rs` |
-| Plan | `struct Plan { resolved: Option<(SlugStorePaths, ArchivePaths)>, index_files: Vec<String>, guards: Vec<Guard> }`; `None` when the slug was refused, or the store is missing or cannot be examined; the dry run prints a guard that is not in the list as "not determined"; `fn plan(..) -> Result<Plan, Box<dyn Error>>`, `Err` only for failures that are no guard, such as a missing `HOME`; `fn execute(plan: Plan, env: &Env) -> Result<PathBuf, Box<dyn Error>>` | `snapshot/slug.rs` |
+| Plan | `struct Plan { resolved: Option<(SlugStorePaths, ArchivePaths)>, index_files: Vec<String>, guards: Vec<Guard> }`; `None` when the slug was refused, or the store is missing or cannot be examined; the dry run prints a guard that is not in the list as "not determined"; `fn plan(..) -> Result<Plan, Box<dyn Error>>`, `Err` only for failures that are no guard, such as a missing `HOME`; `fn execute(plan: Plan, env: &Env) -> Result<PathBuf, Box<dyn Error>>` | `snapshot/plan.rs`; `execute` in `snapshot/slug.rs` |
 | Paths | `pub(super) struct ArchivePaths { archive, slug_dir, partial, finished: PathBuf }` | `snapshot/guards.rs` |
 | Guard result | `pub(super) struct Guard { pub name: &'static str, pub refusal: Option<String> }` | `snapshot/guards.rs` |
 | Store check | `pub(super) fn check(paths: &ArchivePaths, base: &Path, owner: StateOwner, caller_refused: bool) -> Vec<Guard>`; guards "store protection" and "archive permissions" (rule 3), refusals in the order in which they are found. With `caller_refused`, "archive permissions" is not in the list. The flag is the result of `check_caller`, not a comparison of user IDs: root that is refused can have the same ID as the database's owner. The second and third check pass `false` | `snapshot/guards.rs` |
 | Link resolver | `fn resolve_missing_ok(path: &Path) -> Result<Option<PathBuf>, Unreadable>`; `None` is a link loop; `struct Unreadable { dir: PathBuf, error: io::Error }` names the directory that could not be searched or read | `snapshot/resolve.rs` |
-| Space needed | `fn bytes_needed(store: &SlugStorePaths, index_files: &[String]) -> io::Result<u64>`; file sizes only, a missing `-wal` counts as 0 | `snapshot/slug.rs` |
+| Space needed | `fn bytes_needed(store: &SlugStorePaths, index_files: &[String]) -> io::Result<u64>`; file sizes only, a missing `-wal` counts as 0 | `snapshot/plan.rs` |
 | Repair text | `fn repair(dir: &Path, base: &Path, commands: &str) -> Option<String>`; `commands` is the `chown`/`chmod` text for that directory; `HOME` and `archive` follow from `base` (ADR-001). `None` if the resolved `dir` is neither `<HOME>/.unimatrix` or `<HOME>/archive` nor under one of them, with links resolved in `HOME` but not in the last component, so a linked base or `archive` never matches (D-089, D-098) | `snapshot/refusals.rs` |
 | Created paths | `Created::{dir, shared_dir, file, sidecars_of, undo}`; `undo(self, cause: Box<dyn Error>) -> Box<dyn Error>` | `snapshot/files.rs` |
 | Publish | `fn rename_no_replace(from: &Path, to: &Path) -> io::Result<()>`, `fn sync_dir(dir: &Path) -> io::Result<()>` | `snapshot/files.rs` |
@@ -327,7 +327,7 @@ Each row of the risk assessment, traced from the actual command.
 | `unimatrix-server/src/main_tests.rs` | 1448, over the limit | Must not grow. Adjust `test_snapshot_command_parsed` in place. New parser tests go to `snapshot_tests.rs` with a small test-only `Parser` around `SnapshotArgs` |
 | `unimatrix-server/src/export.rs` | 3023, over the limit | Not modified |
 | `unimatrix-server/src/snapshot.rs` | 425 | Index and database functions move to the new submodules; about 350 after the change |
-| `snapshot/{slug,guards,resolve,refusals,files,database,index_copy}.rs` | New | Under 450 each |
+| `snapshot/{slug,plan,plan_output,guards,resolve,refusals,files,database,index_copy,index_source}.rs` | New | Under 450 each |
 | `unimatrix-server/src/snapshot_tests.rs` | 680 | Room for about 300 lines: the local-mode changes and parser tests |
 | `snapshot/slug_tests.rs`, `snapshot/guards_tests.rs`, `snapshot/refusals_tests.rs`, `snapshot/index_copy_tests.rs` | New | Reuse the `Project` helper from `snapshot_tests.rs`, made `pub(super)`. The `_tests` names satisfy the ratchet |
 | `projects/slug_store.rs` | 398 | About 440 |
