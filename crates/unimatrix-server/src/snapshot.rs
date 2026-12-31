@@ -31,18 +31,18 @@
 
 use std::path::{Path, PathBuf};
 
-use sqlx::SqlitePool;
-use sqlx::sqlite::SqliteConnectOptions;
-use tracing::info;
-use unimatrix_vector::saved_basename;
-
 use crate::export::block_export_sync;
 use crate::project;
 
+mod database;
 mod files;
 mod guards;
+mod index_copy;
 mod refusals;
 mod resolve;
+
+use database::do_snapshot;
+use index_copy::{copy_vector_files, find_vector_files};
 
 const VECTOR_META_FILENAME: &str = "unimatrix-vector.meta";
 const VECTOR_DIR: &str = "vector";
@@ -162,59 +162,6 @@ fn run_snapshot_inner(
     Ok(())
 }
 
-/// Execute the `VACUUM INTO` operation against the source database.
-///
-/// Opens a minimal read-only pool against `source` (no migration triggered) and
-/// issues `VACUUM INTO out_path`. The output file is created by SQLite — it must
-/// not already exist or VACUUM INTO will fail.
-///
-/// # Note on read-only pool + VACUUM INTO
-///
-/// `VACUUM INTO` is issued against a read-only connection that opens the *source* DB.
-/// The output path is written directly by the SQLite engine, not through the pool.
-/// If SQLite rejects `VACUUM INTO` on a strictly read-only connection, the source pool
-/// is opened without `read_only(true)` and the path guard (checked above) is the sole
-/// write-protection boundary. Document: the path guard is the security layer; read_only
-/// is defence-in-depth only (ADR-001 note).
-async fn do_snapshot(source: PathBuf, out: &Path) -> Result<(), Box<dyn std::error::Error>> {
-    // Open source read-only (defence-in-depth). No migration — raw pool only (C-02).
-    // If SQLite rejects VACUUM INTO on a strict read-only connection, fall back to
-    // read-write. The path guard above is the actual security boundary; read_only is
-    // defence-in-depth only (ADR-001 note).
-    let pool = {
-        let ro_opts = SqliteConnectOptions::new()
-            .filename(&source)
-            .read_only(true);
-        match SqlitePool::connect_with(ro_opts).await {
-            Ok(p) => p,
-            Err(_) => {
-                // Fallback: open without read_only and rely solely on the path guard.
-                let rw_opts = SqliteConnectOptions::new().filename(&source);
-                SqlitePool::connect_with(rw_opts).await.map_err(|e| {
-                    format!("failed to open source database '{}': {e}", source.display())
-                })?
-            }
-        }
-    };
-
-    // Execute VACUUM INTO (ADR-001).
-    let out_str = out
-        .to_str()
-        .ok_or("snapshot --out path is not valid UTF-8")?;
-
-    sqlx::query("VACUUM INTO ?")
-        .bind(out_str)
-        .execute(&pool)
-        .await
-        .map_err(|e| format!("VACUUM INTO '{}' failed: {e}", out.display()))?;
-
-    pool.close().await;
-
-    info!(out = %out.display(), "snapshot written");
-
-    Ok(())
-}
-
 /// Refuse an `--out` in the data directory of a project.
 ///
 /// Its index would be next to the snapshot, and one from another project loads without an error
@@ -302,95 +249,6 @@ fn exists(path: &Path) -> Result<bool, Box<dyn std::error::Error>> {
         Ok(_) => Ok(true),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(false),
         Err(e) => Err(format!("cannot access '{}': {e}", path.display()).into()),
-    }
-}
-
-/// The names of the index files in `src_vector_dir` that the snapshot needs, metadata last.
-///
-/// Empty when there is no metadata file: the live index is empty or has never been dumped.
-/// Graph and data files are absent for an empty index. Anything that is not a regular file is
-/// an error, because a link could lead to a file outside the directory (GH #1183).
-fn find_vector_files(src_vector_dir: &Path) -> Result<Vec<String>, Box<dyn std::error::Error>> {
-    let is_present = |name: &str| -> Result<bool, Box<dyn std::error::Error>> {
-        let path = src_vector_dir.join(name);
-        if !exists(&path)? {
-            return Ok(false);
-        }
-        if !std::fs::symlink_metadata(&path)?.is_file() {
-            return Err(format!("vector file '{}' is not a regular file", path.display()).into());
-        }
-        Ok(true)
-    };
-
-    if !is_present(VECTOR_META_FILENAME)? {
-        return Ok(Vec::new());
-    }
-    let meta_src = src_vector_dir.join(VECTOR_META_FILENAME);
-    let in_metadata = |e: &dyn std::fmt::Display| {
-        format!(
-            "failed to read vector metadata '{}': {e}",
-            meta_src.display()
-        )
-    };
-    let metadata = std::fs::read_to_string(&meta_src).map_err(|e| in_metadata(&e))?;
-    let basename = saved_basename(&metadata).map_err(|e| in_metadata(&e))?;
-
-    let mut names = Vec::new();
-    for name in [
-        format!("{basename}.hnsw.graph"),
-        format!("{basename}.hnsw.data"),
-    ] {
-        if is_present(&name)? {
-            names.push(name);
-        }
-    }
-    names.push(VECTOR_META_FILENAME.to_string());
-    Ok(names)
-}
-
-/// Copy the files `names` from `src_vector_dir` into `dst_vector_dir`.
-fn copy_vector_files(
-    src_vector_dir: &Path,
-    names: &[String],
-    dst_vector_dir: &Path,
-) -> Result<(), Box<dyn std::error::Error>> {
-    if names.is_empty() {
-        return Ok(());
-    }
-
-    for name in names {
-        let src = src_vector_dir.join(name);
-        let dst = dst_vector_dir.join(name);
-        // Never write to `dst` itself: `fs::copy` empties a file that is copied onto itself,
-        // and it writes through links.
-        let temp = dst_vector_dir.join(format!(".{name}.snapshot.tmp"));
-        let copied = remove_if_exists(&temp)
-            .and_then(|()| std::fs::copy(&src, &temp))
-            .and_then(|_| std::fs::rename(&temp, &dst));
-        if let Err(e) = copied {
-            let _ = std::fs::remove_file(&temp);
-            return Err(format!(
-                "failed to copy vector file '{}' to '{}': {e}",
-                src.display(),
-                dst.display()
-            )
-            .into());
-        }
-    }
-
-    info!(
-        src = %src_vector_dir.display(),
-        dst = %dst_vector_dir.display(),
-        "vector files copied into snapshot"
-    );
-
-    Ok(())
-}
-
-fn remove_if_exists(path: &Path) -> std::io::Result<()> {
-    match std::fs::remove_file(path) {
-        Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e),
-        _ => Ok(()),
     }
 }
 
