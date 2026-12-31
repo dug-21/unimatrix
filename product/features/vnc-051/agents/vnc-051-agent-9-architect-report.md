@@ -40,3 +40,11 @@ Files changed: `architecture/ADR-INDEX.md`, `architecture/ARCHITECTURE.md` (ADR 
 Still open: D-094 needs a successor in the register (ADR-002 #6542, ADR-003 #6543). Other artifacts cite #6531; `context_get` resolves it. Follow-ups 1 to 4 are unchanged.
 
 - Stored: entry #6543 "ADR-003: A slug snapshot started as root continues as the server's user, taken from the owner of the store's database" via context_correct
+
+## Follow-up: Gate 3b warning
+
+`architecture/ARCHITECTURE.md` only:
+- File list: `plan.rs` and `plan_output.rs` added to C2, `index_source.rs` to C6 (D-105), all three to the modularity table. `Plan`, `plan()` and `bytes_needed` in the Integration Surface now point to `snapshot/plan.rs`. `resolve.rs` and `refusals.rs` were already listed since the first pass.
+- `release.yml`: its two test jobs install `strace` (D-099).
+
+No ADR changed. Nothing novel to store -- documentation correction.

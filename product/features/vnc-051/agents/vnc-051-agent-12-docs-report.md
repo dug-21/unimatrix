@@ -31,4 +31,5 @@ Unimatrix entries consulted: #6521, #6536
 
 ## Knowledge Stewardship
 
-Exempt: documentation agent; no knowledge storage or query expected beyond the briefing above.
+Queried: `context_briefing` (task: C11 docs for snapshot --slug, feature vnc-051); returned #6521 and #6536 as relevant; no `context_get` calls.
+Stored: nothing. Documentation agent; no entries written.
