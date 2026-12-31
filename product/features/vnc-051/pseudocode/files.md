@@ -45,8 +45,12 @@ for (path, kind) in entries.reverse():
     SharedDir and DirectoryNotEmpty -> ok                        // another run uses it
     other error -> left.push(path, error)
 if left is empty -> cause unchanged
-else -> "{cause}" + for each: "\n  cannot remove '{path}': {error}"
+else -> "{cause}" + for each: "\n  cannot remove {guards::quote(path)}: {error}"
 ```
+
+Paths go through `guards::quote`, because names from the disk can hold control characters. `HOME` paths without such characters look the same as before: `'<path>'`.
+
+Ancestors are compared as text. A caller must therefore record all paths of a run in one form, with links resolved; otherwise a replaced `.partial` is not noticed for the paths below it.
 
 Cause first. Only recorded paths are named, never their parents (#6434). No `Drop` cleanup: a panic leaves `.partial`, like SIGKILL.
 
@@ -81,6 +85,6 @@ All functions return `io::Error` without a path; callers add path and action. `u
 - `shared_dir`: existing, created and empty, created and used by another run.
 - `<out>-wal` that existed before survives `undo`.
 - A created file replaced by a link: link removed, target untouched. `vector/` replaced by a link to a directory with files of the same names: those files stay, and the path is reported.
-- Undeletable path (parent mode 0500, non-root): cause first, then the path.
+- Undeletable path (parent mode 0500, non-root): cause first, then the path. With a newline or `'` in its name: printed as `guards::quote` prints it.
 - `rename_no_replace` and `rename_checked` onto an empty directory, a filled directory, a file and a dangling link: `AlreadyExists`, target unchanged.
 - In a child process with umask 0000, without `main`: 0600 and 0700 from the first moment (R-07).

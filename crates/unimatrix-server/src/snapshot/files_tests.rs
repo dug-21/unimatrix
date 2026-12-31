@@ -1,15 +1,11 @@
 //! Tests of private creation, cleanup, sync and rename (vnc-051 C4).
 
 use std::os::unix::fs::{PermissionsExt, symlink};
-use std::process::Command;
 
 use tempfile::TempDir;
 
 use super::*;
-use crate::test_support::skip_if_root;
-
-/// Set in the child process that runs with umask 0000.
-const UMASK_CHILD: &str = "UNIMATRIX_TEST_FILES_UMASK_CHILD";
+use crate::test_support::{ran_with_umask_0, skip_if_root};
 
 type Rename = fn(&Path, &Path) -> io::Result<()>;
 const RENAMES: [(&str, Rename); 2] = [
@@ -36,25 +32,9 @@ fn undo(created: Created) -> String {
 
 #[test]
 fn test_files_are_private_under_umask_0() {
-    if std::env::var_os(UMASK_CHILD).is_none() {
-        // The umask is process-wide, so it is changed in a child process only.
-        let out = Command::new(std::env::current_exe().unwrap())
-            .args(["--exact", "--nocapture", "--test-threads=1"])
-            .arg("snapshot::files::tests::test_files_are_private_under_umask_0")
-            .env(UMASK_CHILD, "1")
-            .output()
-            .unwrap();
-        let stdout = String::from_utf8_lossy(&out.stdout);
-        // The marker proves that the child ran the checks and not zero tests.
-        assert!(
-            out.status.success() && stdout.contains("child done"),
-            "{}\n{stdout}\n{}",
-            out.status,
-            String::from_utf8_lossy(&out.stderr)
-        );
+    if ran_with_umask_0("snapshot::files::tests::test_files_are_private_under_umask_0") {
         return;
     }
-    nix::sys::stat::umask(nix::sys::stat::Mode::empty());
     let tmp = TempDir::new().unwrap();
     let control = tmp.path().join("control");
     File::create(&control).unwrap();
@@ -68,7 +48,6 @@ fn test_files_are_private_under_umask_0() {
     assert_eq!(mode(&archive), 0o700);
     assert_eq!(mode(&partial), 0o700);
     assert_eq!(file.metadata().unwrap().mode() & 0o7777, 0o600);
-    println!("child done");
 }
 
 #[test]

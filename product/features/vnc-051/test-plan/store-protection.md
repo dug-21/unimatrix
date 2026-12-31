@@ -55,23 +55,42 @@ Root-owned and foreign-owned cases: container-proof.md.
 | Unreadable directory beside the source; another slug is asked for | That path, `chmod u+rx` |
 | Unreadable source store | Same; neither "no store found" nor `project register` |
 | Unreadable `vector` of the source, and of another store | Same (D-061) |
-| Store base itself unreadable (0300) | Base named, `chmod u+rx` (the base is inside the limit, ADR #6537) |
+| Store base itself unreadable (0300) | Base named, `chmod u+rx` (a real directory at its configured path is inside the limit, ADR #6542) |
 | **AC-46, D-089:** `vector` of the source, and of another store, links to an unreadable directory outside the store base and `archive` | Refused in both forms; that resolved path and the system error; no `chown`, `chmod`, `sudo` or `busybox`; nothing created |
 | Store in the base that links to such a directory | Same |
 | `vector` links to an unreadable directory of another store inside the base | Repair with the resolved path |
+| **D-098:** the store base is a link to another disk; an unreadable store in it, and the unreadable base itself | Refused in both forms, path and system error, no command. Success twin: same linked base, all readable: snapshot succeeds |
+| **D-098:** `archive` is a link to a directory of another user or with mode 0777, for example a stand-in for a system directory | Refused as a link (rule 1), no command, target unchanged |
 | Plain file `<base>/<slug>` | "no store found" |
 | Link loop at the source's `unimatrix.db` | Path and system error, no repair |
 | **D-076, R-13.11:** link in another store to a name of more than 255 bytes | Refused in both forms, path and system error, no repair, nothing created |
 
 ## Repair text (unit and CLI: R-13.2, R-13.6)
 
-- `repair(dir, base, commands)` returns `None` outside the limit (D-089). `Some`: base, `archive`, anything under them, a link that resolves into them, a base that is itself a link to another disk. `None`: `HOME`, `/etc`, a sibling such as `<HOME>/archive-old` or `<HOME>/.unimatrix2` (compared by component, not by text), a link inside the base that leads outside.
-- `Some` text: one directory, host form with `sudo`, container form only for a directory under `HOME`; no word that suggests deletion.
-- Quoting: directory names with a space, `'`, `"`, `$(x)`, newline and an escape character. Run the printed line through `sh -c` with a stub `chown`/`chmod` that logs its arguments: exactly one argument, equal to the path. No raw control character reaches the terminal.
+- `repair(dir, base, commands)` gives a command only for a directory that, resolved, is or lies under `<HOME>/.unimatrix` or `<HOME>/archive`. Links are resolved in `HOME`, not in the last component (D-089, D-098, ADR #6542).
+
+| `dir` | Result |
+|---|---|
+| Base, `archive`, anything under them; a link that resolves into them; the same with a link in `HOME` itself | `Some`, resolved path |
+| `HOME`; `/etc`; a sibling such as `<HOME>/archive-old` or `<HOME>/.unimatrix2` (compared by component, not by text) | `None` |
+| A link inside the base that leads outside | `None` |
+| **Base is a link** (another disk, a system directory): the base and any directory in it | `None` |
+| **`archive` is a link**: `archive` and any directory below its target | `None` |
+| Base is a link, `archive` a real directory with mode 0775 | `Some` for `archive`: one linked limit does not remove the other |
+
+- `Some` text: one directory, host form with `sudo` and container form; no word that suggests deletion.
+- Quoting: directory names with a space, `'`, `"`, `$(x)`, newline and an escape character. Run the printed line with **bash** (D-097; `$'...'` is not POSIX `sh`) and a stub `chown`/`chmod` that logs its arguments: exactly one argument, equal to the path. No raw control character reaches the terminal. The busybox shell is covered by container-proof.md, S-12.
+- Permission refusals name only the missing permissions (D-097): 0500 "write to", 0300 "read", 0600 "search", and no other.
 - Reached through a link: the resolved path is printed.
 - The `chmod` repairs are executed as printed on the host path (root helper for `sudo`); the next snapshot succeeds.
 - Foreign owner without owner bits: `chown -h` followed by the `chmod` of the same row. `-R` occurs in none of these texts.
 
 ## `check()` (unit)
 
-Returns the guards "store protection" and "archive permissions". With `caller_refused = true`, "archive permissions" is missing from the list and "store protection" is unchanged, also when the caller has the ID of `owner` (D-090). Reads only: tree equal before and after a call. The same call gives the same names in plan, after creation and before the rename.
+Returns the guards "store protection" and "archive permissions". With `caller_refused = true`, "archive permissions" is missing from the list and "store protection" is unchanged, also when the caller has the ID of `owner` (D-090). A target path that cannot be resolved, while nothing else was refused, is a refusal of "store protection" (D-097, D-076): use a name of more than 255 bytes in a fixed `ArchivePaths`. The exception is a caller who cannot search `archive`: "not determined" (server-user.md, row 3; store row `archive` 0600). Reads only: tree equal before and after a call. The same call gives the same names in plan, after creation and before the rename.
+
+## What was written (D-096)
+
+- A guard's own text never says "nothing was written"; the caller adds the outcome, once.
+- Refused in the plan, both forms: "nothing was written", and the tree is equal.
+- Refused by the second or third check: not "nothing was written". The text says that the `.partial` directory was removed, and it is gone. If the cleanup fails (parent made read-only in the hook), the text names the path that is left, and it exists. Driven through `Env` in `slug_tests.rs`, see `test_guard_runs_after_creation_and_before_rename`.

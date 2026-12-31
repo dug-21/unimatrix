@@ -35,3 +35,17 @@ Task: align SPECIFICATION.md and ACCEPTANCE-MAP.md with D-084 to D-092. AC numbe
 - ADR IDs #6533 -> #6537 and #6534 -> #6536 in SPECIFICATION.md, ACCEPTANCE-MAP.md and IMPLEMENTATION-BRIEF.md.
 - The four open points above are closed: 1 by ADR #6537 (repair command, yes); 2 by ADR #6537 (`HOME`: path and missing permission only); 3 by ADR #6536 (FR-13 checks still run); 4 by the new IDs.
 - Unimatrix entries consulted: #6536, #6537.
+
+## Follow-up 2 (D-095 to D-098, ADR-002 #6542)
+
+| Decision | Changed |
+|---|---|
+| D-095 | FR-16, AC-43, AC-44: the error names a linked database's target unless the printed command covers it. AC-44 verification: target inside the store directory |
+| D-096 | FR-24: an error after the partial directory was created says what cleanup did. "Nothing is written/created" in FR-01, FR-04, FR-31, AC-06, AC-20, AC-30, AC-32, AC-35, AC-46 and AC-49 concerns dry runs or refusals before creation; unchanged |
+| D-097 | None needed |
+| D-098 | FR-13, FR-16, AC-43, AC-44, AC-46 (AC-44 and AC-46 verification: linked store base) |
+
+- AC rows mirrored in ACCEPTANCE-MAP.md. IMPLEMENTATION-BRIEF.md: comment on `repair()` and row "Store protection".
+- ADR #6537 -> #6542 in the three files.
+- Wording checked against `snapshot/refusals.rs` (uncommitted state).
+- Unimatrix entries consulted: #6542.

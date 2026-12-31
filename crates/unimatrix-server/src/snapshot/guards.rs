@@ -14,11 +14,13 @@ use std::path::{Path, PathBuf};
 
 use nix::unistd::AccessFlags;
 
+pub(super) use super::refusals::{
+    after_cleanup, cannot_examine, not_server_user, nothing_written, owners_differ, quote,
+};
 use super::refusals::{
     archive_not_a_directory, cannot_use, examine_failed, holds_database, leads_into,
     others_can_write, same_directory, would_be_inside,
 };
-pub(super) use super::refusals::{cannot_examine, not_server_user, owners_differ, quote};
 pub(super) use super::resolve::{Unreadable, resolve_missing_ok};
 use super::resolve::{is_missing, looped, missing_permissions, unreadable};
 use super::{PROJECT_DB_NAME, VECTOR_DIR};
@@ -60,7 +62,9 @@ pub(super) fn archive_of(base: &Path) -> Option<PathBuf> {
     Some(base.parent()?.join("archive"))
 }
 
-/// The result of one check. A check that is missing from a list was not determined.
+/// The result of one check. A check that is missing from a list was not determined. A refusal
+/// does not say what was written: the caller adds that with [`nothing_written`] or
+/// [`after_cleanup`].
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) struct Guard {
     pub name: &'static str,

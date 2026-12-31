@@ -43,3 +43,49 @@ Unimatrix entries consulted: #6537, #6521, #6531, #6536, #6020, #6263
 ## Knowledge Stewardship
 - Queried: mcp__unimatrix__context_briefing -- #6537 and #6263 applied; ADRs #6521, #6531, #6536 and #6020 read
 - Stored: entry #6541 "Path checks that must hold for missing link targets: resolve component by component, and print hostile names with $'...'" via context_store
+
+# Update: D-095 to D-098
+
+This replaces issues 1 to 3 above. The departures are accepted (D-097). Only `guards.rs`, `refusals.rs` and their test files changed. Not committed.
+
+- **D-095:** if a linked `unimatrix.db` leads to a file inside the store directory and the `chown -hR` is printed, the text no longer mentions the link. Outside, it still says that the command does not change the target.
+- **D-096:** no refusal says "nothing was written" any more. The caller adds what is true, see below.
+- **D-098:** `repair` accepts only directories in `<HOME>/<name of the base>` and `<HOME>/archive`, and only if that path is not itself a link. With a linked base or archive nothing behind it gets a command, also no `chown -hR`; `owners_differ` then says "because the store base is a link".
+
+Tests: `cargo test -p unimatrix-server --lib snapshot::guards`: 31 passed, 0 failed (3 new, 3 extended).
+
+## Interface for C2 (D-096)
+
+```rust
+guards::nothing_written(error: &str) -> String                 // adds "nothing was written"
+guards::after_cleanup(error: &str, partial: &Path) -> String   // adds what became of `.partial`
+```
+
+| Failure | Call |
+|---|---|
+| Refusal in the plan, real run or dry run: the error on stderr | `nothing_written(refusal)` |
+| After this run created `.partial`, up to the rename, including checks 2 and 3 | `let e = created.undo(cause)`, then `after_cleanup(&e.to_string(), &archive.partial)` |
+| In `reserve`, before this run holds `.partial` | `created.undo(cause)` only: the directory can belong to another run, and `archive` may have been created |
+| After the rename | Neither; the texts of `slug-mode.md` apply |
+
+- `after_cleanup` looks at the disk after `undo`: "the unfinished snapshot '<path>' was removed", "... is left at '<path>'", or "it is not known whether ...". What could not be removed is already in the text of `undo`.
+- `build` must tell the caller whether `reserve` succeeded.
+- `nothing_written` adds nothing if the text already ends that way, as the error of `StateOwner::assume` does. Do not put the sentence into a `Guard`.
+- The dry-run plan prints `Guard::refusal` as it is; its header already says that nothing was written.
+
+## Notes
+
+1. Reading of "at its configured path" (D-098): a link above both directories, such as `/home` -> `/usr/home`, is followed; only a link at the base or at `archive` itself removes the limit. A strict comparison as text would give no repair at all for such a `HOME`.
+2. Operators whose `.unimatrix` is a link to another disk now get the path and the system error, without a command.
+3. For the architect: ADR #6537, `ARCHITECTURE.md` (sample text, "Refusal text with a remedy"), `pseudocode/store-protection.md` and `test-plan/store-protection.md` ("a base that is itself a link to another disk" is listed as `Some`) still describe D-089 without D-098, and "nothing was written; to repair it, run" as one line. It is now "to repair it, run", with the outcome as the last line.
+
+Stored in this update: nothing, the changes follow decisions of this feature.
+
+# Update: check against ADR #6542
+
+- `repair`: correct since the D-098 change. The limits are `<resolved HOME>/<name of the base>` and `<resolved HOME>/archive`, each only if it is not a link. This confirms note 1 above.
+- `owners_differ`: "outside the store base" was already printed only for a base that is no link. The other text gave the linked base as the reason for the store's location, which is wrong if the store is itself a link. It is now "the store is at '<path>'; no command is given, because the store base is a link".
+- Test cases: `test_repair_does_not_follow_a_linked_base_or_archive` (texts and `repair`, now also a linked store in a linked base), `test_check_accepts_a_base_on_another_disk`, `test_no_command_behind_a_linked_archive` (through `check`).
+- `cargo test -p unimatrix-server --lib snapshot::`: 91 passed, 0 failed (31 of C3).
+
+Unimatrix entries consulted: #6542

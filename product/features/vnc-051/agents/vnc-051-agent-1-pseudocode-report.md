@@ -43,6 +43,26 @@ For the tester and developer: `local VOL="$SNAP_VOL"` must not be set in the gat
 
 Nothing was built or run except that one-line bash check.
 
+## Update for D-095 to D-098, and for C2
+
+| Item | Change |
+|---|---|
+| D-095 | `store-protection.md`: the sentence about a linked `unimatrix.db` only if its target is outside the repaired store directory |
+| D-096 | `store-protection.md`: no refusal says "nothing was written"; `nothing_written`, `after_cleanup`. `slug-mode.md`: which one applies to which failure; `reserve` is called by `execute`, not `build`, so `execute` knows whether `.partial` is this run's |
+| D-097 | `store-protection.md`, `OVERVIEW.md`: `resolve.rs`, `refusals.rs`; refusal for unresolvable targets; only the missing permissions are named; `bash -c` in tests |
+| D-098 | `store-protection.md`: `repair` limits; also `docs.md`, `server-user.md`. ADR-002 is #6542 |
+| One path form | `slug-mode.md`, `files.md`: `execute` resolves `HOME` once and builds `ArchivePaths` from it; everything is recorded in that form. The printed path keeps `HOME` as written |
+| Quoting | `files.md`: `undo` prints paths with `guards::quote` |
+
+For the leader:
+1. `Created::undo` in `snapshot/files.rs` still prints `'{}'` with `path.display()`. The C2 or C4 developer has to change it to `guards::quote`.
+2. `cli-dispatch.md` keeps "nothing was written" in the `--out` "already exists" text, as existing local-mode refusals do. `ensure_data_directory` runs before it and may have created the hash directory. D-096 names C3 only, so I left it.
+3. `test-plan/docs.md`, the brief and SPECIFICATION.md may still describe the limit without D-098 (agent 9, follow-ups 3 and 4); not mine.
+
+The pseudocode was compared with the code of C3 and C4 by reading. Nothing was built or run.
+
+Unimatrix entries consulted for this update: #6542
+
 ## Knowledge Stewardship
 - Queried: mcp__unimatrix__context_briefing -- 10 entries; useful: #6526, #6498, #6438. `context_search` for patterns: #6435, #6506 and the umask and ownership entries
 - Unimatrix entries consulted: #6020, #6521, #6537, #6531, #6526, #6527, #6536, #6529, #6506, #6498, #6435; superseded #6533 and #6534 in the first pass

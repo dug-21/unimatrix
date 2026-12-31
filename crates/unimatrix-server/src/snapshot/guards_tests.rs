@@ -75,6 +75,8 @@ impl Home {
     fn check_as(&self, caller_refused: bool) -> Vec<Guard> {
         let before = tree(self.tmp.path());
         let guards = check(&self.paths, &self.base, self.owner(), caller_refused);
+        // The same check runs after something was written (D-096).
+        assert!(!format!("{guards:?}").contains("written"), "{guards:?}");
         assert_eq!(tree(self.tmp.path()), before, "the check only reads");
         guards
     }
@@ -324,13 +326,36 @@ fn test_check_accepts_a_base_on_another_disk() {
     fs::rename(&home.base, &real).unwrap();
     symlink(&real, &home.base).unwrap();
     home.accepted();
-    // An unreadable store there gets a repair, but not for the container: it is not in HOME.
-    set_mode(&real.join("beta"), 0);
-    let text = home.refused(STORE_PROTECTION, "chmod u+rx");
-    assert!(
-        text.contains(&quote(&real.join("beta"))) && !text.contains("docker"),
-        "{text}"
+    // Refused, but D-098: no command for what is behind a linked base.
+    let beta = real.join("beta");
+    set_mode(&beta, 0);
+    let text = home.refused(
+        STORE_PROTECTION,
+        &format!("cannot examine {}: Permission denied", quote(&beta)),
     );
+    assert_no_command(&text);
+}
+
+/// D-098: a linked archive is refused, and must not widen where commands are printed.
+#[test]
+fn test_no_command_behind_a_linked_archive() {
+    let home = Home::new();
+    let system = home.outside("system");
+    let private = system.join("private");
+    fs::create_dir(&private).unwrap();
+    symlink(&system, &home.paths.archive).unwrap();
+    symlink(&private, home.store("gamma")).unwrap();
+    set_mode(&private, 0);
+    let text = home.refused(
+        STORE_PROTECTION,
+        &format!("cannot examine {}: Permission denied", quote(&private)),
+    );
+    assert!(text.contains("is a link"), "{text}");
+    assert_no_command(&text);
+    // The store base is not a link, so its own directories still get one.
+    set_mode(&home.store("beta"), 0);
+    let beta = quote(&home.store("beta"));
+    home.refused(STORE_PROTECTION, &format!("chmod u+rx {beta}"));
 }
 
 #[test]
@@ -699,7 +724,6 @@ fn test_unreadable_directories_are_refused_with_a_repair_that_works() {
             assert!(
                 text.contains("permission denied")
                     && text.contains(&format!("uid {}", home.owner().uid()))
-                    && text.contains("nothing was written")
                     && text.contains(&format!("chmod u+rx {}", quote(&dir)))
                     && !text.contains("project register"),
                 "{text}"
@@ -737,7 +761,6 @@ fn test_no_command_for_a_directory_outside_the_base() {
                 STORE_PROTECTION,
                 &format!("cannot examine {}: Permission denied", quote(&outside)),
             );
-            assert!(text.contains("nothing was written"), "{text}");
             assert_no_command(&text);
         }
     }

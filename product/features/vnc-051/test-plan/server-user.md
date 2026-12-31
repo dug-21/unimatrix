@@ -29,8 +29,10 @@ Note: FR-16 refuses only *root* when the owners differ and the caller owns the d
 - `NotServerUser`: names the required uid.
 - `OwnersDiffer`: both owners, `chown -hR <base uid>:<gid> '<store directory>'` in both forms, path resolved.
 - Base owned by root: no `chown`; suggests running without `-u 0` (D-068).
-- Linked `unimatrix.db`: also names the target; no command contains the target.
+- Linked `unimatrix.db` with a target **outside** the store directory: also names the target and says that the command does not change it; no command contains the target (D-068).
+- Linked `unimatrix.db` with a target **inside** the same store directory: no such statement, because `chown -hR` reaches the file (D-095). Proof in the image: S-08 (e).
 - Store directory is a link to a directory outside the store base and `archive`: both owners, no `chown` (D-089). Twin: link to a directory inside the base: `chown -hR` with the resolved path. Image: S-08 (d).
+- Store base is a link (D-098): both owners, no `chown`. The text does not say that the store is outside the store base, unless it is; it must be true, as in D-095.
 
 ## `assume` in a child process (R-05.3, .6)
 

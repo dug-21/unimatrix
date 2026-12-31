@@ -51,6 +51,65 @@ fn test_repair_is_limited_to_base_and_archive() {
     assert_eq!(repair(&home.base, &home.base, ""), None);
 }
 
+/// D-098: the base and the archive count only where they are configured, and not as links.
+#[test]
+fn test_repair_does_not_follow_a_linked_base_or_archive() {
+    let command = |home: &Home, dir: &Path| repair(dir, &home.base, "chmod u+rx");
+    // Also when the link leads to another place in HOME.
+    for target in ["../disk", "stores"] {
+        let home = Home::with_archive();
+        let real = home.root.join(target);
+        fs::rename(&home.base, &real).unwrap();
+        symlink(&real, &home.base).unwrap();
+        for dir in [&home.base, &real, &home.store("beta"), &real.join("beta")] {
+            assert_eq!(command(&home, dir), None, "{dir:?}");
+        }
+        assert!(command(&home, &home.paths.slug_dir).is_some());
+
+        let root = StateOwner::of_path(Path::new("/")).unwrap();
+        let store = SlugStorePaths {
+            db_path: home.store("beta").join("unimatrix.db"),
+            vector_dir: home.store("beta").join("vector"),
+            base: home.base.clone(),
+            slug: ProjectSlug::try_from("beta").unwrap(),
+        };
+        let text = owners_differ(root, home.owner(), &store);
+        let at = |dir: &Path| {
+            let dir = quote(&fs::canonicalize(dir).unwrap());
+            format!("the store is at {dir}; no command is given, because the store base is a link")
+        };
+        assert!(text.contains(&at(&real.join("beta"))), "{text}");
+        assert!(!text.contains("outside"), "{text}");
+        assert_no_command(&text);
+        // Also true if the store is a link that leads out of the linked base.
+        let elsewhere = home.outside("elsewhere");
+        fs::remove_dir_all(real.join("beta")).unwrap();
+        symlink(&elsewhere, real.join("beta")).unwrap();
+        let text = owners_differ(root, home.owner(), &store);
+        assert!(text.contains(&at(&elsewhere)), "{text}");
+        assert_no_command(&text);
+
+        let home = Home::with_archive();
+        let real = home.root.join(target);
+        fs::rename(&home.paths.archive, &real).unwrap();
+        symlink(&real, &home.paths.archive).unwrap();
+        for dir in [&home.paths.archive, &real, &home.paths.slug_dir] {
+            assert_eq!(command(&home, dir), None, "{dir:?}");
+        }
+        assert!(command(&home, &home.store("beta")).is_some());
+    }
+    // A link above both is part of where HOME is, not a link of the base.
+    let home = Home::with_archive();
+    let link = home.root.parent().unwrap().join("home-link");
+    symlink(&home.root, &link).unwrap();
+    let text = repair(
+        &link.join(".unimatrix/beta"),
+        &link.join(".unimatrix"),
+        "chmod u+rx",
+    );
+    assert!(text.unwrap().contains(&quote(&home.store("beta"))));
+}
+
 #[test]
 fn test_commands_for_every_owner_and_mode() {
     let home = Home::new();
@@ -184,6 +243,27 @@ fn test_caller_refusals_name_the_users() {
     let text = owners_differ(me, root, &store("beta"));
     assert!(text.contains(&format!("{link}; check")), "{text}");
 
+    // D-095: the command reaches a target in the store directory.
+    let acme = home.store("acme");
+    fs::rename(acme.join("unimatrix.db"), acme.join("real.db")).unwrap();
+    symlink("real.db", acme.join("unimatrix.db")).unwrap();
+    let text = owners_differ(root, me, &store("acme"));
+    assert!(text.contains("sudo chown -hR"), "{text}");
+    assert!(
+        !text.contains("does not change") && !text.contains("is a link"),
+        "{text}"
+    );
+    // A sibling whose name starts the same is not in the store directory.
+    fs::create_dir(home.store("acme2")).unwrap();
+    fs::rename(acme.join("real.db"), home.store("acme2").join("real.db")).unwrap();
+    fs::remove_file(acme.join("unimatrix.db")).unwrap();
+    symlink("../acme2/real.db", acme.join("unimatrix.db")).unwrap();
+    let text = owners_differ(root, me, &store("acme"));
+    assert!(
+        text.contains("which this command does not change"),
+        "{text}"
+    );
+
     // The store leads outside the base: both owners, but no command.
     symlink(&disk, home.store("gamma")).unwrap();
     let text = owners_differ(root, me, &store("gamma"));
@@ -213,4 +293,39 @@ fn test_cannot_examine_home_names_the_permission() {
         "{text}"
     );
     assert_no_command(&text);
+}
+
+/// D-096, with the cleanup that slug mode uses.
+#[test]
+fn test_outcome_says_what_the_cleanup_did() {
+    use crate::snapshot::files::Created;
+
+    assert_eq!(nothing_written("cause"), "cause\n  nothing was written");
+    let once = "cause; nothing was written";
+    assert_eq!(nothing_written(once), once, "not said twice");
+
+    let home = Home::with_archive();
+    let partial = &home.paths.partial;
+    let run = |leftover: bool| {
+        let mut created = Created::new();
+        created.dir(partial).unwrap();
+        if leftover {
+            fs::write(partial.join("foreign"), "").unwrap();
+        }
+        let error = created.undo("cause".into()).to_string();
+        after_cleanup(&error, partial)
+    };
+    let path = quote(partial);
+    assert_eq!(
+        run(false),
+        format!("cause\n  the unfinished snapshot {path} was removed")
+    );
+    let text = run(true);
+    assert!(partial.exists());
+    assert!(text.starts_with("cause\n  cannot remove"), "{text}");
+    assert!(text.ends_with(&format!("is left at {path}")), "{text}");
+
+    set_mode(&home.paths.slug_dir, 0o600);
+    let text = after_cleanup("cause", partial);
+    assert!(text.contains("it is not known whether"), "{text}");
 }

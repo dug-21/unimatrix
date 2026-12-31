@@ -1,6 +1,6 @@
 # vnc-051 Test Plan Overview
 
-Sources: RISK-TEST-STRATEGY.md (R-01 to R-21, B-01 to B-12), ACCEPTANCE-MAP.md (AC-01 to AC-50), DECISIONS.md up to D-094, ADRs #6521, #6537, #6531, #6526, #6527, #6536, #6529. "R-05.9" means scenario 9 of R-05. Test names are proposals; the assertions bind.
+Sources: RISK-TEST-STRATEGY.md (R-01 to R-21, B-01 to B-12), ACCEPTANCE-MAP.md (AC-01 to AC-50), DECISIONS.md up to D-098, ADRs #6521, #6542, #6531, #6526, #6527, #6536, #6529. "R-05.9" means scenario 9 of R-05. Test names are proposals; the assertions bind.
 
 ## Strategy
 
@@ -61,7 +61,7 @@ Other uses of the same root helper: small tmpfs (AC-42, R-12.5) and read-only mo
 | R-10 | Medium | index-copy | Source replaced during the copy, with short `RetryPolicy` |
 | R-11 | Medium | index-copy | Read error against write error, both modes |
 | R-12 | High | slug-mode, index-copy | Exact limit; small tmpfs; one copy during a retry |
-| R-13 | Medium | store-protection, container-proof | Printed repair is executed, then the snapshot succeeds; no command outside the store base and `archive` (D-089) |
+| R-13 | Medium | store-protection, container-proof | Printed repair is executed, then the snapshot succeeds; no command outside the store base and `archive`, or behind one that is a link (D-089, D-098) |
 | R-14 | Medium | cli-dispatch | Slug-only checks absent in local mode |
 | R-15 | High | dangling-link-error, saved-index-check, slug-resolution | Pure moves with unchanged tests; store state matrix for `export`/`import` |
 | R-16 | Medium | slug-resolution, slug-mode | Marker rows; `--project-dir` variants; `HOME` variants |

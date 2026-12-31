@@ -1,8 +1,15 @@
-# C3 store-protection: `snapshot/guards.rs`
+# C3 store-protection: `snapshot/guards.rs`, `resolve.rs`, `refusals.rs`
 
 ## Purpose
 
-The one read-only check that keeps slug snapshots out of every store (ADR-002, #6537), and all refusal texts of slug mode. It runs in the plan, after `.partial` exists, and before the rename.
+The one read-only check that keeps slug snapshots out of every store (ADR-002, #6542), and all refusal texts of slug mode. It runs in the plan, after `.partial` exists, and before the rename.
+
+| File (D-097) | Content |
+|---|---|
+| `snapshot/guards.rs` | `ArchivePaths`, `Guard`, guard names, `check`; re-exports what C2 needs from the other two, so C2 writes `guards::...` |
+| `snapshot/resolve.rs` | `Unreadable`, `resolve_missing_ok`, `missing_permissions` |
+| `snapshot/refusals.rs` | `quote`, `repair`, refusal texts, `nothing_written`, `after_cleanup` |
+| `guards_tests.rs`, `refusals_tests.rs` | tests |
 
 ## Types
 
@@ -68,7 +75,7 @@ pub(super) fn check(paths: &ArchivePaths, base: &Path, owner: StateOwner, caller
 level(dir, parent) for archive (parent home), then slug_dir (parent archive):
     lstat(dir):
         NotFound         -> Missing
-        PermissionDenied -> rule 3: refuse(cannot_use(parent, "search")), or nothing if caller_refused; stop
+        PermissionDenied -> rule 3: refuse(cannot_use(parent, "search", ..)), or nothing if caller_refused; stop
         other error      -> refuse(path and system error); stop
         symlink or not a directory -> refuse("'<dir>' is a link / not a directory; ... use a bind mount to put the
                                        archive on another disk"); stop      // do not look through it
@@ -81,18 +88,22 @@ stop: slug_dir is not examined. If it was for permissions, store_rules do not ru
 needs = the directory in which this run must create an entry:
         slug_dir if Present, else archive if Present, else home
 if !caller_refused and no level stopped:         // rule 3; access() answers for the current user, who is the server's user here
-    access(needs, W_OK | X_OK)       == EACCES -> refuse(cannot_use(needs, "write to and search"))
-    for dir in [home, archive, slug_dir] as far as Present, not refused above:
-        access(dir, R_OK)            == EACCES -> refuse(cannot_use(dir, "read"))
+    for (dir, wanted) in needs: R_OK | W_OK | X_OK, then every other present one of home, archive, slug_dir: R_OK:
+        missing_permissions(dir, wanted) is Some(missing) -> refuse(cannot_use(dir, missing, ..))
+
+missing_permissions(dir, wanted) -> Option<String>:      // access() for each flag; only the missing ones, in words:
+                                                         // "read", "write to", "search", joined as "read, write to and search"
 ```
 
-Only `EACCES` counts: a read-only filesystem is no guard. One refusal per directory; combine the missing permissions.
+Only `EACCES` counts: a read-only filesystem is no guard. One refusal per directory. It names exactly the missing permissions (D-097).
 
 ### `store_rules` (rules 4 to 7)
 
 ```
 targets = [partial, finished] resolved with resolve_missing_ok
-    // their parents were judged by archive_rules; if resolving fails there, skip store_rules: see `stop` above
+    // resolving fails: the store rules do not run and STORE_PROTECTION is not determined. The reason is a refusal
+    // (cannot_examine) unless rule 3 already reported that permission, the caller was refused, or store protection
+    // is refused already. So a path that cannot be verified never passes (D-097, D-076).
 marks   = (dev, ino) of archive and slug_dir, as far as they are real directories
 rule 4a: lstat(archive/unimatrix.db) or lstat(slug_dir/unimatrix.db) exists -> refuse("holds a project database")
 
@@ -141,15 +152,15 @@ Notes:
 ```
 pub(super) fn repair(dir: &Path, base: &Path, commands: &str) -> Option<String>:
     // commands: one command per line without the path, e.g. "chown -h 65532:65532\nchmod u+rx"
-    home = base.parent()?; archive = home/archive                       // ADR-001
-    dir, base, archive, home = each resolved with resolve_missing_ok;  any failure for dir -> None
-    if commands is empty or dir == home -> None
-    if !(dir.starts_with(base) or dir.starts_with(archive)) -> None     // D-089: a link can lead to a system directory
+    dir  = resolve_missing_ok(dir);  home = resolve_missing_ok(base.parent()?);  a failure or a loop -> None
+    limits = [home/<file name of base>, home/archive]                   // links resolved in HOME, not in the last component
+    if commands is empty -> None
+    if no limit has dir.starts_with(limit) and lstat(limit) exists and is not a link -> None
+        // D-089, D-098: a link can lead to a system directory, so a linked base or archive is no limit at all
     for each command line c:
         "    on this host:       sudo {c} {quote(dir)}"
-    if dir is under home:
-        for each c: "    for a container:    docker run --rm -v <mount>:{home} busybox {c} {quote(dir)}"
-        "  <mount> is the volume name or host path behind {home}, see docs/client-setup.md"
+    for each c: "    for a container:    docker run --rm -v <mount>:{home} busybox {c} {quote(dir)}"
+    "  <mount> is the volume name or host path behind {home}, see docs/client-setup.md"
 
 commands_for(dir, owner, need) -> String:        // [internal] need: Examine 0o500, Use 0o700, OthersWrite
     meta = metadata(dir); Err -> "" (no commands)
@@ -160,25 +171,43 @@ commands_for(dir, owner, need) -> String:        // [internal] need: Examine 0o5
     OthersWrite: if mode & 0o022 != 0:     "chmod go-w"
 ```
 
-**Every** command in a refusal goes through `repair`, also the `chown -hR` for different owners. No other function writes `chown` or `chmod`. On `None` the text has no command and no "to repair it, run"; it ends after the cause. `repair` compares the resolved path, so a store or `vector` that is a link to a directory outside gets no command, while a link to another directory inside the base does.
+**Every** command in a refusal goes through `repair`, also the `chown -hR` for different owners. No other function writes `chown` or `chmod`. On `None` the text has no command and no "to repair it, run"; it ends after the cause. `repair` compares the resolved path, so a store or `vector` that is a link to a directory outside gets no command, while a link to another directory inside the base does. If the base or `archive` is itself a link, nothing behind it gets a command, also no `chown -hR`; `HOME` never does. `$'...'` needs bash, zsh, ksh or busybox, so tests run host commands with `bash -c` (D-097).
+
+No refusal text says "nothing was written", because the same check runs before and after this run creates something (D-096). The caller adds the outcome as the last line:
+
+```
+pub(super) fn nothing_written(error: &str) -> String:
+    error already ends with "nothing was written" (StateOwner::assume) -> error unchanged
+    else "{error}\n  nothing was written"
+
+pub(super) fn after_cleanup(error: &str, partial: &Path) -> String:     // after `undo`, only if this run created `partial`
+    lstat(partial): NotFound -> "{error}\n  the unfinished snapshot {quote(partial)} was removed"
+                    Ok       -> "{error}\n  the unfinished snapshot is left at {quote(partial)}"
+                    Err(e)   -> "{error}\n  it is not known whether the unfinished snapshot is left at {quote(partial)}: {e}"
+```
+
+Which one applies where: `slug-mode.md`, "Failures and what was written".
 
 | Function | Text |
 |---|---|
-| `cannot_examine(u, base, owner)` | Permission denied: "cannot examine '<dir>' for links into the archive: permission denied", "every directory in '<base>' must be readable by the server's user (uid N)", "nothing was written; to repair it, run" + `repair` with `commands_for(Examine)`. `None`: only "cannot examine '<dir>': <system error>" and "nothing was written" (for `HOME` also the missing permission). Any other error: "cannot examine '<path>': <system error>", no repair. Never `project register` |
-| `cannot_use(dir, what)` | "the server's user (uid N) cannot <what> '<dir>'" + `repair` with `commands_for(Use)`; `None` for `HOME` (D-059, D-083) |
-| `others_can_write(dir)` | "others can write to '<dir>' (mode, owner), so they could replace snapshots" + `repair` with `commands_for(OthersWrite)` |
-| `not_server_user(required, euid)` | "this command must run as the server's user (uid R) or as root, not as uid E; nothing was written" |
-| `owners_differ(database, base, store)` | "'<db>' belongs to uid D, but the store base '<base>' to uid B; nothing was written", then see below |
+| `cannot_examine(u, base, owner)` | Permission denied: "cannot examine '<dir>' for links into the archive: permission denied", "every directory in '<base>' must be readable by the server's user (uid N)", "to repair it, run" + `repair` with `commands_for(Examine)`. `None`: only "cannot examine '<dir>': <system error>" (for `HOME` also the missing permission). Any other error: "cannot examine '<path>': <system error>", no repair. Never `project register` |
+| `cannot_use(dir, what, base, owner)` | "the server's user (uid N) cannot <what> '<dir>'" + `repair` with `commands_for(Use)`; `None` for `HOME` (D-059, D-083) |
+| `others_can_write(dir, meta, base, owner)` | "others can write to '<dir>' (mode, owner), so they could replace snapshots" + `repair` with `commands_for(OthersWrite)` |
+| `not_server_user(required, euid)` | "this command must run as the server's user (uid R) or as root, not as uid E" |
+| `owners_differ(database, base, store)` | "'<db>' belongs to uid D, but the store base '<base>' to uid B", then see below |
 
-`owners_differ` (D-064, D-068, D-089):
+`owners_differ` (D-064, D-068, D-089, D-095, D-098):
 
 ```
 if base.uid == 0: "run the command as the owner of the database (uid D), without `-u 0`"     // no chown
 else: match repair(store directory, base, "chown -hR {base.uid}:{base.gid}"):
-          Some(text) -> text
-          None       -> "the store is at '<resolved store directory>', outside the store base"     // link that leads outside
-if unimatrix.db is a link: "'<db>' is a link to '<resolved target>', which this command does not change; check its owner too"
-      (without a command for the target; without "which this command does not change" if no command is printed)
+          Some(text) -> "to repair it, run" + text; repaired = resolved store directory
+          None       -> "the store is at '<resolved store directory>'" +
+                        (base is a link: ", because the store base is a link"; else ", outside the store base")
+if unimatrix.db is a link, and not (repaired and its resolved target is inside `repaired`):
+                                                    // inside: the chown -hR changes the target too, so nothing to add (D-095)
+      "'<db>' is a link to '<resolved target>'" + (repaired: ", which this command does not change") + "; check its owner too"
+      // never a command for the target
 ```
 
 Paths are printed resolved, because `chown -h` changes only a link. No text suggests deleting anything.
@@ -196,7 +225,11 @@ Paths are printed resolved, because `chown -h` changes only a link. No text sugg
 - Temporary files appearing and vanishing in a store during the check: no refusal.
 - Printed host commands executed for names with spaces, `'` and a newline; the next check passes (R-13).
 - Repair limit (D-089): unreadable `vector` that links to a directory outside: path and system error, no `chown`, `chmod`, `sudo` or `docker run`; the same directory inside the base: command with the resolved path; store directory that links outside with different owners: both owners, no `chown -hR`; link into a sibling such as `<home>/.unimatrix-old` counts as outside.
+- D-098: base or `archive` that is itself a link: `repair` gives `None` for everything behind it; `owners_differ` says "because the store base is a link". `HOME` reached through a link: still `Some`.
+- D-095: linked `unimatrix.db` with the target inside the store directory: `chown -hR`, no sentence about the link; target outside: the sentence.
+- D-096: no refusal contains "nothing was written". `nothing_written` does not repeat it; `after_cleanup` with `.partial` gone, left, and not examinable.
+- Target path that cannot be resolved (link loop at the final path, I/O error): refused (D-097).
 - `caller_refused = true` with `geteuid() == owner.uid()` and an unusable archive: no "archive permissions" in the list; other refusals still there. `false`: refused under that name.
 - `commands_for` table: own/foreign/root owner, with and without missing bits.
 
-Size: under 400 lines. If the texts push it over, move them to `snapshot/refusals.rs`; production and test files stay within #6020.
+Size: each production file under 450 lines; test files within #6020.
