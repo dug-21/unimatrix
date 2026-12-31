@@ -1,0 +1,38 @@
+# Test Plan: C10 dangling-link-error (GH #1204)
+
+Files: `unimatrix-engine/src/state_dirs.rs` tests, CLI in `tests/snapshot_slug_cli.rs`. Risk: R-15 (High). ACs: 20, 40. B-10.
+
+## `missing_link_target` (unit)
+
+| Path | Result |
+|---|---|
+| Missing; real directory; valid link; link to a file | `None` |
+| Dangling link, absolute and relative; chain that ends in a missing target | `Some`, text names the path and says that the target is missing |
+| Link loop | Not reported as a missing target |
+
+The error kind equals the kind that `create` returned before the change. Read it from the old code first and assert it as a constant.
+
+## `ensure_data_directory` is otherwise unchanged (AC-40, R-15.1)
+
+One test with four states of `vector`; result, created entries and modes are compared with the values before the change:
+
+| `vector` | Result |
+|---|---|
+| Real directory | `Ok`, mode corrected as before |
+| Link to a directory | `Ok`, link stays a link |
+| Missing | `Ok`, created 0700 |
+| Dangling link | `Err` as before; only the text is new; target not created |
+
+The four existing tests in the file pass without a change. A dangling data directory (not `vector`) gives the new text too.
+
+## CLI (AC-20, B-10)
+
+| Command | Store with the dangling `vector` |
+|---|---|
+| `export`, `health` | Hash store |
+| `snapshot --out <path>` | Hash store; nothing at `<path>`, no `vector/` beside it |
+| `snapshot --slug <slug>`, both forms | Slug store; tree equal; not read as "no index" |
+
+Each: exit 1, link path and "target" with "missing" in stderr. Success twin: create the target, run again.
+
+Server start: `serve` with a dangling `vector` fails as before with the new text (`tests/state_dir_boot_warnings.rs` has the pattern for a boot that stops early).

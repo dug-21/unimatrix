@@ -41,9 +41,9 @@ Both modes share file creation, the index copy and check, the database copy and 
 `plan()` only reads. `--dry-run` stops after it.
 
 1. **Resolve.** `resolve_paths`, then `find_slug_store`: slug validation, then the existence gate. If this refuses, the later steps do not run. The dry run then prints the refusal and shows what cannot be determined as "not determined" (AC-04, AC-05). If permissions prevent the look at `unimatrix.db`, that is not "missing" (D-048): of the later steps, only the caller check still runs. If it passes, the refusal names the directory at fault and its repair, not `project register`. A plain file where a directory should be is "no store found", as today. Any other error, such as a link loop, is refused with the path and the system error, without a repair (D-057).
-2. **Caller (D-039).** `check_caller` with the owner of `unimatrix.db`, or of its target if it is a link (D-055). Root switches to that user, and is refused if the store base has another owner. A caller that is neither root nor the owner is refused. If the owners of the database and the base differ, both refusals name both and print the repair `chown -hR` (D-064). If step 1 could not look at the database, the owner of the store base stands in for the owner (ADR-003). Root switches to that user and is still refused (D-065). A caller that is neither root nor that owner gets the caller refusal, and the dry run shows "slug and store" as "not determined". Everything after the caller check is "not determined" in both cases. If the caller cannot look at the store base either, no other owner is inferred (D-070): no caller check, no switch, also for root. The refusal then gives the path and the system error, without a repair, because the server's user is unknown.
+2. **Caller (D-039).** `check_caller` with the owner of `unimatrix.db`, or of its target if it is a link (D-055). Root switches to that user, and is refused if the store base has another owner. A caller that is neither root nor the owner is refused. If the owners of the database and the base differ, both refusals name both and print the repair `chown -hR` (D-064), within the limit of D-089 (see "Store protection"). If step 1 could not look at the database, the owner of the store base stands in for the owner (ADR-003). Root switches to that user and is still refused (D-065). A caller that is neither root nor that owner gets the caller refusal, and the dry run shows "slug and store" as "not determined". Everything after the caller check is "not determined" in both cases. If the caller cannot look at the store base either, no other owner is inferred (D-070): no caller check, no switch, also for root. The refusal then gives the path and the system error, without a repair, because the server's user is unknown.
 3. **Source.** The store's `vector` must not be a dangling link (AC-20). The index files must be regular files, and their metadata must not name a file elsewhere. This reads directory entries and the metadata text, not the database, so the dry run reports it too (D-031). In slug mode, a directory that cannot be read gets the refusal with the repair; an index file that cannot be read is damage (AC-12).
-4. **Paths and guards.** Compute `ArchivePaths`, run `guards::check`. Steps 2 to 5 add their results to the plan's guard list and do not stop at the first refusal, so the dry run can print all of them.
+4. **Paths and guards.** Compute `ArchivePaths`, run `guards::check`. Steps 2 to 5 add their results to the plan's guard list and do not stop at the first refusal, so the dry run can print all of them. One exception: if step 2 refused the caller, `check` skips the permission checks (rule 3 of ADR-002), because `access` would answer for the wrong user. The dry run shows them as "not determined"; the first refusal is still the caller's, and the exit code does not change (D-090).
 5. **Free space (D-038, D-042).** Refuse if the filesystem of the nearest existing directory among `archive/<slug>`, `archive` and `HOME` has less free space than the source database, its WAL and the index files take, or if the free space cannot be determined (D-061). The dry run shows "not determined" if step 4 refused the archive path itself.
 
 `execute(plan)`:
@@ -94,9 +94,11 @@ Changes in local mode are exactly AC-12 to AC-20 and AC-27. Anything else is a r
 
 **Others can write (D-041, D-046).** A sticky bit is no exemption. A POSIX ACL that lets another user write shows up in the group bits. Directories the command creates are 0700 and always pass. The rule covers `archive/<slug>` because the snapshots are in it: whoever can write there can replace them.
 
-**The server's user cannot use the archive (D-050, D-059, D-062, D-081).** Typical case: `archive` made by root on the host, mode 0755. It passes the rule above, because root is trusted, but the server's user cannot create `archive/<slug>`. If the server's user can use an existing `archive/<slug>`, a root-owned `archive` that it can read is fine. In the same way, a `HOME` without write permission is refused only if `archive` must be created. A read-only filesystem is not a guard: it fails in the real run, and the dry run says that it does not check whether the target is writable (D-052).
+**The server's user cannot use the archive (D-050, D-059, D-062, D-081).** Typical case: `archive` made by root on the host, mode 0755. It passes the rule above, because root is trusted, but the server's user cannot create `archive/<slug>`. If the server's user can use an existing `archive/<slug>`, a root-owned `archive` that it can read is fine. In the same way, a `HOME` without write permission is refused only if `archive` must be created. These checks are a guard of their own, "archive permissions", and are skipped after a refused caller (D-090). A read-only filesystem is not a guard: it fails in the real run, and the dry run says that it does not check whether the target is writable (D-052).
 
-**Refusal text with a remedy (D-036, D-041, D-048, D-050).** The error names the directory at fault, which can be the target of a link, and the repair for that one directory, not recursive. The exception is the repair for different owners. Paths are printed resolved, because `chown -h` and `chown -hR` change only the link itself when they are given one (checked with busybox). The command changes nothing itself and never suggests deleting anything.
+**Refusal text with a remedy (D-036, D-041, D-048, D-050, D-089).** The error names the directory at fault, which can be the target of a link. A repair command is printed only if that directory, with links resolved, is the store base or `archive`, or lies under one of them. Elsewhere the error gives only the path and the system error, because a link in a store can lead to a system directory (D-089). The repair is for that one directory, not recursive. The exception is the repair for different owners, to which the limit applies too: no command if the store directory is a link that leads outside. Paths are printed resolved, because `chown -h` and `chown -hR` change only the link itself when they are given one (checked with busybox). The command changes nothing itself and never suggests deleting anything.
+
+Commands for a directory within that limit:
 
 | Refusal | Directory belongs to the server's user (for D-041: or to root) | Otherwise |
 |---|---|---|
@@ -104,7 +106,7 @@ Changes in local mode are exactly AC-12 to AC-20 and AC-27. Anything else is a r
 | Server's user cannot use `archive` or `archive/<slug>` | `chmod u+rwx <dir>` | `chown -h <uid>:<gid> <dir>` |
 | Server's user cannot read `HOME` (D-059), or cannot write to it and `archive` is missing (D-081) | Names the path and the missing permission, no command | The same |
 | Others can write | `chmod go-w <dir>` | `chown -h <uid>:<gid> <dir>`, then `chmod go-w <dir>` if it has write bits |
-| Owners of database and store base differ (D-064) | Not applicable | `chown -hR <uid>:<gid> <store directory>` with the owner of the base. No command if the base belongs to root: the text then suggests running as the owner of the database, without `-u 0`. If `unimatrix.db` is a link, the text also names its target, which the command does not reach (D-068) |
+| Owners of database and store base differ (D-064) | Not applicable | `chown -hR <uid>:<gid> <store directory>` with the owner of the base. No command if the base belongs to root: the text then suggests running as the owner of the database, without `-u 0`. If `unimatrix.db` is a link, the text also names its target, which the command does not reach (D-068). The docs give this command as the only repair for a root-owned store (D-084) |
 
 If the owner's permission bits are also missing, the `chown` is followed by the `chmod` of the same row.
 
@@ -119,7 +121,7 @@ cannot examine '/data/.unimatrix/c39bdf6073b535c2' for links into the archive: p
   <mount> is the volume name or host path behind /data, see docs/client-setup.md
 ```
 
-The container line is shown only if the directory is under `HOME`, which is the mount point. Tested with image v0.13.2: `health` as root with another `--project-dir` leaves such a directory (owner root, 0700), and the busybox command makes it readable for UID 65532.
+The container line is shown only if the directory is also under `HOME`, which is the mount point. Tested with image v0.13.2: `health` as root with another `--project-dir` leaves such a directory (owner root, 0700), and the busybox command makes it readable for UID 65532.
 
 **Accepted gaps (D-035, recorded in ADR-002):** a store under another base with a link into this archive; a link created between a check and the write that follows it.
 
@@ -166,6 +168,7 @@ Checks:
   ok       vector directory
   ok       index files are regular files
   refused  store protection: '/data/.unimatrix/beta/vector' leads to '/data/archive/acme'
+  ok       archive permissions
   ok       free space: 48 MiB needed, 9.1 GiB available
 Not checked: whether the database can be opened, whether the index is complete,
 whether the target is writable.
@@ -189,11 +192,11 @@ Checked: the existing smoke passes through `gate-run.sh` in the dev container wi
 | Topic | Decision | ADR |
 |---|---|---|
 | Archive location, names, `--project-dir` | Beside the store base; no effect of `--project-dir` | ADR-001 (#6521) |
-| Store protection | One read-only check, run three times; refuse when it cannot look, or when others can write to the archive or the server's user cannot use it | ADR-002 (#6533) |
+| Store protection | One read-only check, run three times; refuse when it cannot look, or when others can write to the archive or the server's user cannot use it | ADR-002 (#6537) |
 | Root | Switch to the owner of the store's database, through a link if it is one | ADR-003 (#6531) |
 | Index | Copy before the database, check like `load`, count searchable entries, keep an unverified index with a warning | ADR-004 (#6526) |
 | Files and publication | `create_new` 0600, list of created paths, sync, rename without replacing | ADR-005 (#6527) |
-| Dry run | The planning phase; slug mode only | ADR-006 (#6534) |
+| Dry run | The planning phase; slug mode only | ADR-006 (#6536) |
 | `VACUUM INTO` and `--out` guards | Updated for both modes | #6529, corrects #6416 |
 
 No new dependencies. `nix` (features `fs`, `user`), `fs2` and `clap` are already in `unimatrix-server`.
@@ -237,10 +240,10 @@ Signatures marked "existing" are in the code today. The others are new.
 | Plan | `struct Plan { resolved: Option<(SlugStorePaths, ArchivePaths)>, index_files: Vec<String>, guards: Vec<Guard> }`; `None` when the slug was refused, or the store is missing or cannot be examined; the dry run prints a guard that is not in the list as "not determined"; `fn plan(..) -> Result<Plan, Box<dyn Error>>`, `Err` only for failures that are no guard, such as a missing `HOME`; `fn execute(plan: Plan, env: &Env) -> Result<PathBuf, Box<dyn Error>>` | `snapshot/slug.rs` |
 | Paths | `pub(super) struct ArchivePaths { archive, slug_dir, partial, finished: PathBuf }` | `snapshot/guards.rs` |
 | Guard result | `pub(super) struct Guard { pub name: &'static str, pub refusal: Option<String> }` | `snapshot/guards.rs` |
-| Store check | `pub(super) fn check(paths: &ArchivePaths, base: &Path, owner: StateOwner) -> Vec<Guard>` | `snapshot/guards.rs` |
+| Store check | `pub(super) fn check(paths: &ArchivePaths, base: &Path, owner: StateOwner, caller_refused: bool) -> Vec<Guard>`; guards "store protection" and "archive permissions" (rule 3), refusals in the order in which they are found. With `caller_refused`, "archive permissions" is not in the list. The flag is the result of `check_caller`, not a comparison of user IDs: root that is refused can have the same ID as the database's owner. The second and third check pass `false` | `snapshot/guards.rs` |
 | Link resolver | `fn resolve_missing_ok(path: &Path) -> Result<Option<PathBuf>, Unreadable>`; `None` is a link loop; `struct Unreadable { dir: PathBuf, error: io::Error }` names the directory that could not be searched or read | `snapshot/guards.rs` |
 | Space needed | `fn bytes_needed(store: &SlugStorePaths, index_files: &[String]) -> io::Result<u64>`; file sizes only, a missing `-wal` counts as 0 | `snapshot/slug.rs` |
-| Repair text | `fn repair(dir: &Path, home: &Path, commands: &str) -> String`; `commands` is the `chown`/`chmod` text for that directory | `snapshot/guards.rs` |
+| Repair text | `fn repair(dir: &Path, base: &Path, commands: &str) -> Option<String>`; `commands` is the `chown`/`chmod` text for that directory; `HOME` and `archive` follow from `base` (ADR-001). `None` if the resolved `dir` is neither the resolved base or `archive` nor under one of them (D-089) | `snapshot/guards.rs` |
 | Created paths | `Created::{dir, shared_dir, file, sidecars_of, undo}`; `undo(self, cause: Box<dyn Error>) -> Box<dyn Error>` | `snapshot/files.rs` |
 | Publish | `fn rename_no_replace(from: &Path, to: &Path) -> io::Result<()>`, `fn sync_dir(dir: &Path) -> io::Result<()>` | `snapshot/files.rs` |
 | Database copy | `async fn write_copy(source: &Path, out: &Path, open: OpenMode) -> Result<(), Box<dyn Error>>`; `enum OpenMode { ReadOnly, ReadOnlyOrFallback }` | `snapshot/database.rs` |
@@ -288,7 +291,7 @@ Each row of the risk assessment, traced from the actual command.
 | Without `--project-dir` | The base comes from HOME only, so the place is the same; store and archive always share it | Shipped image and built binary |
 | Unknown, reserved or invalid slug | Validation and existence gate before any write | Built binary, comparing the tree |
 | `--slug` with `--out`, or neither | Clap group, and `run` refuses it again | Built binary |
-| Slug snapshot with an unreadable store directory (also its own), or an archive that others can write to or the server's user cannot use | Refused before anything is written, with a repair that works for the distroless image | Built binary for the text; shipped image for the repair |
+| Slug snapshot with an unreadable store directory (also its own), or an archive that others can write to or the server's user cannot use | Refused before anything is written, with a repair that works for the distroless image; for a directory outside the store base and `archive`, only the path and the system error (D-089) | Built binary for the text; shipped image for the repair |
 | `--slug <slug> --dry-run` | `plan()` only: the same guards as the real run, and no write | Shipped image for an accepted run (C12); built binary for accepted and refused runs, comparing the tree |
 | `--dry-run` without `--slug` | Usage error in clap, and `run` refuses it again; never a real snapshot | Built binary |
 | `--out` | Listed changes only | Existing and extended `snapshot_tests.rs` |
@@ -356,9 +359,9 @@ No new over-limit file and no `approved_raises` entry is expected. The moves out
 1. **Retry order (FR-28, AC-27):** the first index copy is never newer than the database copy. A copy made again can be (D-049): after one compaction the two still match, after two the result can be an empty `vector/` with the warning. The test hook runs one compaction after the index copy, and in a second test another one after the database copy.
 2. **AC-19 and D-027:** a failed read of the source index is a warning, a failed write to the snapshot is an error.
 3. **AC-10 cases this design adds:** a store bind-mounted at `archive` or `archive/<slug>`, and an index file that links to a missing file in the target.
-4. **AC-23:** also document the space needed, all repairs above, also `chown -hR`, the warning for an index that could not be verified, that `.partial` directories may be deleted when no snapshot is running, and that the index comparison is not an identity check.
+4. **AC-23:** also document the space needed, all repairs above, also `chown -hR`, which is the only repair for a root-owned store, without `project delete` and `project register` (D-084), the warning for an index that could not be verified, that `.partial` directories may be deleted when no snapshot is running, and that the index comparison is not an identity check.
 5. **Output (OQ-17 of the specification):** slug mode prints the path and the dry-run plan on stdout; everything else goes to stderr.
 
 ## Open Questions
 
-None. All earlier questions are settled by D-035, D-036 and D-046 to D-081.
+None. All earlier questions are settled by D-035, D-036, D-046 to D-081, D-084, D-089 and D-090.

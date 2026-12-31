@@ -1,0 +1,37 @@
+# vnc-051-agent-6-specification report
+
+Task: align SPECIFICATION.md and ACCEPTANCE-MAP.md with D-084 to D-092. AC numbering unchanged.
+
+## Changes
+
+| Decision | SPECIFICATION.md | Mirrored in ACCEPTANCE-MAP.md |
+|---|---|---|
+| D-084 | AC-23 | AC-23 |
+| D-089 | FR-13, FR-16, AC-43, AC-44, AC-46 (AC-44 and AC-46 verification: one case each added) | AC-43, AC-44, AC-46 |
+| D-090 | FR-32, FR-33, AC-32 (verification: refused caller), AC-35 | AC-32, AC-35 |
+| D-085 to D-088, D-091, D-092 | None needed. "macOS" occurs only in the timestamp's file name rule (FR-06, AC-08), which needs no macOS code | - |
+
+## Interpretations
+
+- D-089 is judged on the resolved path, because the printed command uses it (ADR #6533).
+- D-089 also covers the `chown -hR` of FR-16: no command if the store directory is a link that leads outside.
+- `archive` itself keeps its repair command (FR-10, AC-45).
+
+## Open for uni-architect (ADR-002, ADR-006 amendments)
+
+1. D-089 "under the store base": does an unreadable store base itself get a repair command? The specification uses the decision's wording.
+2. D-089 "path and system error" for `HOME`: FR-10, AC-45 and AC-50 require the path and no `chown`. They are compatible and unchanged; ADR-002 prints the path and the missing permission.
+3. D-090 "permission checks": FR-10 checks are named in FR-33. Whether the unreadable-entry check (FR-13) is also skipped after a refused caller is not stated in D-090.
+4. The specification cites ADR #6533 and #6534. The IDs need updating if the amendments get new ones.
+
+## Knowledge Stewardship
+- Queried: mcp__unimatrix__context_briefing -- ADRs #6521, #6533, #6534 relevant; read #6533, #6534, #6531 in full
+
+## Follow-up (after ADR-002 #6537 and ADR-006 #6536)
+
+- FR-32, FR-33, AC-32, AC-35: only the permission checks (whether the server's user may read, write to and search `archive`, `archive/<slug>` and `HOME`) are "not determined" after a refused caller. The other guards, including the link, bind-mount and others-can-write checks of FR-10, still run. AC-32 and AC-35 mirrored in ACCEPTANCE-MAP.md.
+- FR-13: the store base and `archive` themselves also get a repair command, as ADR #6537 says.
+- IMPLEMENTATION-BRIEF.md: row "Repair for a root-owned store (docs)" matches D-084.
+- ADR IDs #6533 -> #6537 and #6534 -> #6536 in SPECIFICATION.md, ACCEPTANCE-MAP.md and IMPLEMENTATION-BRIEF.md.
+- The four open points above are closed: 1 by ADR #6537 (repair command, yes); 2 by ADR #6537 (`HOME`: path and missing permission only); 3 by ADR #6536 (FR-13 checks still run); 4 by the new IDs.
+- Unimatrix entries consulted: #6536, #6537.
