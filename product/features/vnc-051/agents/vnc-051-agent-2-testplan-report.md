@@ -75,3 +75,5 @@ Other rows, read against `pseudocode/slug-mode.md` and `pseudocode/store-protect
 ## Correction in Stage 3b
 
 `dangling-link-error.md` said that a missing `vector` is created 0700. Wrong: `state_dirs::create` uses 0755 minus the umask, and only the data directory itself is set to 0700 (`ensure_private`). Corrected from the code at HEAD (AC-40: unchanged behaviour). The row for a real directory now says what the correction is.
+
+`saved-index-check.md`: `\` counts as a separator in `names_other_directory` on every platform, as in the pseudocode. ADR #6526, the specification and ARCHITECTURE.md say "path separator" or "outside the index directory", without a rule per platform.
