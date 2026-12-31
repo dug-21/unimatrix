@@ -6,6 +6,21 @@ Status: **DRAFT**, revised in uni-zero on 2026-12-31. The scope still needs huma
 ## Question
 On the current OpenCode release, what can Unimatrix actually do (observe, inject, attest), and how does that change with the model route behind OpenCode, Claude in particular? What client architecture lets OpenCode become the primary harness while Claude Code stays a supported backup?
 
+## Headline acceptance bar: deterministic identity and telemetry
+The governing rule (human, 2026-12-31): **identity and telemetry come from the harness, never the agent.** Agent-supplied fields (`agent_id`, `session_id`) are hints at most.
+
+The spike's primary verdict is pass, partial or fail, **for each harness and route** (OpenCode R1, R3 and non-Claude; Claude Code). The question is whether the client can deliver **harness-attested** values for each of these fields on **every hook event and every MCP call**, with no agent-supplied input:
+
+| Field | Required on hooks | Required on MCP calls |
+|---|---|---|
+| session id | yes | yes, by an exact join with no time-window or heuristic correlation |
+| parent session id | yes | yes |
+| agent type (validated by the harness) | yes | yes |
+| model and provider | yes | yes |
+| usage (tokens, cost where available) | yes, per turn or step | n/a |
+
+Questions 2, 3, 4, 8 and 10 each feed this bar. For each cell, say which channel carries the value: a hook payload, MCP `_meta` or headers set by the plugin, a server-side join (for example `claudecode/toolUseId` ↔ PreToolUse `tool_use_id`), or the harness's session store. Give its evidence class and any gap. Related defects this bar resolves: #1240 (MCP handlers cannot resolve the harness session), opencode-002 UMX-1 (model attribution) and UMX-2 (harness-neutral cycle telemetry).
+
 ## Why it matters
 - **Direction.** The human set it on 2026-12-23 and refined it on 2026-12-31. OpenCode is *heading* toward primary because it routes to many models (Claude, Codex/OpenAI, local) from one harness. Claude Code stays supported as a backup. There is not yet enough confidence to declare OpenCode primary, and this spike builds that confidence or shows why it is unwarranted.
 - **Current state.**
@@ -103,6 +118,7 @@ Each contribution is recorded with its source, the questions it answers, the Ope
 
 ## Output
 `ass-112-findings.md`:
+- **The headline verdict**: the deterministic identity and telemetry matrix (fields × harness/route), with channel, evidence class and gap in each cell. It ends in an overall pass, partial or fail for each harness.
 - A parity matrix of Claude Code against OpenCode (current release), for each capability and **each route**, with the evidence class in every cell.
 - An injection verdict for each hook and each route (works / works-experimental / unreachable), including the automatic-compaction verdict, with the run that proves each.
 - A "how they interact" section for question 8, covering prompt, tool, compaction, caching and telemetry ownership on R1 and R3.
