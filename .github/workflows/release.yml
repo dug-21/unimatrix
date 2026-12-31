@@ -93,6 +93,10 @@ jobs:
       - name: Download embedding model
         run: LD_LIBRARY_PATH=/usr/local/lib target/release/unimatrix model-download
 
+      # vnc-051: the snapshot tests trace system calls and fail without strace.
+      - name: Install strace
+        run: sudo apt-get update && sudo apt-get install -y strace
+
       - name: Test
         run: |
           cargo test --release || cargo test --release
@@ -186,6 +190,10 @@ jobs:
 
       - name: Download embedding model
         run: LD_LIBRARY_PATH=/usr/local/lib target/release/unimatrix model-download
+
+      # vnc-051: the snapshot tests trace system calls and fail without strace.
+      - name: Install strace
+        run: sudo apt-get update && sudo apt-get install -y strace
 
       - name: Test
         run: |

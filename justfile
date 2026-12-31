@@ -167,6 +167,13 @@ size-ratchet:
 inference-sites:
     bash scripts/ci/gate-run.sh inference-sites bash scripts/check-inference-sites.sh
 
+# ---- shipped image (Linux, needs Docker; not part of ci-pr) ----
+
+# Build the image from the working tree and run the container smoke
+[linux]
+docker-smoke:
+    bash scripts/ci/gate-run.sh docker-smoke env -u IMAGE -u MANIFEST_PATH bash product/test/infra-001/scripts/docker-http-posture-smoke.sh
+
 # ---- binary consumers (Linux, ubuntu-22.04) ----
 
 [linux]

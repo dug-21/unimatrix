@@ -87,16 +87,17 @@ when its data ages out of relevance). The path is unchanged from
 ```bash
 # 1. Snapshot the live DB (never commit snapshots — they carry full interaction history)
 # A new directory for each snapshot: its index is stored next to it in vector/.
-SNAP_DIR=/tmp/eval/$(date +%Y%m%d-%H%M%S)
-mkdir -p /tmp/eval && mkdir -m 700 "$SNAP_DIR" &&
+SNAP_DIR=$HOME/unimatrix-eval/$(date +%Y%m%d-%H%M%S)
+mkdir -p -m 700 "$HOME/unimatrix-eval" && mkdir -m 700 "$SNAP_DIR" &&
   unimatrix snapshot --out "$SNAP_DIR/snap.db"
+  # Delete "$SNAP_DIR" when the evaluation is done: it holds sensitive data.
 
 # 2. Extract scenarios from query_log
 unimatrix eval scenarios --db "$SNAP_DIR/snap.db" --out "$SNAP_DIR/scenarios.jsonl"
 
 # 3. Run against your profiles, then report
 unimatrix eval run   --db "$SNAP_DIR/snap.db" --scenarios "$SNAP_DIR/scenarios.jsonl" \
-                     --configs /tmp/eval/baseline.toml,/tmp/eval/candidate.toml --out "$SNAP_DIR/results/"
+                     --configs $HOME/unimatrix-eval/baseline.toml,$HOME/unimatrix-eval/candidate.toml --out "$SNAP_DIR/results/"
 unimatrix eval report --results "$SNAP_DIR/results/" --scenarios "$SNAP_DIR/scenarios.jsonl" --out "$SNAP_DIR/report.md"
 ```
 

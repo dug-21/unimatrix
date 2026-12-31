@@ -197,18 +197,36 @@ esac
 echo "stub: unexpected $*" >&2; exit 99
 `;
 
-function runRustTest(env) {
+// What rust-test.sh and gate-lib.sh call before the strace check.
+const NEEDED_TOOLS = ['bash', 'node', 'timeout', 'setsid', 'dirname', 'sed'];
+
+function linkTools(bin) {
+  for (const tool of NEEDED_TOOLS) {
+    const real = spawnSync('bash', ['-c', 'command -v "$1"', '_', tool], { encoding: 'utf8' }).stdout.trim();
+    assert.ok(path.isAbsolute(real), `${tool}: ${real}`);
+    fs.symlinkSync(real, path.join(bin, tool));
+  }
+}
+
+// opts.noStrace: no strace, not even an installed one.
+function runRustTest(env, opts = {}) {
   const dir = tmpdir();
   const bin = path.join(dir, 'bin');
   const ort = path.join(dir, 'ort');
   fs.mkdirSync(bin);
   fs.mkdirSync(ort);
   fs.writeFileSync(path.join(ort, 'libonnxruntime.so'), '');
-  fs.writeFileSync(path.join(bin, 'cargo'), STUB, { mode: 0o755 });
+  const stub = (name, body) => fs.writeFileSync(path.join(bin, name), body, { mode: 0o755 });
+  stub('cargo', STUB);
+  stub('sudo', '#!/usr/bin/env bash\nexit "${STUB_SUDO_RC:-0}"\n');
+  // Not root, so that the sudo check also runs when this test runs as root.
+  stub('id', '#!/usr/bin/env bash\necho 1000\n');
+  if (opts.noStrace) linkTools(bin);
+  else stub('strace', '#!/usr/bin/env bash\nexit 0\n');
   const r = spawnSync('bash', [path.join(CI_DIR, 'rust-test.sh')], {
     encoding: 'utf8',
     env: Object.assign({}, process.env, {
-      PATH: `${bin}:${process.env.PATH}`,
+      PATH: opts.noStrace ? bin : `${bin}:${process.env.PATH}`,
       STUB_LIST: path.join(__dirname, 'fixtures', 'nextest-list.json'),
       ORT_LIB_LOCATION: ort,
       CARGO_TARGET_DIR: path.join(dir, 'target'),
@@ -217,13 +235,19 @@ function runRustTest(env) {
       QUARANTINE_FILE: path.join(__dirname, 'fixtures', 'quarantine-empty.json'),
     }, env),
   });
-  return { status: r.status, last: r.stdout.trim().split('\n').pop(), stdout: r.stdout };
+  return {
+    status: r.status,
+    last: r.stdout.trim().split('\n').pop(),
+    stdout: r.stdout,
+    built: fs.existsSync(path.join(dir, 'out', 'rust-test', 'list.json')),
+  };
 }
 
 test('rust-test stub: all pass -> exit 0 PASS', () => {
   const r = runRustTest({});
   assert.strictEqual(r.status, 0, r.stdout);
   assert.match(r.last, /^T1-GATE rust-test PASS quarantined=0/);
+  assert.ok(r.built);
 });
 
 for (const [id, rc] of [['Q-13', '100'], ['Q-14', '101']]) {
@@ -256,6 +280,20 @@ test('missing ORT -> exit 2 prereq', () => {
   const r = runRustTest({ ORT_LIB_LOCATION: '/nonexistent' });
   assert.strictEqual(r.status, 2);
   assert.match(r.last, /^T1-GATE rust-test ERROR prereq/);
+});
+
+test('missing strace -> exit 2 prereq before anything is built', () => {
+  const r = runRustTest({}, { noStrace: true });
+  assert.strictEqual(r.status, 2, r.stdout);
+  assert.match(r.last, /^T1-GATE rust-test ERROR prereq .*strace/);
+  assert.ok(!r.built);
+});
+
+test('no passwordless sudo -> exit 2 prereq before anything is built', () => {
+  const r = runRustTest({ STUB_SUDO_RC: '1' });
+  assert.strictEqual(r.status, 2, r.stdout);
+  assert.match(r.last, /^T1-GATE rust-test ERROR prereq .*sudo/);
+  assert.ok(!r.built);
 });
 
 test('QUARANTINE_FILE override is honored (invalid file -> exit 2 quarantine)', () => {

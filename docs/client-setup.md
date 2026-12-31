@@ -92,13 +92,14 @@ Run the commands as shown, as the server's user or as root. Any other user is re
 
 On a new data volume, start the server once before you run any command as root. Until then nothing shows which user the server runs as, so everything the command creates stays owned by root and the server cannot use it.
 
-If `project register` was run as root with an older version, the store belongs to root and the server does not start: `failed to open store for slug '<slug>'` with `attempt to write a readonly database`. To repair it, register the project again as root. The data and the client tokens are kept:
+If `project register` was run as root with an older version, the store belongs to root and the server does not start: `failed to open store for slug '<slug>'` with `attempt to write a readonly database`. To repair it, give the store directory back to the server's user. The data and the client tokens are kept:
 
 ```bash
-docker run --rm -u 0 -v <volume>:/data <image> --project-dir /data project delete <slug>
-docker run --rm -u 0 -v <volume>:/data <image> --project-dir /data project register <slug>
+docker run --rm -v <volume>:/data busybox chown -hR 65532:65532 /data/.unimatrix/<slug>
 docker start <container>
 ```
+
+This `chown -hR` is the only repair for a root-owned store. It is also the one printed by `snapshot --slug` (see [Snapshots of a project](#snapshots-of-a-project)).
 
 ### Editing a project's `config.toml`
 
@@ -157,6 +158,72 @@ docker start <container>
 **A project whose store is missing.** At boot, a declared project without a store is skipped with an `ERROR` in the log, and its requests get `404`. The server does not start if no declared project has a store. Check first that the data volume is mounted, or restore the project's directory from a backup. If the data is gone for good, run `project delete <slug>`. If the container does not stay up, use the `docker run --rm` form above.
 
 **A `WARN` that the model cache is writable by other users** needs a new download, not only new permissions. See [Model Cache Permissions](../README.md#model-cache-permissions).
+
+### Snapshots of a project
+
+`snapshot --slug` copies one project's store while the server runs. It writes a new directory per run, `/data/archive/<slug>/<UTC-timestamp>/` in the container (`~/archive/<slug>/<UTC-timestamp>/` on a workstation), with `unimatrix.db` and `vector/`. The command prints that path on stdout and nothing else on stdout. The location is fixed: `--project-dir` selects neither the store nor the archive, and `--out` cannot be combined with `--slug`.
+
+Take a dry run first. It shows the plan and the result of every check, opens no database and writes nothing. It exits non-zero when the real run would be refused. It does not check whether the target is writable.
+
+<!-- smoke:snapshot -->
+```bash
+docker exec <container> unimatrix --project-dir /data snapshot --slug <slug>
+```
+
+<!-- smoke:dry-run -->
+```bash
+docker exec <container> unimatrix --project-dir /data snapshot --slug <slug> --dry-run
+```
+
+- **Sensitive.** A snapshot holds agent IDs, session IDs and the full query history. Do not commit it or share it outside your environment. Delete it after use.
+- **No pruning.** Nothing deletes snapshots. They use the same disk as the live stores, so delete the ones you no longer need.
+- **Backups.** Snapshots are part of `/data` backups. They remain after `project delete --purge`.
+- **Ownership.** On a bind mount, the files belong to the server's user (UID 65532).
+- **Who may run it.** The server's user, or root, which continues as the owner of the store's database. Any other user is refused.
+- **Free space.** A snapshot needs room for one full copy (database, WAL and index). If there is less, or the space cannot be determined, the command refuses before writing.
+- **Index.** The index in `vector/` is the last saved state, so it can lag the database. To take an eval baseline, restart the server before the snapshot (GH #1246). The warnings mean: fewer entries are searchable than the database holds; the index could not be verified (an index without checksums); or there is no usable index, so `vector/` is empty.
+- **Index and database.** The comparison of index and database does not prove that they belong together.
+- **Eval baselines.** A project with its own `config.toml` needs a matching eval profile, because the snapshot does not contain that file.
+
+**Refusals and repairs.** The command prints a repair only for the store base, for `archive` and for what is under them. For a directory elsewhere, or one reached through a link, it prints the path and the system error, and the operator decides. No repair command is printed when the store base or `archive` is itself a link: use a bind mount instead of a link for another disk. The repairs are:
+
+- An unreadable directory under the store base: `chown -h` to the server's user, or `chmod u+rx` or `chmod u+rwx`, as the command names.
+- An `archive` that others can write to: `chmod go-w`.
+- An `archive` or `archive/<slug>` that the server's user cannot write to or read: `chown -h` or `chmod`, as the command names.
+- A store whose database and store base have different owners: `chown -hR` on the store directory. For a linked `unimatrix.db` whose target is outside the store directory, `chown -hR` does not change the target; the error says so.
+- A root-owned store: `chown -hR` on the store directory is the only repair.
+
+The command prints the exact line; its `<mount>` is the volume or host path, which is `<volume>` in the blocks below. The image has no shell or `chown`, so run the repairs with a busybox container:
+
+<!-- smoke:repair-dir -->
+```bash
+docker run --rm -v <volume>:/data busybox chown -h 65532:65532 '<directory>'
+```
+
+<!-- smoke:repair-mode -->
+```bash
+docker run --rm -v <volume>:/data busybox chmod go-w '<directory>'
+```
+
+Use `chmod u+rx` or `chmod u+rwx` in the same form when the command names one of them.
+
+<!-- smoke:repair-store -->
+```bash
+docker run --rm -v <volume>:/data busybox chown -hR 65532:65532 /data/.unimatrix/<slug>
+docker start <container>
+```
+
+**Deleting snapshots.** The image has no `rm`, so use busybox. Delete one snapshot, or the `.partial` directories of interrupted runs, only when no snapshot is running. A `.partial` directory is an interrupted run.
+
+<!-- smoke:delete-snapshot -->
+```bash
+docker run --rm -v <volume>:/data busybox rm -r /data/archive/<slug>/<timestamp>
+```
+
+<!-- smoke:delete-partial -->
+```bash
+docker run --rm -v <volume>:/data busybox sh -c 'rm -r /data/archive/<slug>/*.partial'
+```
 
 ### Host token
 

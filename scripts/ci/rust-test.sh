@@ -20,6 +20,10 @@ need_cmd "$G" cargo
 need_cmd "$G" node
 need_cmd "$G" timeout
 need_cmd "$G" setsid
+# The snapshot tests trace system calls, one of them as root. They fail, never skip (vnc-051).
+need_cmd "$G" strace
+[ "$(id -u)" -eq 0 ] || sudo -n true >/dev/null 2>&1 ||
+  gate_error "$G" prereq "passwordless sudo missing (AC-49)"
 cargo nextest --version >/dev/null 2>&1 || gate_error "$G" prereq "cargo-nextest missing"
 
 # Match the clippy/build env so the build cache is shared.

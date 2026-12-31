@@ -19,14 +19,14 @@ server_cli() { docker exec "$CNAME" unimatrix --project-dir /data "$@"; }
 # issue_token <slug> <label>: token of a new default bundle, on stdout.
 issue_token() { server_cli client-bundle "$1" --label "$2" 2>/dev/null | bundle_field token; }
 
-# observe_status <slug> <token>: HTTP status of one observe POST (000 = transport error).
+# observe_status <slug> <token> [session]: HTTP status of one observe POST (000 = transport error).
 # The header goes through stdin so the token never appears in a process list.
 observe_status() {
   printf 'Authorization: Bearer %s\n' "$2" \
     | curl -sS --cacert "$TMP/cert.pem" -o /dev/null -w '%{http_code}' \
         -X POST "https://localhost:${PORT}/v1/$1/observe" \
         -H @- -H "Content-Type: application/json" \
-        -d '{"type":"SessionRegister","session_id":"s-1088","cwd":"/x","agent_role":null,"feature":null}' || true
+        -d '{"type":"SessionRegister","session_id":"'"${3:-s-1088}"'","cwd":"/x","agent_role":null,"feature":null}' || true
 }
 
 _expect_status() {

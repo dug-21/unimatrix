@@ -97,9 +97,10 @@ per-step commands below show what it does against the promoted scripts.
 
 ```bash
 # 0. paired snapshot (prerequisite — sensitive, never committed); a new directory per run
-SNAP_DIR=/var/tmp/rqa/$(date +%Y%m%d-%H%M%S)
-mkdir -p /var/tmp/rqa && mkdir -m 700 "$SNAP_DIR" &&
+SNAP_DIR=$HOME/unimatrix-eval/$(date +%Y%m%d-%H%M%S)
+mkdir -p -m 700 "$HOME/unimatrix-eval" && mkdir -m 700 "$SNAP_DIR" &&
   unimatrix snapshot --out "$SNAP_DIR/snap.db"
+  # Delete "$SNAP_DIR" when the evaluation is done: it holds sensitive data.
 
 # one command, end to end
 bash product/test/ass-098/run_odometer.sh \
