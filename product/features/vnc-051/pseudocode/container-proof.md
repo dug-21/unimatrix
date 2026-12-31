@@ -41,6 +41,7 @@ snap_run  <docker flags..> -- <args..>    docker run --rm with the volume: serve
     both: stdout to $TMP/snap.out, stderr to $TMP/snap.err, exit status returned, never through a pipe
 expect_ok <what>        status 0, stdout is exactly one line, that directory exists; sets SNAP_PATH
 expect_refused <what> <text..>    status not 0, each text in stderr, tree unchanged;
+                        last line "nothing was written" (all refusals of this gate come from the plan, D-096);
                         then the same with --dry-run: not 0, same first line of the reason
                         (with a refused caller also "not determined" for archive permissions, D-090)
     on failure: print snap.err, then fail
@@ -87,7 +88,7 @@ snapshot_slug_gate():
                     as "not determined" (D-093), tree unchanged (R-05.6)
     10 AC-44        store and database root-owned again, base 65532, -u 0: both owners, printed_repair, then root and default user succeed.
                     Base root-owned, database 65532: both owners, no chown, "without `-u 0`".
-                    Linked database with a root-owned target: target named.
+                    Linked database with a root-owned target outside the store directory: target named (D-095).
                     Store directory that links outside /data/.unimatrix and /data/archive, different owners: no chown (D-089)
     11 AC-45        owner 12345 at archive and at archive/acme; root-owned archive 0755 without archive/acme: refused, printed_repair, ok;
                     with a writable archive/acme: accepted; root-owned archive/acme 0755: refused, printed_repair, ok;

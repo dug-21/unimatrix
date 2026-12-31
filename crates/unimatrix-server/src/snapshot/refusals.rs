@@ -1,8 +1,12 @@
 //! Refusal texts of slug mode, and the repair commands in them (vnc-051 ADR-002, ADR-003).
 //!
 //! [`repair`] is the only function that writes a `chown` or `chmod` for the operator. It gives
-//! no command for a directory outside the store base and the archive, because a link in a store
-//! can lead to a system directory (D-089). No text suggests deleting anything.
+//! no command for a directory outside the store base and the archive, or behind one that is a
+//! link, because a link can lead to a system directory (D-089, D-098). No text suggests deleting anything.
+//!
+//! The refusals do not say what was written, because the same check runs before and after this
+//! run creates something (D-096). The caller adds that, once: [`nothing_written`] or, after the
+//! cleanup, [`after_cleanup`].
 
 use std::fs::Metadata;
 use std::io;
@@ -55,33 +59,39 @@ fn resolved(path: &Path) -> Option<PathBuf> {
 }
 
 /// How to run `commands` (one per line, without the path) on `dir`: on the host and through a
-/// container. `None` without commands, and for a directory that is not the store base or the
-/// archive and not in one of them, all with links resolved.
+/// container. `None` without commands, and for a directory that, with links resolved, is not the
+/// store base or the archive and not in one of them. These count only where they are configured,
+/// beside each other in `HOME`: if one is itself a link, it can lead to a system directory, so
+/// nothing behind it gets a command (D-098).
 pub(super) fn repair(dir: &Path, base: &Path, commands: &str) -> Option<String> {
     let dir = resolved(dir)?;
-    let home = resolved(base.parent()?);
-    let limits = [resolved(base), resolved(&archive_of(base)?)];
-    if commands.is_empty()
-        || home.as_ref() == Some(&dir)
-        || !limits.iter().flatten().any(|limit| dir.starts_with(limit))
-    {
+    let home = resolved(base.parent()?)?;
+    let archive = archive_of(base)?;
+    let inside = [base, &archive]
+        .into_iter()
+        .filter_map(|limit| Some(home.join(limit.file_name()?)))
+        .any(|limit| dir.starts_with(&limit) && is_real(&limit));
+    if commands.is_empty() || !inside {
         return None;
     }
     let path = quote(&dir);
+    let home = quote_if_needed(&home);
     let mut lines: Vec<String> = commands
         .lines()
         .map(|c| format!("    on this host:       sudo {c} {path}"))
         .collect();
-    if let Some(home) = home.filter(|home| dir.starts_with(home)) {
-        let home = quote_if_needed(&home);
-        lines.extend(commands.lines().map(|c| {
-            format!("    for a container:    docker run --rm -v <mount>:{home} busybox {c} {path}")
-        }));
-        lines.push(format!(
-            "  <mount> is the volume name or host path behind {home}, see docs/client-setup.md"
-        ));
-    }
+    lines.extend(commands.lines().map(|c| {
+        format!("    for a container:    docker run --rm -v <mount>:{home} busybox {c} {path}")
+    }));
+    lines.push(format!(
+        "  <mount> is the volume name or host path behind {home}, see docs/client-setup.md"
+    ));
     Some(lines.join("\n"))
+}
+
+/// Whether `path` exists and is not a link.
+fn is_real(path: &Path) -> bool {
+    std::fs::symlink_metadata(path).is_ok_and(|m| !m.is_symlink())
 }
 
 /// What a repair has to achieve.
@@ -122,22 +132,16 @@ pub(super) fn commands_for_mode(uid: u32, mode: u32, owner: StateOwner, need: Ne
 
 /// `text`, then the repair of `dir` if there is one.
 fn with_repair(mut text: String, dir: &Path, base: &Path, owner: StateOwner, need: Need) -> String {
-    match repair(dir, base, &commands_for(dir, owner, need)) {
-        Some(repair) => {
-            text.push_str("\n  nothing was written; to repair it, run\n");
-            text.push_str(&repair);
-        }
-        None => text.push_str("\n  nothing was written"),
+    if let Some(repair) = repair(dir, base, &commands_for(dir, owner, need)) {
+        text.push_str("\n  to repair it, run\n");
+        text.push_str(&repair);
     }
     text
 }
 
 /// A path could not be examined, for a reason that has no repair.
 pub(super) fn examine_failed(path: &Path, error: &io::Error) -> String {
-    format!(
-        "cannot examine {}: {error}\n  nothing was written",
-        quote(path)
-    )
+    format!("cannot examine {}: {error}", quote(path))
 }
 
 /// Rule 7: a directory or entry could not be examined, so it may lead into the archive.
@@ -150,7 +154,7 @@ pub(super) fn cannot_examine(u: &Unreadable, base: &Path, owner: StateOwner) -> 
         return format!(
             "cannot examine {} for links into the archive: permission denied\n  \
              every directory in {} must be readable by the server's user (uid {})\n  \
-             nothing was written; to repair it, run\n{repair}",
+             to repair it, run\n{repair}",
             quote(dir),
             quote(base),
             owner.uid()
@@ -199,8 +203,7 @@ pub(super) fn others_can_write(
 pub(super) fn archive_not_a_directory(dir: &Path, is_link: bool) -> String {
     let what = if is_link { "a link" } else { "not a directory" };
     format!(
-        "{} is {what}; use a bind mount to put the archive on another disk\n  \
-         nothing was written",
+        "{} is {what}; use a bind mount to put the archive on another disk",
         quote(dir)
     )
 }
@@ -232,8 +235,7 @@ pub(super) fn leads_into(path: &Path, real: &Path) -> String {
 /// The caller is neither root nor the server's user.
 pub(super) fn not_server_user(required: StateOwner, euid: u32) -> String {
     format!(
-        "this command must run as the server's user (uid {}) or as root, not as uid {euid}; \
-         nothing was written",
+        "this command must run as the server's user (uid {}) or as root, not as uid {euid}",
         required.uid()
     )
 }
@@ -246,13 +248,14 @@ pub(super) fn owners_differ(
 ) -> String {
     let db = &store.db_path;
     let mut text = format!(
-        "{} belongs to uid {}, but the store base {} to uid {}; nothing was written",
+        "{} belongs to uid {}, but the store base {} to uid {}",
         quote(db),
         database.uid(),
         quote(&store.base),
         base.uid()
     );
-    let mut repaired = false;
+    // The directory that the printed command changes, with everything in it.
+    let mut repaired = None;
     if base.uid() == 0 {
         // A chown to the owner of the base would hand the server's store to root.
         text.push_str(&format!(
@@ -263,18 +266,22 @@ pub(super) fn owners_differ(
         let command = format!("chown -hR {}:{}", base.uid(), base.gid());
         if let Some(repair) = repair(dir, &store.base, &command) {
             text.push_str(&format!("\n  to repair it, run\n{repair}"));
-            repaired = true;
+            repaired = resolved(dir);
         } else if let Some(real) = resolved(dir) {
-            text.push_str(&format!(
-                "\n  the store is at {}, outside the store base",
-                quote(&real)
-            ));
+            text.push_str(&format!("\n  the store is at {}", quote(&real)));
+            // Behind a linked base there is no command either (D-098).
+            text.push_str(if is_real(&store.base) {
+                ", outside the store base"
+            } else {
+                "; no command is given, because the store base is a link"
+            });
         }
     }
     if std::fs::symlink_metadata(db).is_ok_and(|m| m.is_symlink())
         && let Some(target) = resolved(db)
+        && !repaired.as_ref().is_some_and(|dir| target.starts_with(dir))
     {
-        let unchanged = if repaired {
+        let unchanged = if repaired.is_some() {
             ", which this command does not change"
         } else {
             ""
@@ -286,4 +293,29 @@ pub(super) fn owners_differ(
         ));
     }
     text
+}
+
+/// `error`, for a run that failed before it created anything.
+pub(super) fn nothing_written(error: &str) -> String {
+    const NOTHING: &str = "nothing was written";
+    if error.ends_with(NOTHING) {
+        error.to_string()
+    } else {
+        format!("{error}\n  {NOTHING}")
+    }
+}
+
+/// `error`, for a run that had created the directory `partial`, and what its cleanup did with
+/// it. Call it after the cleanup, and only if this run created `partial`: otherwise the
+/// directory can belong to another run.
+pub(super) fn after_cleanup(error: &str, partial: &Path) -> String {
+    let path = quote(partial);
+    let outcome = match std::fs::symlink_metadata(partial) {
+        Err(e) if e.kind() == io::ErrorKind::NotFound => {
+            format!("the unfinished snapshot {path} was removed")
+        }
+        Ok(_) => format!("the unfinished snapshot is left at {path}"),
+        Err(e) => format!("it is not known whether the unfinished snapshot is left at {path}: {e}"),
+    };
+    format!("{error}\n  {outcome}")
 }

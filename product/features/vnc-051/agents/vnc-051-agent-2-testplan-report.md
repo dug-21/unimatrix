@@ -77,3 +77,22 @@ Other rows, read against `pseudocode/slug-mode.md` and `pseudocode/store-protect
 `dangling-link-error.md` said that a missing `vector` is created 0700. Wrong: `state_dirs::create` uses 0755 minus the umask, and only the data directory itself is set to 0700 (`ensure_private`). Corrected from the code at HEAD (AC-40: unchanged behaviour). The row for a real directory now says what the correction is.
 
 `saved-index-check.md`: `\` counts as a separator in `names_other_directory` on every platform, as in the pseudocode. ADR #6526, the specification and ARCHITECTURE.md say "path separator" or "outside the index directory", without a rule per platform.
+
+## Alignment with D-095 to D-098 (ADR-002 is now #6542)
+
+| Decision | Change |
+|---|---|
+| D-095 | `server-user.md`, `container-proof.md` S-08 (e): database linked inside and outside the store directory |
+| D-096 | `store-protection.md` "What was written", `slug-mode.md` |
+| D-097 | `store-protection.md`: bash for repair tests, unresolvable target, only missing permissions named; `container-proof.md` S-12: shell of the image |
+| D-098 | `store-protection.md`: linked base gives no command (was: command), linked `archive` added; `server-user.md`, `docs.md`, `OVERVIEW.md` |
+
+To confirm:
+1. **D-097 "the image's own shell":** the unimatrix image has none. The plan reads it as: documented commands run unchanged, and where one needs a shell, it is that of the busybox image.
+2. `docs.md` now expects the docs to say that no command is printed behind a linked base or `archive`, and to recommend a bind mount. ADR #6542 states this; AC-23 does not list it. If it is not wanted, drop that check.
+3. A link in `HOME` itself keeps the repair, as the architect read D-098.
+
+`snapshot/refusals.rs` and `guards.rs` in the work tree already follow D-098 (read, not run).
+
+- Unimatrix entries consulted: #6542
+- Stored: nothing novel to store -- the rule is in ADR #6542

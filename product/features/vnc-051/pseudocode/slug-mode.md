@@ -27,11 +27,12 @@ ARCHIVE_PERMISSIONS "archive permissions" | FREE_SPACE "free space"
 
 ```
 pub(super) fn run_slug(project_dir, slug, dry_run, env):
-    plan = plan(project_dir, slug, env, SystemTime::now())?
+    plan = plan(project_dir, slug, env, SystemTime::now())
+           Err(e) -> Err(guards::nothing_written(e))
     if dry_run:
         print_plan(&plan, env)?                                  // stdout; a failed write is an error
-        return first refusal as Err, else Ok
-    finished = execute(plan, env)?
+        return first refusal as Err(guards::nothing_written(refusal)), else Ok
+    finished = execute(plan, env)?                               // its errors already say what was written
     write finished as absolute path + "\n" to env.stdout, flush  // writeln-style, never println!
         Err(e) -> Err("the snapshot '<finished>' is complete, but its path could not be printed: {e}")
 ```
@@ -44,7 +45,7 @@ pub(super) fn run_slug(project_dir, slug, dry_run, env):
 
 ```
 paths = project::resolve_paths(project_dir, env.base_dir)
-        Err with project_dir given -> "cannot use --project-dir '<dir>': {e}; nothing was written"
+        Err with project_dir given -> "cannot use --project-dir '<dir>': {e}"
 make paths.data_dir absolute with std::path::absolute (a relative HOME); links are not resolved
 guards = []
 
@@ -61,7 +62,7 @@ match find_slug_store(&paths, slug):
             if euid != owner.uid():                              // root switched: look again as the server's user
                 match find_slug_store(&paths, slug): not Ok -> as above, with euid = owner.uid()
             CALLER ok
-        Err(refusal): CALLER refused (guards::not_server_user / owners_differ)
+        Err(refusal): CALLER refused (guards::not_server_user(required, euid) / owners_differ(database, base, &store))
             caller_refused = true                                // the result, never a comparison of user IDs
             owner = `required` or `database`                     // for rule 2 only; see "After a refused caller"
 guards = [SLUG_AND_STORE ok, CALLER ..]
@@ -70,7 +71,7 @@ guards = [SLUG_AND_STORE ok, CALLER ..]
 if let Some(e) = missing_link_target(store.vector_dir) -> VECTOR_DIR refused e
 else match read_dir(store.vector_dir):
     Ok | NotFound | NotADirectory -> ok                          // missing: no index; a file: damage, found by the copy
-    Err(PermissionDenied) -> refused: guards::cannot_examine for the directory at fault (resolve_missing_ok, else vector itself)
+    Err(PermissionDenied) -> refused: guards::cannot_examine(&Unreadable, &store.base, owner) for the directory at fault (resolve_missing_ok, else vector itself)
     Err(e) -> refused: path and system error
 if VECTOR_DIR ok: index_files = index_copy::find_files(..): Err(text) -> INDEX_FILES refused; Ok -> ok
 else INDEX_FILES not added                                       // "not determined"
@@ -96,7 +97,7 @@ unexaminable(store, error, euid):
                 Ok(owner):
                     owner.assume()  Err -> [CALLER refused]
                     reason = match resolve_missing_ok(&store.db_path):                  // now as the server's user
-                        Err(u)  -> guards::cannot_examine(u, ..)                        // repair if permission denied
+                        Err(u)  -> guards::cannot_examine(&u, &store.base, owner)                      // repair if permission denied
                         Ok(_)   -> "cannot examine '<db_path>': {error}"                // link loop and others
                     [SLUG_AND_STORE refused reason, CALLER ok]
     resolved: None, index_files: []
@@ -133,21 +134,29 @@ fn name_at(now: SystemTime) -> String:                           // [internal]
 
 ```
 fn execute(plan, env) -> Result<PathBuf, Box<dyn Error>>:
-    first refusal in plan.guards -> Err(text)                    // nothing created yet
-    (store, mut archive) = plan.resolved                         // Some, because nothing was refused
-    owner = StateOwner::of_path(&store.db_path)?                 // same user as in the plan; Plan does not carry it
+    first refusal in plan.guards -> Err(guards::nothing_written(text))
+    (store, planned) = plan.resolved                             // Some, because nothing was refused
+    owner = StateOwner::of_path(&store.db_path)                  // same user as in the plan; Plan does not carry it
+    // One form for every path that is created, recorded, synced or renamed: links in HOME resolved.
+    // `archive` and `archive/<slug>` are no links (rule 1), so nothing below HOME needs resolving.
+    real_base = canonicalize(parent of store.base) / file name of store.base
+    archive = ArchivePaths::new(&real_base, &store.slug, <name of planned.finished>)
+        an error in the three steps above -> Err(guards::nothing_written(e))
     created = Created::new()
-    match build(&store, &mut archive, owner, env, &mut created):
-        Err(cause) -> return Err(created.undo(cause))
+    reserve(&real_base, &store.slug, &mut archive, &mut created):
+        Err(cause) -> return Err(created.undo(cause))            // `.partial` is not ours: say nothing about it
+    match build(&store, &archive, owner, env, &mut created):
+        Err(cause) -> e = created.undo(cause); return Err(guards::after_cleanup(&e.to_string(), &archive.partial))
         Ok(())     ->                                            // published: nothing is undone from here on
+    finished = planned.slug_dir / file name of archive.finished  // printed as HOME is written; same directory
     env.sync_dir(&archive.slug_dir) Err(e) ->
         Err("the snapshot '<finished>' was written, but syncing '<slug_dir>' failed: {e}; it may not survive a crash of the host")
-    Ok(archive.finished)
+    Ok(finished)
 
 fn build(..):
-    reserve(..)?;                                   on_stage(Reserved)
+    on_stage(Reserved)
     refuse_if(guards::check(&archive, &store.base, owner, false))?             // second check
-    partial = canonicalize(&archive.partial)?                                // SQLite gets an absolute, resolved path
+    partial = &archive.partial                                               // absolute and resolved, as SQLite needs it
     created.dir(partial/vector)?
     outcome = copy_store(CopyJob { store.db_path, store.vector_dir, partial/unimatrix.db, partial/vector,
                                    OpenMode::ReadOnly, &env.retry, env.on_stage }, created)?
@@ -159,12 +168,25 @@ fn build(..):
     rename_no_replace(&archive.partial, &archive.finished)?
 ```
 
-The paths in `created` must be the ones used later: record `vector` and files under the resolved `partial`, and the reservation under `archive.partial`; both name the same directory, and `undo` works on either.
+`check` gets `&store.base` as configured, because the repair limit depends on it (D-098), and `archive` in the resolved form, because that is where this run writes.
+
+Every path in `created` is in the resolved form: `archive`, `archive/<slug>`, `.partial`, `vector/`, the database, its sidecar files and the index files. `undo` compares ancestors as text (`files.md`), so with two forms it would not notice a replaced `.partial`. `planned` is only used for its name and for the printed path.
+
+### Failures and what was written (D-096)
+
+| Failure | Text added |
+|---|---|
+| Plan, real run and dry run: guard refusals and other errors | `guards::nothing_written` |
+| `reserve`, before this run holds `.partial` | `undo` only: the directory can belong to another run, and `archive` may have been created |
+| After `reserve`, up to the rename, also the second and third check | `undo`, then `guards::after_cleanup` with `archive.partial` |
+| After the rename | Neither; the error names the snapshot, which stays |
+
+The sentence never goes into a `Guard` (only the text of a failed `assume` brings its own). Paths in all messages of this file go through `guards::quote`; `'<..>'` stands for that.
 
 ### Reservation
 
 ```
-reserve(store, archive, created):
+reserve(real_base, slug, archive: &mut ArchivePaths, created):
     loop (at most 100 rounds, then Err naming slug_dir):
         created.shared_dir(archive.archive)?; created.shared_dir(archive.slug_dir)
             NotFound -> continue                                 // a parallel run cleaned up the parent
@@ -174,7 +196,7 @@ reserve(store, archive, created):
             Err(e)        -> Err("cannot create '<partial>': {e}")
         if lstat(archive.finished) is NotFound -> return Ok
         created.remove(archive.partial)?; take a new name
-    take a new name: sleep 1 ms until name_at(SystemTime::now()) differs; ArchivePaths::new(..) again
+    take a new name: sleep 1 ms until name_at(SystemTime::now()) differs; ArchivePaths::new(real_base, slug, ..) again
 ```
 
 `shared_dir` must not record the same path twice; a removed and re-created parent is recorded once.
@@ -201,8 +223,9 @@ If `check_caller` or `assume` refused and the store can be examined, the later g
 
 | Step | Result |
 |---|---|
-| Any guard | Refusal text, nothing created |
-| `reserve` to `rename_no_replace` | `undo(cause)` |
+| Any guard | `nothing_written(refusal)`, nothing created |
+| `reserve` | `undo(cause)` |
+| `build` | `undo(cause)`, then `after_cleanup` |
 | Sync after the rename, stdout | `Err` naming the snapshot, which stays |
 
 `Err` of the stderr writer is ignored.
@@ -214,7 +237,8 @@ A stdout that was closed with `>&-` cannot be detected: Rust opens `/dev/null` i
 - One table of refusal cases drives dry run and real run: same exit status and reason, `HOME` tree identical (AC-31, AC-33, R-08). Two refusals at once: both in the dry run, the first in the real run.
 - Names: format, order across second, day and year boundaries, non-UTC `TZ` (AC-08). Fixed `now` with `<name>` or `<name>.partial` taken, empty and filled: new name, old one unchanged (AC-29).
 - Refused caller in a dry run: "archive permissions" is "not determined", the caller is the error, exit 1. Also for root when database and process have the same uid but the base does not (root-owned database, base of the server's user).
-- `on_stage(Reserved)` and `on_stage(BeforeRename)` place a dangerous link: refused, nothing left (R-01).
+- `on_stage(Reserved)` and `on_stage(BeforeRename)` place a dangerous link: refused, nothing left (R-01). The error says that the unfinished snapshot was removed, not "nothing was written"; with an undeletable `.partial` it says where it is left (D-096). A plan refusal ends with "nothing was written", once.
+- `HOME` through a link: `on_stage(DatabaseWritten)` moves `.partial` away and puts a link to a directory with files of the same names in its place, then `Env::sync_dir` fails: those files stay, and `undo` reports "its directory was replaced". With two path forms in `created` they would be deleted.
 - `sync_dir` fails before and after the rename; `free_space` fails, is one byte short, is exact (AC-41, AC-42, AC-47).
 - A parallel run removes `archive/<slug>` between the two creations. N parallel processes with `archive` missing (AC-37).
 - SIGKILL during index copy and database copy; the next run succeeds and leaves `.partial` alone (AC-29).

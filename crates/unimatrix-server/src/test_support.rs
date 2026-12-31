@@ -105,6 +105,34 @@ pub(crate) fn skip_if_root(test: &str) -> bool {
     }
 }
 
+/// Run `test` (its full path) again in a child process with umask 0000.
+///
+/// The umask is process-wide, so other tests must not see it change. Returns `true` in the
+/// parent, after the child ran `test` successfully; the caller then returns. Returns `false` in
+/// the child, where the umask is 0000 and the checks belong.
+#[cfg(all(test, unix))]
+pub(crate) fn ran_with_umask_0(test: &str) -> bool {
+    const CHILD: &str = "UNIMATRIX_TEST_UMASK_CHILD";
+    if std::env::var_os(CHILD).is_some() {
+        nix::sys::stat::umask(nix::sys::stat::Mode::empty());
+        return false;
+    }
+    let out = std::process::Command::new(std::env::current_exe().unwrap())
+        .args(["--exact", "--test-threads=1", test])
+        .env(CHILD, "1")
+        .output()
+        .unwrap();
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    // The count proves that the child did not run zero tests.
+    assert!(
+        out.status.success() && stdout.contains("1 passed"),
+        "{}\n{stdout}\n{}",
+        out.status,
+        String::from_utf8_lossy(&out.stderr)
+    );
+    true
+}
+
 /// Test harness wrapping ServiceLayer with helper methods.
 pub struct TestHarness {
     layer: ServiceLayer,

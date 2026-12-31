@@ -25,7 +25,7 @@ Risk: R-20. ACs: 23 to 26. Review and grep in Stage 3c. No Rust test reads these
 19. The index comparison does not prove that index and database belong together
 20. No `docker cp` in the snapshot section
 
-The repairs in the docs equal the ones the command prints. The docs do not promise a command for every refusal: outside the store base and `archive` the error has only path and cause (D-089). The smoke executes the documented commands (container-proof.md, S-12).
+The repairs in the docs equal the ones the command prints. The docs do not promise a command for every refusal: outside the store base and `archive`, or if one of these is itself a link, the error has only path and cause (D-089, D-098). They say so where the repairs are listed, and recommend a bind mount in place of a link for another disk. The smoke executes the documented commands (container-proof.md, S-12).
 
 ## `README.md` and help (AC-24)
 

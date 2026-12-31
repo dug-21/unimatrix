@@ -1,63 +1,97 @@
-//! The database copy of a snapshot.
+//! The database copy of a snapshot (vnc-051 C5, ADR-005).
+//!
+//! Opens databases with raw connect options only. `SqlxStore::open` would migrate them.
 
-use std::path::{Path, PathBuf};
+use std::error::Error;
+use std::path::Path;
 
 use sqlx::SqlitePool;
-use sqlx::sqlite::SqliteConnectOptions;
+use sqlx::sqlite::{SqliteConnectOptions, SqlitePoolOptions};
 use tracing::info;
 
-/// Execute the `VACUUM INTO` operation against the source database.
+/// How the source database may be opened.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum OpenMode {
+    /// Never open the source for writing (`--slug`).
+    ReadOnly,
+    /// Open it for writing if the read-only open fails (`--out`).
+    ReadOnlyOrFallback,
+}
+
+/// Copy the database `source` to `out` with `VACUUM INTO`.
 ///
-/// Opens a minimal read-only pool against `source` (no migration triggered) and
-/// issues `VACUUM INTO out_path`. The output file is created by SQLite — it must
-/// not already exist or VACUUM INTO will fail.
+/// `out` must be absolute, because SQLite takes a relative `file:` name as a URI. The caller
+/// creates it first as an empty file with mode 0600, and SQLite keeps that mode. Left to
+/// itself, SQLite creates a 0644 file and writes through a dangling link. A file with content
+/// is refused and stays as it is.
 ///
-/// # Note on read-only pool + VACUUM INTO
-///
-/// `VACUUM INTO` is issued against a read-only connection that opens the *source* DB.
-/// The output path is written directly by the SQLite engine, not through the pool.
-/// If SQLite rejects `VACUUM INTO` on a strictly read-only connection, the source pool
-/// is opened without `read_only(true)` and the path guard (checked above) is the sole
-/// write-protection boundary. Document: the path guard is the security layer; read_only
-/// is defence-in-depth only (ADR-001 note).
-pub(super) async fn do_snapshot(
-    source: PathBuf,
+/// Both errors name the source: a file that is not a database can fail at either step.
+pub(super) async fn write_copy(
+    source: &Path,
     out: &Path,
-) -> Result<(), Box<dyn std::error::Error>> {
-    // Open source read-only (defence-in-depth). No migration — raw pool only (C-02).
-    // If SQLite rejects VACUUM INTO on a strict read-only connection, fall back to
-    // read-write. The path guard above is the actual security boundary; read_only is
-    // defence-in-depth only (ADR-001 note).
-    let pool = {
-        let ro_opts = SqliteConnectOptions::new()
-            .filename(&source)
-            .read_only(true);
-        match SqlitePool::connect_with(ro_opts).await {
-            Ok(p) => p,
-            Err(_) => {
-                // Fallback: open without read_only and rely solely on the path guard.
-                let rw_opts = SqliteConnectOptions::new().filename(&source);
-                SqlitePool::connect_with(rw_opts).await.map_err(|e| {
-                    format!("failed to open source database '{}': {e}", source.display())
-                })?
-            }
+    open: OpenMode,
+) -> Result<(), Box<dyn Error>> {
+    debug_assert!(out.is_absolute());
+    let out_text = out.to_str().ok_or("snapshot path is not valid UTF-8")?;
+
+    let pool = match (connect(source, true).await, open) {
+        (Ok(pool), _) => pool,
+        (Err(_), OpenMode::ReadOnlyOrFallback) => connect(source, false)
+            .await
+            .map_err(|e| format!("failed to open source database '{}': {e}", source.display()))?,
+        (Err(e), OpenMode::ReadOnly) => {
+            return Err(format!(
+                "failed to open source database '{}' read-only: {e}",
+                source.display()
+            )
+            .into());
         }
     };
 
-    // Execute VACUUM INTO (ADR-001).
-    let out_str = out
-        .to_str()
-        .ok_or("snapshot --out path is not valid UTF-8")?;
-
-    sqlx::query("VACUUM INTO ?")
-        .bind(out_str)
+    let copied = sqlx::query("VACUUM INTO ?")
+        .bind(out_text)
         .execute(&pool)
-        .await
-        .map_err(|e| format!("VACUUM INTO '{}' failed: {e}", out.display()))?;
-
+        .await;
+    // Also after a failure: the caller then removes the files that SQLite had open.
     pool.close().await;
+    copied.map_err(|e| {
+        format!(
+            "VACUUM INTO '{out_text}' from '{}' failed: {e}",
+            source.display()
+        )
+    })?;
 
-    info!(out = %out.display(), "snapshot written");
-
+    info!(out = %out.display(), "database copied into snapshot");
     Ok(())
 }
+
+/// The pairs `(entry_id, hnsw_data_id)` of `vector_map` in the copied database `db`.
+///
+/// The copy is not in WAL mode, so this leaves no files beside it.
+pub(super) async fn vector_mappings(db: &Path) -> Result<Vec<(u64, u64)>, sqlx::Error> {
+    let pool = connect(db, true).await?;
+    let rows = sqlx::query_as::<_, (i64, i64)>(
+        "SELECT entry_id, hnsw_data_id FROM vector_map ORDER BY entry_id",
+    )
+    .fetch_all(&pool)
+    .await;
+    pool.close().await;
+    Ok(rows?
+        .into_iter()
+        .map(|(entry_id, data_id)| (entry_id as u64, data_id as u64))
+        .collect())
+}
+
+async fn connect(db: &Path, read_only: bool) -> Result<SqlitePool, sqlx::Error> {
+    let options = SqliteConnectOptions::new()
+        .filename(db)
+        .read_only(read_only);
+    SqlitePoolOptions::new()
+        .max_connections(1)
+        .connect_with(options)
+        .await
+}
+
+#[cfg(test)]
+#[path = "database_tests.rs"]
+mod tests;

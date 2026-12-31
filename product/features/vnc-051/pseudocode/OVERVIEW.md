@@ -1,6 +1,6 @@
 # vnc-051 Pseudocode Overview
 
-`crates/unimatrix-server/src/` is the root of relative paths. "ADR-nnn" is a vnc-051 ADR, see `../architecture/ADR-INDEX.md` (ADR-002 is #6537, ADR-006 #6536). Items marked **[internal]** are private helpers that the architecture's Integration Surface does not list; everything else uses its names.
+`crates/unimatrix-server/src/` is the root of relative paths. "ADR-nnn" is a vnc-051 ADR, see `../architecture/ADR-INDEX.md` (ADR-002 is #6542, ADR-006 #6536). Items marked **[internal]** are private helpers that the architecture's Integration Surface does not list; everything else uses its names.
 
 ## Components
 
@@ -8,7 +8,7 @@
 |---|---|---|
 | `cli-dispatch.md` | C1 `snapshot.rs`, `main.rs`: args, dispatch, local mode, `copy_store` shared by both modes | operator |
 | `slug-mode.md` | C2 `snapshot/slug.rs`: `plan`, `execute`, output | C1 |
-| `store-protection.md` | C3 `snapshot/guards.rs`: `check`, resolver, refusal texts | C2 |
+| `store-protection.md` | C3 `snapshot/guards.rs`: `check`; `resolve.rs`: resolver; `refusals.rs`: refusal texts (D-097) | C2 |
 | `files.md` | C4 `snapshot/files.rs`: `Created`, sync, rename | C1, C2, C6 |
 | `database-copy.md` | C5 `snapshot/database.rs` | C1 (`copy_store`) |
 | `index-copy.md` | C6 `snapshot/index_copy.rs` | C1 (`copy_store`), C2 (plan) |
@@ -34,7 +34,7 @@ main -> snapshot::run(project_dir, &SnapshotArgs)
                  copy_store: IndexCopy::copy (C6, C7) -> write_copy (C5)
                              -> vector_mappings (C5) -> IndexCopy::compare (C6)
             sync -> check #3 -> rename_no_replace -> sync -> print path
-  any failure before the rename: Created::undo(cause) (C4)
+  any failure before the rename: Created::undo(cause) (C4); slug mode then adds what became of .partial (C3, D-096)
 ```
 
 What crosses boundaries:
@@ -54,7 +54,8 @@ What crosses boundaries:
 |---|---|---|
 | `SnapshotArgs { out, slug, dry_run }` | `snapshot.rs` | clap |
 | `Env`, `Stage`, `Plan` | `snapshot/slug.rs` | `Stage` is also passed to `copy_store` |
-| `ArchivePaths`, `Guard`, `Unreadable` | `snapshot/guards.rs` | |
+| `ArchivePaths`, `Guard` | `snapshot/guards.rs` | |
+| `Unreadable` | `snapshot/resolve.rs` | re-exported by `guards` |
 | `Created` | `snapshot/files.rs` | list of paths this run created; no cleanup on drop |
 | `OpenMode` | `snapshot/database.rs` | slug mode passes `ReadOnly` only |
 | `RetryPolicy`, `IndexOutcome` | `snapshot/index_copy.rs` | 500 ms / 1 s / 10 s |
@@ -78,7 +79,8 @@ Visibility inside `snapshot`: `pub(super)`. New items of C8 and C9: `pub(crate)`
 - Usage errors: clap, exit 2. Everything else: `Err` from `run`, exit 1.
 - `main` returns `Result<(), Box<dyn Error>>`, so Rust prints the **`Debug`** form of the error. For a plain `String` error that escapes newlines, `"` and `\`, which would break the multi-line refusals and their repair commands. `run` therefore wraps slug-mode errors, see `Failure` in `cli-dispatch.md`.
 - Warnings: `writeln!` to stderr with the result ignored. A closed stderr never fails a snapshot.
-- Paths in slug-mode messages and commands go through `guards::quote`.
+- Paths in slug-mode messages and commands go through `guards::quote`, also in `Created::undo`.
+- "nothing was written" and the outcome of the cleanup are added by C2, never by a guard (D-096).
 
 ## Limits
 

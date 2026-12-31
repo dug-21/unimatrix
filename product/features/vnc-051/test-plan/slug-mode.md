@@ -46,8 +46,8 @@ Further dry-run tests:
 
 ## Failure and interruption
 
-- `test_failure_at_each_stage` (AC-19, R-06.1, .2): failure at `Reserved`, `IndexCopied`, `DatabaseWritten`, `BeforeRename`, with unrelated files in `archive` and `archive/<slug>`. Existing levels survive, created ones are gone, the next run succeeds.
-- `test_guard_runs_after_creation_and_before_rename` (R-01.7): dangerous link placed at `Reserved`, then at `BeforeRename`: refused, nothing of the run left, the link's store unchanged.
+- `test_failure_at_each_stage` (AC-19, R-06.1, .2): failure at `Reserved`, `IndexCopied`, `DatabaseWritten`, `BeforeRename`, with unrelated files in `archive` and `archive/<slug>`. Existing levels survive, created ones are gone, the next run succeeds. The error states what the cleanup did, and it matches the tree; with a failed cleanup it names what is left (D-096).
+- `test_guard_runs_after_creation_and_before_rename` (R-01.7): dangerous link placed at `Reserved`, then at `BeforeRename`: refused, nothing of the run left, the link's store unchanged. The error says that the partial snapshot was removed, not "nothing was written" (D-096).
 - `test_store_deleted_during_run`: failure with cleanup; the store is not created again.
 - `test_sigkill_leaves_only_partial` (AC-29, B-04): kill during the index copy, during the database copy and before the rename. Only `.partial` remains; the next run succeeds and leaves it unchanged. Assert that the process died from the signal and that the stage was reached; a run that finished first is repeated, not passed. Deterministic way: `strace -e inject=<syscall>:signal=KILL`.
 - `test_sync_failure_before_and_after_rename` (AC-41, AC-47): `Env::sync_dir` fails before: cleanup. After: `Err` that names the snapshot and the host crash, stdout empty, snapshot stays and loads.

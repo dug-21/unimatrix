@@ -41,7 +41,7 @@ mod index_copy;
 mod refusals;
 mod resolve;
 
-use database::do_snapshot;
+use database::{OpenMode, write_copy};
 use index_copy::{copy_vector_files, find_vector_files};
 
 const VECTOR_META_FILENAME: &str = "unimatrix-vector.meta";
@@ -132,9 +132,13 @@ fn run_snapshot_inner(
     create_vector_dir(&out_vector_dir)?;
 
     // 5. Bridge to async via block_export_sync (C-09, ADR-001).
-    let source = paths.db_path.clone();
-    let written = refuse_linked_project(&out_vector_dir, &paths)
-        .and_then(|()| block_export_sync(async move { do_snapshot(source, out).await }));
+    let written = refuse_linked_project(&out_vector_dir, &paths).and_then(|()| {
+        block_export_sync(write_copy(
+            &paths.db_path,
+            &out_resolved,
+            OpenMode::ReadOnlyOrFallback,
+        ))
+    });
     if let Err(e) = written {
         // Never recursively: only the empty directory from step 4 may go.
         return Err(match std::fs::remove_dir(&out_vector_dir) {

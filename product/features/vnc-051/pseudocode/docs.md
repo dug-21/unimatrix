@@ -26,7 +26,7 @@ Statements:
 6. Who may run it: the server's user, or root, which continues as that user; others are refused.
 7. Space for one full copy (database, WAL, index); refused if there is less or it cannot be determined.
 8. Dry run: what it checks and does not check.
-9. The command prints a repair only for the store base, `archive` and what is under them; for a directory elsewhere, reached through a link, it gives the path and the system error, and the operator decides (D-089). Repairs: unreadable directory under `/data/.unimatrix`; archive writable by others; archive the server's user cannot write or read; `HOME` (the error names it, no command); different owners. The command prints the exact line; `<mount>` in it is the volume or host path.
+9. The command prints a repair only for the store base, `archive` and what is under them; for a directory elsewhere, reached through a link, it gives the path and the system error, and the operator decides (D-089). The same applies to everything behind a store base or `archive` that is itself a link (D-098). Repairs: unreadable directory under `/data/.unimatrix`; archive writable by others; archive the server's user cannot write or read; `HOME` (the error names it, no command); different owners. The command prints the exact line; `<mount>` in it is the volume or host path.
 10. Root-owned store: `chown -hR` on the store directory is the only repair given (D-084). `project delete` and `project register` are not mentioned as a repair.
 11. Index: last saved state. Restart the server before a snapshot for an eval baseline (GH #1246). Meaning of the warnings: fewer entries searchable, could not be verified, no index.
 12. The comparison does not prove that index and database belong together.
