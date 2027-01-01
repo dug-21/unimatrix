@@ -185,7 +185,7 @@ fn test_quote_hides_nothing_and_stays_correct() {
         let shown = quote(Path::new(&name));
         assert!(shown.starts_with("$'") && shown.is_ascii(), "{shown:?}");
         assert!(!shown.contains(char::is_control), "{shown:?}");
-        assert!(escape(&c.to_string()).starts_with('\\'), "{c:?}");
+        assert!(escape(c.to_string().as_bytes()).starts_with('\\'), "{c:?}");
         let read = std::process::Command::new("bash")
             .args(["-c", &format!("printf %s {shown}")])
             .output()
@@ -201,11 +201,25 @@ fn test_quote_hides_nothing_and_stays_correct() {
 #[test]
 fn test_escape_changes_only_deceptive_characters() {
     assert_eq!(
-        escape("no: \x1b[2J\x07\r\n\u{9b}\u{202e}\u{200b}\u{2028}x"),
+        escape("no: \x1b[2J\x07\r\n\u{9b}\u{202e}\u{200b}\u{2028}x".as_bytes()),
         r"no: \033[2J\007\015\012\302\233\342\200\256\342\200\213\342\200\250x"
     );
     let plain = r"it's a \ in  é 日本 🦀";
-    assert_eq!(escape(plain), plain);
+    assert_eq!(escape(plain.as_bytes()), plain);
+}
+
+/// Security finding 7: an incomplete sequence at the end, a surrogate, and a stray byte.
+#[test]
+fn test_escape_shows_invalid_utf8_as_octal() {
+    for (text, shown) in [
+        (&b"a\xC3"[..], r"a\303"),
+        (b"a\xF0", r"a\360"),
+        (b"a\xF0\x9F\xA6", r"a\360\237\246"),
+        (b"a\xED\xA0\x80b", r"a\355\240\200b"),
+        (b"\xFF\n\xC3\xA9", "\\377\\012\u{e9}"),
+    ] {
+        assert_eq!(escape(text), shown);
+    }
 }
 
 /// Only the text for a dangling link is new (#1204).

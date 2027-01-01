@@ -41,14 +41,14 @@ pub(super) async fn write_copy(
     let pool = match (connect(source, true).await, open) {
         (Ok(pool), _) => pool,
         (Err(_), OpenMode::ReadOnlyOrFallback) => connect(source, false).await.map_err(|e| {
-            let (path, e) = (quote(source), escape(&e.to_string()));
+            let (path, e) = (quote(source), escape(e.to_string().as_bytes()));
             format!("failed to open source database {path}: {e}")
         })?,
         (Err(e), OpenMode::ReadOnly) => {
             return Err(format!(
                 "failed to open source database {} read-only: {}",
                 quote(source),
-                escape(&e.to_string())
+                escape(e.to_string().as_bytes())
             )
             .into());
         }
@@ -65,7 +65,7 @@ pub(super) async fn write_copy(
             "VACUUM INTO {} from {} failed: {}",
             quote(out),
             quote(source),
-            escape(&e.to_string())
+            escape(e.to_string().as_bytes())
         )
     })?;
 
