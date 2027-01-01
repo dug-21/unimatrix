@@ -139,3 +139,14 @@ Findings, not changed here:
 
 - Unimatrix entries consulted: #6542, #6545
 - Stored: nothing novel to store -- the SQLite behaviour is in #6545, the rule belongs in ADR-002
+
+## Texts aligned with the tests after Gate 3c
+
+- `slug-mode.md`, `test_needed_space_unknown`: setup is a linked database whose `-wal` name is too long, not a `-wal` that links to itself. My earlier statement that the setup matched is outdated: the test was changed since.
+- `cli-dispatch.md`, `test_failed_database_copy_is_cleaned_up`: asserts only the unrelated file and `<out>-shm` (D-117).
+- Kept: the expectation that `<out>-shm` survives a failure during the write. No test does this end to end (Gap 1 in RISK-COVERAGE-REPORT.md).
+
+- ADR-002 is now #6554 (D-116): ID updated in `OVERVIEW.md` and `store-protection.md`. The ADR also gives no command for a `HOME` path with `..`; added to the repair table.
+
+- Unimatrix entries consulted: #6554
+- Stored: nothing novel to store -- text corrections only

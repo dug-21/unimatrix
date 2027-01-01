@@ -55,7 +55,7 @@ Root-owned and foreign-owned cases: container-proof.md.
 | Unreadable directory beside the source; another slug is asked for | That path, `chmod u+rx` |
 | Unreadable source store | Same; neither "no store found" nor `project register` |
 | Unreadable `vector` of the source, and of another store | Same (D-061) |
-| Store base itself unreadable (0300) | Base named, `chmod u+rx` (a real directory at its configured path is inside the limit, ADR #6542) |
+| Store base itself unreadable (0300) | Base named, `chmod u+rx` (a real directory at its configured path is inside the limit, ADR #6554) |
 | **AC-46, D-089:** `vector` of the source, and of another store, links to an unreadable directory outside the store base and `archive` | Refused in both forms; that resolved path and the system error; no `chown`, `chmod`, `sudo` or `busybox`; nothing created |
 | Store in the base that links to such a directory | Same |
 | `vector` links to an unreadable directory of another store inside the base | Repair with the resolved path |
@@ -73,7 +73,7 @@ Root-owned and foreign-owned cases: container-proof.md.
 | `dir` | Result |
 |---|---|
 | Base, `archive`, anything under them; a link that resolves into them; `HOME` path without links | `Some`, resolved path |
-| The same directories, with a link as the last component of `HOME`, and as a parent component (D-116) | `None` |
+| The same directories, with a link as the last component of `HOME`, and as a parent component (D-116); also a `HOME` path with `..` (ADR #6554) | `None` |
 | `HOME`; `/etc`; a sibling such as `<HOME>/archive-old` or `<HOME>/.unimatrix2` (compared by component, not by text) | `None` |
 | A link inside the base that leads outside | `None` |
 | **Base is a link** (another disk, a system directory): the base and any directory in it | `None` |
