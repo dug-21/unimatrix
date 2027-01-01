@@ -46,12 +46,12 @@ Existing text to change (D-084): the paragraph "If `project register` was run as
 
 - `eval-harness.md`, `eval-two-corpus-model.md`: replace `/tmp/eval`; `eval-odometer.md`, `product/test/ass-098/README.md`: replace `/var/tmp/rqa`. Use a private parent, for example `"$HOME/unimatrix-eval"` made with `mkdir -p -m 700`, in every example, also `--configs` paths.
 - Each file tells the reader to delete the snapshot directory afterwards.
-- `eval-harness.md` Step 1: `--out` refuses existing paths; a failed run cleans up after itself, so "delete that directory and start again" goes. A damaged or partly searchable index gives a warning. Mention `--slug` for server projects.
+- `eval-harness.md` Step 1: `--out` needs free space for one full copy (database, WAL, index) in its directory, and is refused if there is less or it cannot be determined; another directory is the way out (D-110). `--out` refuses existing paths; a failed run cleans up after itself, so "delete that directory and start again" goes. A damaged or partly searchable index gives a warning. Mention `--slug` for server projects.
 
 ## `CHANGELOG.md` `[Unreleased]`
 
 - Added: `snapshot --slug` with `--dry-run` (#1245).
-- Changed: `snapshot --out` refuses anything that exists at that path (#1194); files are 0600; an unusable index gives a warning and an empty `vector/`.
+- Changed: `snapshot --out` refuses anything that exists at that path (#1194), and a directory without free space for one full copy (D-110); files are 0600; an unusable index gives a warning and an empty `vector/`.
 - Fixed: dangling `vector` link is named in the error (#1204); `export --slug`/`import --slug` texts.
 
 PR text: closes #1245, #1194, #1204; refs #1190.

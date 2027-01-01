@@ -19,6 +19,7 @@
 //!   next to it must be new too. The snapshot creates it, also when there is no index to copy, so
 //!   that no index is replaced and no later snapshot can add one to a database it does not belong
 //!   to (GH #1190).
+//! * The directory must have free space for one full copy (vnc-051 D-110).
 //! * Everything is checked before the first file is written. After a failure the command removes
 //!   what it created, and only that.
 //! * The command creates every file itself, with mode 0600, and SQLite fills the database file
@@ -86,7 +87,8 @@ const PROJECT_DB_NAME: &str = "unimatrix.db";
 #[command(group(clap::ArgGroup::new("target").required(true).multiple(false).args(["out", "slug"])))]
 pub struct SnapshotArgs {
     /// Output SQLite file, for the project of --project-dir. Nothing may exist at this path, and
-    /// its directory must have no `unimatrix.db` or `vector` entry. Conflicts with --slug.
+    /// its directory must have no `unimatrix.db` or `vector` entry and must have free space for
+    /// a full copy (database, WAL and index). Conflicts with --slug.
     #[arg(long)]
     pub out: Option<PathBuf>,
 
@@ -207,6 +209,8 @@ fn copy_store(
 ///   to that path.
 /// - The index metadata names a file that is not an index file, or an index file is not a
 ///   regular file.
+/// - The filesystem of `out` has less free space than one full copy takes, or that cannot be
+///   determined.
 /// - The sqlx pool cannot be opened (permissions, disk, etc.).
 /// - `VACUUM INTO` or a write of the index copy fails (disk full, target path not writable, etc.).
 ///
@@ -215,7 +219,7 @@ pub fn run_snapshot(
     project_dir: Option<&Path>,
     out: &Path,
 ) -> Result<(), Box<dyn std::error::Error>> {
-    run_snapshot_inner(project_dir, out, None)
+    run_snapshot_inner(project_dir, out, None, &|dir| fs2::available_space(dir))
 }
 
 /// Produce a snapshot with an explicit `base_dir` for test isolation.
@@ -228,13 +232,16 @@ pub fn run_snapshot_with_base(
     out: &Path,
     base_dir: &Path,
 ) -> Result<(), Box<dyn std::error::Error>> {
-    run_snapshot_inner(project_dir, out, Some(base_dir))
+    run_snapshot_inner(project_dir, out, Some(base_dir), &|dir| {
+        fs2::available_space(dir)
+    })
 }
 
 fn run_snapshot_inner(
     project_dir: Option<&Path>,
     out: &Path,
     base_dir: Option<&Path>,
+    free_space: &dyn Fn(&Path) -> std::io::Result<u64>,
 ) -> Result<(), Box<dyn std::error::Error>> {
     // 1. Resolve project paths. This can create the index directory of the project.
     let had_vector_dir =
@@ -285,7 +292,7 @@ fn run_snapshot_inner(
         )
         .into());
     }
-    find_files(&paths.vector_dir)?;
+    let mut index_files = find_files(&paths.vector_dir)?;
 
     // 4. Absolute paths: SQLite takes a relative `file:` name as a URI.
     let out_dir = std::fs::canonicalize(out_parent)
@@ -296,7 +303,18 @@ fn run_snapshot_inner(
     );
     let vector_out = out_dir.join(VECTOR_DIR);
 
-    // 5. Reserve the directory of the index files (a sibling of `out`, not nested inside it),
+    // 5. Free space (D-110). A file that cannot be looked at is damage, which the copy finds; it
+    //    takes no space (D-113).
+    index_files.retain(|name| {
+        let looked = std::fs::symlink_metadata(paths.vector_dir.join(name));
+        !looked.is_err_and(|e| e.kind() == std::io::ErrorKind::PermissionDenied)
+    });
+    let needed = plan::bytes_needed(&paths.db_path, &paths.vector_dir, &index_files);
+    if let Some(refusal) = plan::space_refusal(&out_dir, needed, free_space) {
+        return Err(format!("snapshot --out: {refusal}\n  {written}").into());
+    }
+
+    // 6. Reserve the directory of the index files (a sibling of `out`, not nested inside it),
     //    and copy.
     let mut created = Created::new();
     let result = create_vector_dir(&vector_out, &written, &mut created)
@@ -318,7 +336,7 @@ fn run_snapshot_inner(
         Err(e) => return Err(created.undo(e)),
     }
 
-    // 6. Report success.
+    // 7. Report success.
     eprintln!("snapshot written to {}", out.display());
 
     Ok(())
@@ -453,6 +471,8 @@ fn canonicalize_or_parent(path: &Path) -> Result<PathBuf, Box<dyn std::error::Er
     }
 }
 
+#[cfg(test)]
+mod out_space_tests;
 #[cfg(test)]
 #[path = "snapshot_tests.rs"]
 mod tests;

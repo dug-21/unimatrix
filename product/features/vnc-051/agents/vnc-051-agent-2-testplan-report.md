@@ -96,3 +96,17 @@ To confirm:
 
 - Unimatrix entries consulted: #6542
 - Stored: nothing novel to store -- the rule is in ADR #6542
+
+## Alignment with D-110 (ADR-005 is now #6552)
+
+- `cli-dispatch.md`: the expectation that a low-space `--out` fails while writing is replaced by a section of refusal tests: small tmpfs with retry, exact limit, unknown space, text about what was written, order. Failing while writing stays covered as "the disk fills up after the check".
+- `OVERVIEW.md`: R-12, R-14 and AC-42 mapping; ADR IDs (#6552, and #6543 for ADR-003 per D-100).
+- `docs.md`: item 9 covers `--out` too.
+
+Findings:
+1. RISK-TEST-STRATEGY.md still contradicts D-110 in R-12.6 ("no pre-check"), R-14.2 ("with little space: no new refusal") and the integration risk "Slug-only and shared steps". Not changed here.
+2. `testing/RISK-COVERAGE-REPORT.md` and the cited `just docker-smoke` and T1 runs are older than this code change. The affected parts have to be repeated after the implementation.
+3. At the time of reading, `snapshot.rs` had no free-space check yet, so the new tests have no code to run against.
+
+- Unimatrix entries consulted: #6552
+- Stored: nothing novel to store -- the rule is in ADR #6552

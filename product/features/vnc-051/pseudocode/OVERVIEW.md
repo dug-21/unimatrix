@@ -7,7 +7,7 @@
 | File | Component | Used by |
 |---|---|---|
 | `cli-dispatch.md` | C1 `snapshot.rs`, `main.rs`: args, dispatch, local mode, `copy_store` shared by both modes | operator |
-| `slug-mode.md` | C2 `snapshot/slug.rs`: `plan`, `execute`, output | C1 |
+| `slug-mode.md` | C2 `snapshot/slug.rs`: `execute`; `plan.rs`: `plan`, free space; `plan_output.rs` (D-107) | C1, which also uses the free-space functions (D-110) |
 | `store-protection.md` | C3 `snapshot/guards.rs`: `check`; `resolve.rs`: resolver; `refusals.rs`: refusal texts (D-097) | C2 |
 | `files.md` | C4 `snapshot/files.rs`: `Created`, sync, rename | C1, C2, C6 |
 | `database-copy.md` | C5 `snapshot/database.rs` | C1 (`copy_store`) |
@@ -23,7 +23,7 @@
 
 ```
 main -> snapshot::run(project_dir, &SnapshotArgs)
-  --out : run_snapshot ------------------------------> guards for --out --+
+  --out : run_snapshot -----------> guards for --out, free space (C2) ----+
   --slug: slug::run_slug(.., &Env)                                        |
             plan(): find_slug_store (C9) -> check_caller/assume (C8)      |
                     -> missing_link_target (C10), index files (C6)        |

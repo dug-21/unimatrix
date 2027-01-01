@@ -63,6 +63,22 @@ The pseudocode was compared with the code of C3 and C4 by reading. Nothing was b
 
 Unimatrix entries consulted for this update: #6542
 
+## Update for D-110 (free space in local mode)
+
+Read: D-099 to D-111, ADR-005 #6552, ARCHITECTURE.md, and `snapshot.rs`, `snapshot/plan.rs`, `snapshot/index_source.rs` as built.
+
+| File | Change |
+|---|---|
+| `cli-dispatch.md` | `run_snapshot_inner(.., free_space)`; check after the refusals that only read and before `vector/` is created; the error ends with what was written. Texts of D-103 and D-104 as built |
+| `slug-mode.md` | `bytes_needed(db, vector_dir, index_files)`, shared `space_refusal`; files of D-107 |
+| `OVERVIEW.md`, `docs.md` | Component table and flow; `--out` needs the space, CHANGELOG line |
+
+**To confirm:** with the shared `bytes_needed` alone, a project `vector` that cannot be searched (mode 0000) would be refused in local mode: `find_files` returns the metadata name, and its size gives `PermissionDenied`. R-11.3 and D-027 require exit 0 with a warning there. The pseudocode leaves such files out of the count, in local mode only, because the copy cannot read them either. ADR-005 ("if either amount cannot be determined, refuse") does not name this case.
+
+Found by reading; nothing was built or run.
+
+Unimatrix entries consulted for this update: #6552
+
 ## Knowledge Stewardship
 - Queried: mcp__unimatrix__context_briefing -- 10 entries; useful: #6526, #6498, #6438. `context_search` for patterns: #6435, #6506 and the umask and ownership entries
 - Unimatrix entries consulted: #6020, #6521, #6537, #6531, #6526, #6527, #6536, #6529, #6506, #6498, #6435; superseded #6533 and #6534 in the first pass

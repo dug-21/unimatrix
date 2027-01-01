@@ -13,6 +13,7 @@ Sources: `SCOPE.md`, `specification/SPECIFICATION.md` (AC-nn, FR-nn), `DECISIONS
 | Store protection | Guards of ADR #6529 (formerly #6416), unchanged | `guards::check` (ADR-002) |
 | Runs as | The caller | The server's user, also when started as root (ADR-003) |
 | Completeness marker | None | `.partial` name until the final rename (ADR-005) |
+| Free space for one full copy | Checked at the directory of `--out` (D-110) | Checked at the archive (D-038) |
 | `--dry-run` | Usage error | Yes (ADR-006) |
 
 Both modes share file creation, the index copy and check, the database copy and cleanup. No server code, schema, MCP interface or config changes.
@@ -67,13 +68,16 @@ A failure in steps 7 to 13 calls `Created::undo`. In step 14 the snapshot is alr
 3. Existing guards: live database, project directory.
 4. Refuse if anything exists at `--out`, links included (AC-16, AC-17).
 5. Source checks as in slug mode step 3.
-6. Create `vector/`, then the existing scan for links that lead to it.
-7. Index copy, database copy and comparison, as in slug mode steps 9 to 11.
-8. Print the path to stderr, as today.
+6. **Free space (D-110).** As in slug mode step 5, with the same function: refuse if there is less free space than the source database, its WAL and the index files of step 5 take, or if either amount cannot be determined. Measured at the resolved directory of `--out`, which must exist; the database and `vector/` are both created in it. Nothing has been created there yet. The error ends with what was written, like the one of step 4 (D-103), because step 1 can have created the project's own `vector` directory.
+7. Create `vector/`, then the existing scan for links that lead to it.
+8. Index copy, database copy and comparison, as in slug mode steps 9 to 11.
+9. Print the path to stderr, as today.
+
+`--dry-run` does not apply to local mode (usage error, ADR-006, D-108), so step 6 runs only in the real run, and nothing predicts its result.
 
 Local mode keeps its read-write fallback when the read-only open fails. Slug mode has none (D-021).
 
-Changes in local mode are exactly AC-12 to AC-20 and AC-27. Anything else is a regression (SR-09). There is no completeness marker and no new sync: files left at `--out` after SIGKILL are accepted (D-033, D-040). The caller and free-space checks are for slug mode only (D-044).
+Changes in local mode are exactly AC-12 to AC-20, AC-27 and the free-space check (AC-42, D-110). Anything else is a regression (SR-09). There is no completeness marker and no new sync: files left at `--out` after SIGKILL are accepted (D-033, D-040). The caller check is for slug mode only (D-044).
 
 ### Store protection (ADR-002)
 
@@ -198,7 +202,7 @@ Checked: the existing smoke passes through `gate-run.sh` in the dev container wi
 | Store protection | One read-only check, run three times; refuse when it cannot look, or when others can write to the archive or the server's user cannot use it | ADR-002 (#6542) |
 | Root | Switch to the owner of the store's database, through a link if it is one | ADR-003 (#6543) |
 | Index | Copy before the database, check like `load`, count searchable entries, keep an unverified index with a warning | ADR-004 (#6526) |
-| Files and publication | `create_new` 0600, list of created paths, sync, rename without replacing | ADR-005 (#6527) |
+| Files and publication | `create_new` 0600, list of created paths, sync, rename without replacing | ADR-005 (#6552) |
 | Dry run | The planning phase; slug mode only | ADR-006 (#6536) |
 | `VACUUM INTO` and `--out` guards | Updated for both modes | #6529, corrects #6416 |
 
@@ -237,7 +241,7 @@ Signatures marked "existing" are in the code today. The others are new.
 | CLI variant | `Command::Snapshot(unimatrix_server::snapshot::SnapshotArgs)` | `main.rs` (changed) |
 | `SnapshotArgs` | `#[derive(clap::Args)] pub struct { pub out: Option<PathBuf>, pub slug: Option<String>, pub dry_run: bool }`; required, exclusive group of `out` and `slug`; `dry_run` requires `slug` | `snapshot.rs` |
 | Dispatch | `pub fn run(project_dir: Option<&Path>, args: &SnapshotArgs) -> Result<(), Box<dyn Error>>`; refuses invalid combinations itself too | `snapshot.rs` |
-| Local mode | `pub fn run_snapshot(project_dir: Option<&Path>, out: &Path)`, `run_snapshot_with_base(.., base_dir: &Path)` | `snapshot.rs`, existing |
+| Local mode | `pub fn run_snapshot(project_dir: Option<&Path>, out: &Path)`, `run_snapshot_with_base(.., base_dir: &Path)`; signatures unchanged. Both pass `fs2::available_space` to the private `run_snapshot_inner(.., free_space: &dyn Fn(&Path) -> io::Result<u64>)`, so tests can simulate a full disk (D-110) | `snapshot.rs`, existing |
 | Slug mode | `pub(super) fn run_slug(project_dir: Option<&Path>, slug: &str, dry_run: bool, env: &Env) -> Result<(), Box<dyn Error>>` | `snapshot/slug.rs` |
 | Test seam | `pub(super) struct Env<'a> { base_dir: Option<&'a Path>, stdout: RefCell<&'a mut dyn Write>, retry: RetryPolicy, on_stage: &'a dyn Fn(Stage), free_space: &'a dyn Fn(&Path) -> io::Result<u64>, sync_dir: &'a dyn Fn(&Path) -> io::Result<()> }`; the last two default to `fs2::available_space` and `files::sync_dir`, so tests can simulate a full disk and a failing sync before or after the rename; `enum Stage { Reserved, IndexCopied, DatabaseWritten, BeforeRename }` | `snapshot/slug.rs` |
 | Plan | `struct Plan { resolved: Option<(SlugStorePaths, ArchivePaths)>, index_files: Vec<String>, guards: Vec<Guard> }`; `None` when the slug was refused, or the store is missing or cannot be examined; the dry run prints a guard that is not in the list as "not determined"; `fn plan(..) -> Result<Plan, Box<dyn Error>>`, `Err` only for failures that are no guard, such as a missing `HOME`; `fn execute(plan: Plan, env: &Env) -> Result<PathBuf, Box<dyn Error>>` | `snapshot/plan.rs`; `execute` in `snapshot/slug.rs` |
@@ -245,7 +249,8 @@ Signatures marked "existing" are in the code today. The others are new.
 | Guard result | `pub(super) struct Guard { pub name: &'static str, pub refusal: Option<String> }` | `snapshot/guards.rs` |
 | Store check | `pub(super) fn check(paths: &ArchivePaths, base: &Path, owner: StateOwner, caller_refused: bool) -> Vec<Guard>`; guards "store protection" and "archive permissions" (rule 3), refusals in the order in which they are found. With `caller_refused`, "archive permissions" is not in the list. The flag is the result of `check_caller`, not a comparison of user IDs: root that is refused can have the same ID as the database's owner. The second and third check pass `false` | `snapshot/guards.rs` |
 | Link resolver | `fn resolve_missing_ok(path: &Path) -> Result<Option<PathBuf>, Unreadable>`; `None` is a link loop; `struct Unreadable { dir: PathBuf, error: io::Error }` names the directory that could not be searched or read | `snapshot/resolve.rs` |
-| Space needed | `fn bytes_needed(store: &SlugStorePaths, index_files: &[String]) -> io::Result<u64>`; file sizes only, a missing `-wal` counts as 0 | `snapshot/plan.rs` |
+| Space needed | `fn bytes_needed(db: &Path, vector_dir: &Path, index_files: &[String]) -> io::Result<u64>`; file sizes only, a missing `-wal` counts as 0 | `snapshot/plan.rs` |
+| Space check, both modes | `pub(super) fn space_refusal(dir: &Path, needed: io::Result<u64>, free_space: &dyn Fn(&Path) -> io::Result<u64>) -> Option<String>`; `None` if the space is enough, also if it is exact. The text does not say what was written; the caller adds that (D-096, D-103) | `snapshot/plan.rs` |
 | Repair text | `fn repair(dir: &Path, base: &Path, commands: &str) -> Option<String>`; `commands` is the `chown`/`chmod` text for that directory; `HOME` and `archive` follow from `base` (ADR-001). `None` if the resolved `dir` is neither `<HOME>/.unimatrix` or `<HOME>/archive` nor under one of them, with links resolved in `HOME` but not in the last component, so a linked base or `archive` never matches (D-089, D-098) | `snapshot/refusals.rs` |
 | Created paths | `Created::{dir, shared_dir, file, sidecars_of, undo}`; `undo(self, cause: Box<dyn Error>) -> Box<dyn Error>` | `snapshot/files.rs` |
 | Publish | `fn rename_no_replace(from: &Path, to: &Path) -> io::Result<()>`, `fn sync_dir(dir: &Path) -> io::Result<()>` | `snapshot/files.rs` |
@@ -289,7 +294,8 @@ Each row of the risk assessment, traced from the actual command.
 | Same with `-u 0` | Continues as UID 65532, whether or not the hash directory exists. An `archive` that this user cannot write is refused with the repair, also in the dry run | Shipped image, also without `--project-dir`, where the hash directory is missing |
 | Repeated or parallel | Exclusive `.partial`, millisecond names, a new time on collision | Built binary, parallel processes |
 | Sync fails after the rename | Non-zero exit, error on stderr names the snapshot, nothing on stdout, snapshot stays | Test through `Env::sync_dir` |
-| Too little free space | Refused before anything is written; the dry run refuses with the same reason | Built binary on a small filesystem, or test through `Env::free_space` |
+| Too little free space, `--slug` | Refused before anything is written; the dry run refuses with the same reason | Built binary on a small filesystem, or test through `Env::free_space` |
+| Too little free space, `--out` | Refused before anything is created at `--out`, with the amounts needed and available; no dry run (D-110) | Built binary with `--out` on a small filesystem; exact limit through `run_snapshot_inner` |
 | Interrupted | Only a `.partial` directory stays; the next run ignores it. The sync before the rename covers a host crash | Built binary with SIGKILL; order of sync, rename and output in an `strace` trace (AC-41); the test fails, not skips, if `strace` is missing |
 | Without `--project-dir` | The base comes from HOME only, so the place is the same; store and archive always share it | Shipped image and built binary |
 | Unknown, reserved or invalid slug | Validation and existence gate before any write | Built binary, comparing the tree |
@@ -309,7 +315,7 @@ Each row of the risk assessment, traced from the actual command.
 | SR-02 | Verified above; ADR-005 |
 | SR-03 | ADR-004: one definition of "consistent", bounded retries, defined result when they run out |
 | SR-04 | ADR-004: messages and docs do not call the comparison an identity check |
-| SR-05 | ADR-005: refusal in slug mode and its dry run when space is short (D-038, D-042), cleanup, space requirement in the docs |
+| SR-05 | ADR-005: refusal in both modes and in the slug dry run when space is short (D-038, D-042, D-110), cleanup, space requirement in the docs |
 | SR-06 | ADR-005: sync before and after the rename (D-037, D-043), slug mode |
 | SR-07, SR-11, SR-12 | ADR-002 and ADR-003. Accepted gaps: D-035 |
 | SR-08 | Docs (C11) |
@@ -367,4 +373,4 @@ No new over-limit file and no `approved_raises` entry is expected. The moves out
 
 ## Open Questions
 
-None. All earlier questions are settled by D-035, D-036, D-046 to D-081, D-084, D-089, D-090 and D-095 to D-098.
+None. All earlier questions are settled by D-035, D-036, D-046 to D-081, D-084, D-089, D-090, D-095 to D-098 and D-110.

@@ -1,6 +1,6 @@
 # vnc-051 Test Plan Overview
 
-Sources: RISK-TEST-STRATEGY.md (R-01 to R-21, B-01 to B-12), ACCEPTANCE-MAP.md (AC-01 to AC-50), DECISIONS.md up to D-098, ADRs #6521, #6542, #6531, #6526, #6527, #6536, #6529. "R-05.9" means scenario 9 of R-05. Test names are proposals; the assertions bind.
+Sources: RISK-TEST-STRATEGY.md (R-01 to R-21, B-01 to B-12), ACCEPTANCE-MAP.md (AC-01 to AC-50), DECISIONS.md up to D-111, ADRs #6521, #6542, #6543, #6526, #6552, #6536, #6529. "R-05.9" means scenario 9 of R-05. Test names are proposals; the assertions bind.
 
 ## Strategy
 
@@ -43,7 +43,7 @@ Rules for every plan file:
 
 The tests themselves also fail without `strace` or root, for runs outside `just`. This is a CI machinery change: name it in the report and at merge, with the `CI machinery` line of `just t1-evidence`.
 
-Other uses of the same root helper: small tmpfs (AC-42, R-12.5) and read-only mount (R-08.10). Not `unshare -r`: it maps the caller to uid 0, which would trigger the root path of the command.
+Other uses of the same root helper: small tmpfs (AC-42 in both modes, R-12.5, R-12.6) and read-only mount (R-08.10). Not `unshare -r`: it maps the caller to uid 0, which would trigger the root path of the command.
 
 ## Risk-to-Test Mapping
 
@@ -60,9 +60,9 @@ Other uses of the same root helper: small tmpfs (AC-42, R-12.5) and read-only mo
 | R-09 | High | files, slug-mode | SIGKILL; strace order; rename onto an empty directory |
 | R-10 | Medium | index-copy | Source replaced during the copy, with short `RetryPolicy` |
 | R-11 | Medium | index-copy | Read error against write error, both modes |
-| R-12 | High | slug-mode, index-copy | Exact limit; small tmpfs; one copy during a retry |
+| R-12 | High | slug-mode, cli-dispatch, index-copy | Exact limit and small tmpfs in both modes (R-12.6 is a refusal since D-110); one copy during a retry |
 | R-13 | Medium | store-protection, container-proof | Printed repair is executed, then the snapshot succeeds; no command outside the store base and `archive`, or behind one that is a link (D-089, D-098) |
-| R-14 | Medium | cli-dispatch | Slug-only checks absent in local mode |
+| R-14 | Medium | cli-dispatch | Caller and archive checks absent in local mode; the free-space check is present (D-110) |
 | R-15 | High | dangling-link-error, saved-index-check, slug-resolution | Pure moves with unchanged tests; store state matrix for `export`/`import` |
 | R-16 | Medium | slug-resolution, slug-mode | Marker rows; `--project-dir` variants; `HOME` variants |
 | R-17 | High | database-copy | Overlapping writer, overlap asserted |
@@ -99,7 +99,7 @@ D-076 has no AC. It is covered only by R-13.11 (store-protection), and the cover
 | AC-36 | CLI | this file, harness plan |
 | AC-39 | CLI | cli-dispatch; slug-resolution |
 | AC-41, AC-47 | CLI, Test | files; slug-mode |
-| AC-42 | CLI, Test | slug-mode; index-copy |
+| AC-42 | CLI, Test | slug-mode (`--slug`), cli-dispatch (`--out`); index-copy (retry) |
 | AC-43, AC-44 | Image | container-proof; server-user |
 | AC-45, AC-46 | CLI, Image | store-protection; container-proof |
 | AC-48 | CLI | slug-resolution |

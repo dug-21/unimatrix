@@ -49,3 +49,14 @@ Task: align SPECIFICATION.md and ACCEPTANCE-MAP.md with D-084 to D-092. AC numbe
 - ADR #6537 -> #6542 in the three files.
 - Wording checked against `snapshot/refusals.rs` (uncommitted state).
 - Unimatrix entries consulted: #6542.
+
+## Follow-up 3 (D-110: free-space check in local mode)
+
+- SPECIFICATION.md: FR-20, FR-36 (new row), FR-37, NFR-06, NFR-08, the introduction of the acceptance criteria, AC-22, AC-42. AC-22 and AC-42 mirrored in ACCEPTANCE-MAP.md.
+- IMPLEMENTATION-BRIEF.md: rows "Local mode" and "Files and publication".
+- Interpretations: local mode checks the filesystem of the directory that holds `--out`, and also refuses if the free space cannot be determined (D-061). It refuses before creating anything in that directory; it can still have created the project's own missing `vector` directory (D-103).
+- Conflict for uni-architect: ADR-005 (#6527) lists the free-space check under "Slug mode only". ADR #6529 (local mode) does not mention the check and does not contradict it. ARCHITECTURE.md line 76 ("Changes in local mode are exactly ..."), RISK-TEST-STRATEGY.md line 383 and test-plan/cli-dispatch.md line 40 still describe local mode without it.
+- For the implementer: `bytes_needed` takes `SlugStorePaths`, which local mode does not have; the brief's signature is unchanged.
+- Not covered by an AC: a note in CHANGELOG.md (AC-26) and the `snapshot` help that `--out` refuses when space is short.
+- ADR-003 is now #6543 (D-100); the three files still cite #6531, which was not part of this request.
+- Unimatrix entries consulted: #6527, #6529.

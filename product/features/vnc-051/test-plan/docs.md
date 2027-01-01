@@ -12,7 +12,7 @@ Risk: R-20. ACs: 23 to 26. Review and grep in Stage 3c. No Rust test reads these
 6. File ownership on a bind mount
 7. Index limits; restart the server before an eval baseline (GH #1246)
 8. Who may run it (D-039)
-9. Free space needed, and the refusal (D-038)
+9. Free space needed, and the refusal, for `--slug` and `--out` (D-038, D-110)
 10. Repair: unreadable directory under the store base (D-036)
 11. Repair: archive that others can write to (D-041)
 12. Repair: archive that the server's user cannot write to (D-050) or read (D-059)

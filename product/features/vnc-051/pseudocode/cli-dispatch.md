@@ -71,23 +71,38 @@ pub(super) fn copy_store(job, created: &mut Created) -> Result<IndexOutcome, Box
 
 ## Local mode
 
-`run_snapshot` and `run_snapshot_with_base` keep their signatures. Order of `run_snapshot_inner`:
+`run_snapshot` and `run_snapshot_with_base` keep their signatures. Both call the private
 
 ```
+fn run_snapshot_inner(project_dir, out, base_dir: Option<&Path>, free_space: &dyn Fn(&Path) -> io::Result<u64>)
+```
+
+with `&|dir| fs2::available_space(dir)`; tests pass their own closure (D-110). Order:
+
+```
+had_vector_dir = resolve_paths(project_dir, base_dir) is Ok and its vector_dir exists     // before anything is created
 paths = project::ensure_data_directory(project_dir, base_dir)?      // unchanged; dangling `vector` text from C10
 active_db = canonicalize(paths.db_path)                             // unchanged text
 out_resolved = canonicalize_or_parent(out)?                         // empty parent now means "."
 if active_db == out_resolved -> existing refusal
 out_parent = out.parent(), "" -> "."                                // the literal parent, as today
 refuse_project_directory(out_parent, &paths)?                       // unchanged
-if exists(out)? -> Err("snapshot --out: '<out>' already exists\n  nothing was written; choose a new path for --out")
+written = had_vector_dir ? "nothing was written" : "only the missing directory '<vector_dir>' was created"   // D-103
+if exists(out)? -> Err("snapshot --out: '<out>' already exists\n  {written}; choose a new path for --out")
                                                                     // lstat: file, empty file, directory, any link (AC-16, AC-17)
 names = index_copy::find_files(&paths.vector_dir)?                  // refuses unsafe files only
-db_out = canonicalize(out_parent).join(out.file_name())             // absolute: "file:x" is no URI, "?" is literal
-vector_out = canonicalize(out_parent).join("vector")
+out_dir = canonicalize(out_parent)?
+db_out = out_dir.join(out.file_name())                              // absolute: "file:x" is no URI, "?" is literal
+vector_out = out_dir.join("vector")
+
+// Free space (D-110, ADR-005 #6552): after the refusals that only read, before `created` has an entry
+counted = names without those whose symlink_metadata(vector_dir/name) is PermissionDenied     // see below
+needed = plan::bytes_needed(&paths.db_path, &paths.vector_dir, &counted)                      // io::Result, passed on
+if let Some(refusal) = plan::space_refusal(&out_dir, needed, free_space)
+    -> Err("snapshot --out: {refusal}\n  {written}")
 
 created = Created::new()
-created.dir(vector_out)  map errors to the two texts of create_vector_dir ("already exists" / "failed to create")
+create_vector_dir(vector_out, &written, &mut created)              // created.dir; texts "already exists" (with {written}, D-104) / "failed to create"
 result = refuse_linked_project(vector_out, &paths)
            .and_then(|()| copy_store(CopyJob{ .., open: ReadOnlyOrFallback, retry: &RetryPolicy::default(), on_stage: &|_| () }, &mut created))
 match result:
@@ -98,7 +113,9 @@ eprintln "snapshot written to <out>"                                // unchanged
 
 - `canonicalize_or_parent`: only change is `parent == ""` -> `"."` (AC-18). `out_resolved` differs from `db_out` only if `out` is a link; that case is refused before `db_out` is used.
 - `exists` stays in `snapshot.rs`; `index_copy.rs` uses it through `super`.
-- Not here: `.partial`, sync, caller, free-space, archive checks, `dry_run` (FR-37).
+- Not here: `.partial`, sync, caller, archive checks, `dry_run` (FR-37). The free-space check **is** here (D-110), but nothing predicts its result: `--dry-run` with `--out` is a usage error (D-108).
+- `counted`: a `vector` that exists but cannot be searched is damage in local mode: exit 0, empty `vector/`, warning (R-11.3, D-027). `find_files` then returns the metadata name, and `bytes_needed` would fail with `PermissionDenied` and refuse the snapshot. The copy cannot read such a file either, so it takes no space. Any other error still refuses (D-061). The filter is not in `bytes_needed`, so slug mode does not change.
+- An existing `vector` beside `--out` is found by `create_vector_dir`, after the space check. With both faults the space is reported first.
 - `refuse_project_directory`, `refuse_linked_project`: unchanged (FR-38).
 - The text "the snapshot is incomplete; delete ..." goes away: `undo` cleans up.
 - Module docs: update the invariants (created by us, 0600; two modes; pointer to ADRs #6529 and vnc-051).
@@ -107,6 +124,7 @@ eprintln "snapshot written to <out>"                                // unchanged
 
 | Failure | Result |
 |---|---|
+| Too little free space, or an amount that cannot be determined | `Err` with the text of `space_refusal` and `{written}`; nothing at `--out` |
 | Before `created.dir` | `Err`, nothing to undo. `ensure_data_directory` may have created the hash directory, as today |
 | `created.dir`, scan, write failure, database failure | `undo(cause)` |
 | Damaged or missing index | Warning, `Ok` |
@@ -124,7 +142,7 @@ eprintln "snapshot written to <out>"                                // unchanged
 
 ## Size
 
-`snapshot.rs`: 425 lines today; minus about 150 (moved), plus about 110. Target 350 to 390.
+`snapshot.rs`: 458 lines as built; the free-space check adds about 20. The limit is 500 (#6020), so the check itself stays in `snapshot/plan.rs`.
 
 ## Key test scenarios
 
@@ -132,5 +150,9 @@ eprintln "snapshot written to <out>"                                // unchanged
 - `snapshot --help`, `export --help`, `import --help` (AC-24, AC-39).
 - `--out`: file, empty file, directory, link, dangling link, link to another project's missing `unimatrix.db` (AC-16, AC-17); names `s.db`, `file:x.db?mode=memory`, `a%20b?.db` write the literal file (AC-18, R-07).
 - Failure in each stage, then the same command succeeds; unrelated neighbours and existing `<out>-wal` survive (AC-19).
+- Free space (AC-42, R-12.6), through `run_snapshot_inner`: `needed - 1` refused with both amounts, `needed` accepted, `free_space` returns `Err` refused. Each refusal leaves nothing at `--out`, and the closure is called with the resolved directory of `--out`, also for a bare file name. The same `--out` then succeeds with enough space. The amount includes a large `-wal`.
+- The text ends with "nothing was written", or names the `vector` directory if this run created it (D-103).
+- Built binary with `--out` on a small tmpfs: refused before anything is created there.
+- Project `vector` with mode 0000, non-root: still exit 0, empty `vector/`, warning. `vector` as a plain file: the same.
 - Local mode with an unreadable neighbour, a loose `~/archive`, as root: no new refusal; stdout empty (R-14).
 - A slug refusal printed by the binary contains real line breaks, not `\n`.

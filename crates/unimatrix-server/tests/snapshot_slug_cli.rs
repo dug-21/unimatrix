@@ -158,6 +158,23 @@ fn test_out_retry_after_failure() {
     assert_eq!(fs::read(dir.join("neighbour")).unwrap(), b"neighbour");
 }
 
+/// The space check does not turn an index that cannot be looked at into a refusal (D-113).
+#[test]
+fn test_out_with_unsearchable_vector() {
+    let home = Home::new();
+    let dir = new_dir(&home, "out");
+    set_mode(&home.local.vector_dir, 0o000);
+
+    let (code, stdout, stderr) = home.run_in(&dir, &["snapshot", "--out", "s.db"]);
+
+    set_mode(&home.local.vector_dir, 0o700);
+    assert_eq!((code, stdout.as_str()), (0, ""), "{stderr}");
+    assert!(stderr.contains("WARNING"), "{stderr}");
+    assert_eq!(names(&dir), ["s.db", "vector"]);
+    assert_eq!(names(&dir.join("vector")), [""; 0]);
+    assert_eq!(check_database(&dir.join("s.db")), ("ok".to_string(), 4));
+}
+
 /// An archive that others can write to and an unreadable store refuse `--slug` only.
 #[test]
 fn test_out_has_no_slug_mode_checks() {

@@ -802,10 +802,19 @@ fn test_bytes_needed() {
     let mut store = home.slug_paths();
     let database = fs::metadata(home.db()).unwrap().len();
     let names = |names: &[&str]| names.iter().map(|n| n.to_string()).collect::<Vec<_>>();
-    assert_eq!(bytes_needed(&store, &[]).unwrap(), database);
-    assert_eq!(bytes_needed(&store, &names(&["gone"])).unwrap(), database);
+    assert_eq!(
+        bytes_needed(&store.db_path, &store.vector_dir, &[]).unwrap(),
+        database
+    );
+    assert_eq!(
+        bytes_needed(&store.db_path, &store.vector_dir, &names(&["gone"])).unwrap(),
+        database
+    );
     fs::write(store.vector_dir.join("x"), [0; 10]).unwrap();
-    assert_eq!(bytes_needed(&store, &names(&["x"])).unwrap(), database + 10);
+    assert_eq!(
+        bytes_needed(&store.db_path, &store.vector_dir, &names(&["x"])).unwrap(),
+        database + 10
+    );
 
     // The `-wal` beside the target of a linked database, not the one beside the link.
     let disk = home.root.join("disk.db");
@@ -813,13 +822,16 @@ fn test_bytes_needed() {
     symlink(&disk, home.db()).unwrap();
     fs::write(home.root.join("disk.db-wal"), [0; 5000]).unwrap();
     fs::write(home.base.join("acme/unimatrix.db-wal"), [0; 7]).unwrap();
-    assert_eq!(bytes_needed(&store, &[]).unwrap(), database + 5000);
+    assert_eq!(
+        bytes_needed(&store.db_path, &store.vector_dir, &[]).unwrap(),
+        database + 5000
+    );
 
     // A plain file in place of `vector` (D-087).
     store.vector_dir = home.root.join("file");
     fs::write(&store.vector_dir, "file").unwrap();
     assert_eq!(
-        bytes_needed(&store, &names(&["x"])).unwrap(),
+        bytes_needed(&store.db_path, &store.vector_dir, &names(&["x"])).unwrap(),
         database + 5000
     );
 }
