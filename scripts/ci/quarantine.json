@@ -1,5 +1,5 @@
 {"version": 1, "entries": [
   {"binary_id": "unimatrix-server::cert_provisioner", "test": "test_concurrent_first_boot_converges", "issue": 757, "reason": "pre-existing flake: concurrent first-boot TLS race; nextest-amplified (2/4 nextest runs vs 0/2 cargo test, nan-025 triage)", "added": "2026-12-01"},
-  {"binary_id": "unimatrix-server", "test": "eval::runner::sweep_tests::test_ac14_correlated_sweep_non_vacuous", "issue": 833, "reason": "pre-existing flake under parallelism (1/2 cargo test runs, 0/4 nextest, nan-025 triage); dup #1038", "added": "2026-12-01"},
+  {"binary_id": "unimatrix-server", "test": "eval::runner::sweep_tests::test_ac14_correlated_sweep_non_vacuous", "issue": 833, "reason": "pre-existing race: the real model loads in the background (spawn_load_task in infra/embed_handle.rs) and overwrites the test's injected embedding provider; parallelism only changes the timing (vnc-051 D-118); dup #1038", "added": "2026-12-01"},
   {"binary_id": "unimatrix-store::sqlite_parity_specialized", "test": "test_wal_mode_creates_wal_file", "issue": 1073, "reason": "pre-existing flake: WAL file absent after close() (1/5 nextest runs, 0/2 cargo test, nan-025 triage)", "added": "2026-12-01"}
 ]}

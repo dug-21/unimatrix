@@ -47,7 +47,7 @@ A failure after `setgroups` leaves a process with fewer groups. It only refuses 
 | No | Yes | `check_caller(base, base, euid)` (D-065) |
 | No | No | Neither check nor switch (D-070) |
 
-Any refusal, also a failed `assume`, makes C2 pass `caller_refused = true` to `guards::check` (D-090). The texts are in `store-protection.md`; their `chown -hR` goes through `guards::repair` and its limit (D-089, D-098).
+Any refusal, also a failed `assume`, makes C2 pass `caller_refused = true` to `guards::check` (D-090). The texts are in `store-protection.md`; their `chown -hR` goes through `guards::repair` and its limit (D-089, D-098, D-116).
 
 There is no platform-specific code: the binary is built for Linux only (D-091).
 

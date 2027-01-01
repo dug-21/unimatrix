@@ -185,7 +185,7 @@ docker exec <container> unimatrix --project-dir /data snapshot --slug <slug> --d
 - **Index and database.** The comparison of index and database does not prove that they belong together.
 - **Eval baselines.** A project with its own `config.toml` needs a matching eval profile, because the snapshot does not contain that file.
 
-**Refusals and repairs.** The command prints a repair only for the store base, for `archive` and for what is under them. For a directory elsewhere, or one reached through a link, it prints the path and the system error, and the operator decides. No repair command is printed when the store base or `archive` is itself a link: use a bind mount instead of a link for another disk. The repairs are:
+**Refusals and repairs.** The command prints a repair only for the store base, for `archive` and for what is under them. For a directory elsewhere, or one reached through a link, it prints the path and the system error, and the operator decides. No repair command is printed when the store base or `archive` is itself a link, or when the path of `HOME` contains a link or `..` (for example `/home` -> `/usr/home`): use a bind mount instead of a link for another disk, or set `HOME` to its path without links and `..`. The repairs are:
 
 - An unreadable directory under the store base: `chown -h` to the server's user, or `chmod u+rx` or `chmod u+rwx`, as the command names.
 - An `archive` that others can write to: `chmod go-w`.

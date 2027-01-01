@@ -109,7 +109,7 @@ All questions are closed (D-047 to D-081), see "Closed Questions".
 2. The same without `--project-dir`, with the hash directory missing.
 3. After the switch, uid, gid and supplementary groups are those of the server's user in the real, effective and saved IDs, and root cannot be regained.
 4. The switch comes before the first write and the first database open. With the server stopped, `-wal`/`-shm` belong to the server's user, and the server then starts and writes (AC-38).
-5. Root with a database owner that differs from the store base owner, and a third user: refused, both owners or the required user named, nothing created (AC-43, AC-44). If the owners differ, the error prints `chown -hR` for the store directory with the owner of the base (D-064). After it, the snapshot succeeds as root and as the default user. If the base belongs to root, no `chown` is printed, and the error suggests running without `-u 0` (D-068). If the store directory is a link that leads outside the store base and `archive`, or the store base is itself a link, no `chown` is printed (D-089, D-098).
+5. Root with a database owner that differs from the store base owner, and a third user: refused, both owners or the required user named, nothing created (AC-43, AC-44). If the owners differ, the error prints `chown -hR` for the store directory with the owner of the base (D-064). After it, the snapshot succeeds as root and as the default user. If the base belongs to root, no `chown` is printed, and the error suggests running without `-u 0` (D-068). If the store directory is a link that leads outside the store base and `archive`, or the store base is itself a link, or the `HOME` path contains a link, no `chown` is printed (D-089, D-098, D-116).
 6. The switch fails (no CAP_SETUID): refused, nothing created.
 7. `--dry-run` as root gives the same guard results as the real run.
 8. `unimatrix.db` is a link (D-055): the owner of the target counts. A root-owned link to a database of the server's user is accepted. A link of the server's user to a foreign or root-owned database is refused, and the error names the target without a command for it.
@@ -127,7 +127,7 @@ All questions are closed (D-047 to D-081), see "Closed Questions".
 **Test Scenarios**:
 1. A failure in every stage, both modes, with unrelated files beside and inside the parent directories: only the run's paths are gone, and a retry succeeds.
 2. An existing `archive` and `archive/<slug>` survive a failure; ones the run created go only if they are empty.
-3. `-journal`, `-wal` or `-shm` files that already existed beside `--out` survive a failure.
+3. `-journal`, `-wal` or `-shm` files that already existed beside `--out` survive our cleanup. Exception (D-117, #6545): SQLite itself deletes an existing `<out>-journal` and `<out>-wal` when it writes the copy, also if the write then fails.
 4. A removal fails: the original cause comes first, and what is left is named.
 5. No message suggests deleting a directory the run did not create, also for `--out` directly in `HOME` or the store base.
 6. A created path is replaced by a link before cleanup: the target is untouched.
@@ -235,7 +235,7 @@ All questions are closed (D-047 to D-081), see "Closed Questions".
 
 **Test Scenarios**:
 1. Existing `archive` of the server's user with 0755 and 0700: accepted. 0770, 0775, 0777 and 1777: refused, at both levels.
-2. The printed repair commands are executed as printed, in the image with the busybox form and on a host path with spaces and quotes. The next snapshot succeeds. This includes the repairs for D-036, D-041, D-048, D-050, D-059 and D-064, and a directory under the store base or `archive` that is reached through a link, where the resolved path must be printed. If the resolved directory is elsewhere, the error gives only the path and the system error, without a command (D-089). The same holds if the store base or `archive` is itself a link: nothing behind it gets a command (D-098).
+2. The printed repair commands are executed as printed, in the image with the busybox form and on a host path with spaces and quotes. The next snapshot succeeds. This includes the repairs for D-036, D-041, D-048, D-050, D-059 and D-064, and a directory under the store base or `archive` that is reached through a link, where the resolved path must be printed. If the resolved directory is elsewhere, the error gives only the path and the system error, without a command (D-089). The same holds if the store base or `archive` is itself a link: nothing behind it gets a command (D-098). If the `HOME` path contains a link, no command is printed at all (D-116).
 3. The unreadable directory is the source store itself, or a store base of the server's user whose owner can still be seen (D-048): the error names the directory at fault and the repair, and mentions neither "no store found" nor `project register`. A store that is really missing still gives "no store found".
 4. Root-owned with 0755 (D-050): `archive` without `archive/<slug>` is refused, `archive/<slug>` is refused, and `archive` with an `archive/<slug>` of the server's user is accepted. The refusals name the `chown`, not a `chmod`.
 5. Plain files and other non-store entries under the store base do not cause a refusal.
@@ -243,7 +243,7 @@ All questions are closed (D-047 to D-081), see "Closed Questions".
 7. Causes other than permissions (D-057): a plain file `<base>/<slug>` gives "no store found". A link loop at `unimatrix.db` gives the path and the system error. Neither prints a repair.
 8. An `archive` or `archive/<slug>` that can be written and searched but not read, such as 0300, or root-owned 0711 for `archive`: refused with the repair in both forms, before anything is created (D-059).
 9. `HOME` that cannot be read: refused, path and missing permission named, no command (D-059).
-10. The `vector` directory of the source or of another store cannot be read: refused, with the repair if the resolved directory is under the store base or `archive`, and that one is not itself a link (D-061, D-089, D-098).
+10. The `vector` directory of the source or of another store cannot be read: refused, with the repair if the resolved directory is under the store base or `archive`, that one is not itself a link, and the `HOME` path contains no link (D-061, D-089, D-098, D-116).
 11. Another store gives an error that is neither missing permission nor a link loop, for example a link whose target has a name of more than 255 bytes: refused in both forms with the path and the system error, no repair, nothing created (D-076). Only FR-13 requires this; AC-46 does not test it.
 
 **Coverage Requirement**: AC-43 to AC-46, and FR-13 for scenario 11, with scenario 2 proving the repair and not only its text.
@@ -392,7 +392,7 @@ Every row of the lens, and `--dry-run`, which was added later (D-028). The scena
 - Valid link: a store or its `vector` on another disk, not leading to the archive. Accepted as source and as neighbour.
 - `archive` present as a file; `archive/<slug>` present and empty.
 - Unknown entries in `archive/<slug>`: left alone.
-- `HOME` with a trailing slash, or reached through a link.
+- `HOME` with a trailing slash, or reached through a link (then no repair command, D-116).
 - Filesystem without RENAME_NOREPLACE, or one that cannot sync directories.
 - Store deleted (`project delete --purge`) during the snapshot: failure with cleanup, and the store is not created again.
 
@@ -419,7 +419,7 @@ Every row of the lens, and `--dry-run`, which was added later (D-028). The scena
 
 | Failure | Expected behaviour |
 |---|---|
-| Any guard refuses | Non-zero exit, reason, nothing created; for permissions also the repair, but only for directories under the store base or `archive`, and not if that one is itself a link (D-089, D-098) |
+| Any guard refuses | Non-zero exit, reason, nothing created; for permissions also the repair, but only for directories under the store base or `archive`, and not if that one is itself a link or the `HOME` path contains a link (D-089, D-098, D-116) |
 | Index without checksums | Exit 0, index kept, warning that it could not be verified. If its files keep changing for 10 s: empty `vector/` with a warning |
 | `vector_map` cannot be read from the copy | Exit 0, empty `vector/`, warning |
 | Free space cannot be determined | Refused in both modes; nothing created, in local mode nothing in the directory that holds `--out` |

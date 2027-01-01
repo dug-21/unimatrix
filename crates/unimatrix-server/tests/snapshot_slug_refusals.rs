@@ -117,6 +117,13 @@ fn link_base(home: &Home) {
     symlink(&disk, &home.base).unwrap();
 }
 
+/// `HOME` moves to another place and becomes a link.
+fn link_home(home: &Home) {
+    let real = home.root.join("real");
+    fs::rename(&home.home, &real).unwrap();
+    symlink(&real, &home.home).unwrap();
+}
+
 const TOO_LONG: &str = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
 
 /// A new check adds a row here.
@@ -587,6 +594,27 @@ const CASES: &[Case] = &[
         NoRepair,
         |home| set_mode(&home.root.join("disk"), 0o700),
     ),
+    // D-116: nor if `HOME` is a link.
+    case(
+        "unreadable neighbour, HOME is a link",
+        |home| {
+            link_home(home);
+            set_mode(&home.store("beta"), 0);
+        },
+        "cannot examine '{root}/real/.unimatrix/beta': Permission denied",
+        NoRepair,
+        |home| set_mode(&home.store("beta"), 0o700),
+    ),
+    case(
+        "archive 0775, HOME is a link",
+        |home| {
+            link_home(home);
+            archive_with(home, 0o775, None);
+        },
+        "others can write to '",
+        NoRepair,
+        |home| set_mode(&home.archive, 0o700),
+    ),
     // D-076: any other error.
     case(
         "a neighbour's link has a target name that is too long",
@@ -828,6 +856,29 @@ fn test_link_loop_does_not_hide_a_dangerous_link() {
         let (_, error) = refused_alike(&home, &["snapshot", "--slug", "acme"]);
         assert!(error.contains(&format!("/{name}'")), "{error}");
         fs::remove_file(home.store(name)).unwrap();
+    }
+}
+
+/// D-116: a link above `HOME`, as with `/home` -> `/usr/home`. The twin is the same `HOME` without
+/// the link.
+#[test]
+fn test_no_command_if_a_link_is_above_home() {
+    let home = Home::with_slugs();
+    symlink(&home.root, home.root.join("above")).unwrap();
+    let beta = home.store("beta");
+    set_mode(&beta, 0);
+    for (value, linked) in [("above/home", true), ("home", false)] {
+        let value = home.root.join(value);
+        let (_, error) = refused_alike_by(&home, &["snapshot", "--slug", "acme"], |args| {
+            let mut env = Command::new("env");
+            env.arg(format!("HOME={}", value.display()));
+            home.run_with(env, &home.root, args)
+        });
+        let path = format!("cannot examine '{}'", beta.display());
+        assert!(error.contains(&path), "{error}");
+        let found = COMMAND_WORDS.iter().any(|word| error.contains(word));
+        assert_eq!(found, !linked, "{error}");
+        assert_eq!(error.contains(": Permission denied"), linked, "{error}");
     }
 }
 

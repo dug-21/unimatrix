@@ -60,3 +60,16 @@ Task: align SPECIFICATION.md and ACCEPTANCE-MAP.md with D-084 to D-092. AC numbe
 - Not covered by an AC: a note in CHANGELOG.md (AC-26) and the `snapshot` help that `--out` refuses when space is short.
 - ADR-003 is now #6543 (D-100); the three files still cite #6531, which was not part of this request.
 - Unimatrix entries consulted: #6527, #6529.
+
+## Follow-up 4 (D-116, D-117, ADR-002 #6554)
+
+| Decision | Changed |
+|---|---|
+| D-116 | FR-10, FR-13, FR-16, AC-43, AC-44, AC-45, AC-46 (verification: AC-44, AC-45, AC-46). AC-45 and FR-10 were not in the request, but promise the same repair command. Brief: row "Store protection", comment on `repair()` |
+| D-117 | FR-24, AC-19 (the unrelated file in its test is not `<out>-journal` or `<out>-wal`). Brief: row "Files and publication" |
+
+- AC rows mirrored in ACCEPTANCE-MAP.md.
+- ADR IDs: #6542 -> #6554 in the three files; in SPECIFICATION.md also #6531 -> #6543 and #6527 -> #6552 (D-112).
+- Pattern #6545: SQLite deletes these files also when the copy succeeds; `<out>-shm` stays.
+- RISK-TEST-STRATEGY.md not touched.
+- Unimatrix entries consulted: #6542, #6545, #6554.

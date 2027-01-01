@@ -175,7 +175,7 @@ fn build(..):
     rename_no_replace(&archive.partial, &archive.finished)?
 ```
 
-`check` gets `&store.base` as configured, because the repair limit depends on it (D-098), and `archive` in the resolved form, because that is where this run writes.
+`check` gets `&store.base` as configured, because the repair limit depends on it (D-098, D-116), and `archive` in the resolved form, because that is where this run writes.
 
 Every path in `created` is in the resolved form: `archive`, `archive/<slug>`, `.partial`, `vector/`, the database, its sidecar files and the index files. `undo` compares ancestors as text (`files.md`), so with two forms it would not notice a replaced `.partial`. `planned` is only used for its name and for the printed path.
 

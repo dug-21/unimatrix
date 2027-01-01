@@ -17,7 +17,7 @@ CLI: under umask 0000, a poller lists modes of everything below `.partial` while
 |---|---|
 | Reverse order | Files, then directories; unrelated files beside and above untouched |
 | `shared_dir` | Goes only if this run created it and it is empty |
-| `sidecars_of` | `-journal`, `-wal`, `-shm` created later are removed; ones that existed before survive (R-06.3) |
+| `sidecars_of` | `-journal`, `-wal`, `-shm` created later are removed; ones that existed before survive (R-06.3). This is about `undo` only; SQLite may delete `-journal` and `-wal` itself (D-117, cli-dispatch.md) |
 | Path already gone | Not reported (R-06.7) |
 | Created path replaced by a link to a file and to a directory | Target untouched (R-06.6) |
 | Unknown file in a created directory | Directory stays, file untouched, directory named as left over |

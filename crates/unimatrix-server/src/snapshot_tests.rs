@@ -675,7 +675,16 @@ fn test_failed_database_copy_is_cleaned_up() {
     for name in ["neighbour", "s.db-journal", "s.db-wal", "s.db-shm"] {
         fs::write(out_dir.path().join(name), name).unwrap();
     }
-    let before = contents(out_dir.path());
+    // SQLite itself deletes an existing journal or WAL when it writes the copy (D-117), so what
+    // becomes of these two is not asserted.
+    let others = || -> Vec<_> {
+        let sqlite = ["s.db-journal", "s.db-wal"].map(|name| out_dir.path().join(name));
+        let mut files = contents(out_dir.path());
+        files.retain(|(path, _)| !sqlite.contains(path));
+        files
+    };
+    let before = others();
+    assert_eq!(before.len(), 2);
     for (path, _) in &database {
         fs::remove_file(path).unwrap();
     }
@@ -684,8 +693,8 @@ fn test_failed_database_copy_is_cleaned_up() {
     let error = project.snapshot(&base, &out).unwrap_err();
 
     assert!(error.contains("VACUUM INTO"), "{error}");
-    assert!(contents(out_dir.path()) == before);
-    assert_eq!(fs::read_dir(out_dir.path()).unwrap().count(), before.len());
+    assert!(others() == before);
+    assert!(!out_dir.path().join("vector").exists());
 
     for (path, content) in database {
         fs::write(path, content).unwrap();

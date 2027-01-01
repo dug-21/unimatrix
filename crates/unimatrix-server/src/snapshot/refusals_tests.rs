@@ -98,16 +98,68 @@ fn test_repair_does_not_follow_a_linked_base_or_archive() {
         }
         assert!(command(&home, &home.store("beta")).is_some());
     }
-    // A link above both is part of where HOME is, not a link of the base.
+}
+
+/// D-116: no command if `HOME` or a directory above it is a link, or if it is written with `..`.
+#[test]
+fn test_no_repair_if_home_is_not_its_resolved_path() {
     let home = Home::with_archive();
-    let link = home.root.parent().unwrap().join("home-link");
-    symlink(&home.root, &link).unwrap();
-    let text = repair(
-        &link.join(".unimatrix/beta"),
-        &link.join(".unimatrix"),
-        "chmod u+rx",
-    );
-    assert!(text.unwrap().contains(&quote(&home.store("beta"))));
+    let root = StateOwner::of_path(Path::new("/")).unwrap();
+    let parent = home.root.parent().unwrap();
+    symlink(&home.root, parent.join("home-link")).unwrap();
+    fs::create_dir(parent.join("dir")).unwrap();
+    symlink(parent, parent.join("dir/up")).unwrap();
+    set_mode(&home.paths.slug_dir, 0o775);
+    set_mode(&home.store("beta"), 0o300);
+    // `HOME`, and whether its path contains a link or `..`.
+    for (path, linked) in [
+        ("home", false),
+        ("home/", false),
+        ("./home", false),
+        ("dir/../home", true),
+        ("home-link", true),
+        ("dir/up/home", true),
+        // Leads to the same place as without the link.
+        ("home-link/../home", true),
+    ] {
+        let base = parent.join(path).join(".unimatrix");
+        for dir in ["beta", "../archive", "../archive/acme"] {
+            for dir in [base.join(dir), home.base.join(dir)] {
+                let text = repair(&dir, &base, "chmod u+rx");
+                assert_eq!(text.is_none(), linked, "{path}: {dir:?}");
+            }
+        }
+
+        let slug = ProjectSlug::try_from("acme").unwrap();
+        let paths = ArchivePaths::new(&base, &slug, NAME).unwrap();
+        let text = refusals(&check(&paths, &base, home.owner(), false), STORE_PROTECTION);
+        let beta = quote(&home.store("beta"));
+        assert!(text.contains("others can write to"), "{path}: {text}");
+        if linked {
+            let error = format!("cannot examine {beta}: Permission denied");
+            assert!(text.contains(&error), "{path}: {text}");
+            assert_no_command(&text);
+        } else {
+            assert!(text.contains(&format!("chmod u+rx {beta}")), "{text}");
+            assert!(text.contains("chmod go-w"), "{text}");
+        }
+
+        let store = SlugStorePaths {
+            db_path: base.join("acme/unimatrix.db"),
+            vector_dir: base.join("acme/vector"),
+            base,
+            slug,
+        };
+        let text = owners_differ(root, home.owner(), &store);
+        assert!(!text.contains("outside"), "{text}");
+        if linked {
+            let reason = "no command is given, because the path of HOME contains a link or `..`";
+            assert!(text.contains(reason), "{text}");
+            assert_no_command(&text);
+        } else {
+            assert!(text.contains("chown -hR"), "{text}");
+        }
+    }
 }
 
 #[test]

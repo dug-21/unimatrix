@@ -73,3 +73,22 @@ Files changed: `architecture/ADR-INDEX.md`, `architecture/ARCHITECTURE.md`, this
 
 - Queried: #6527, #6529, #6536 (read in full)
 - Stored: entry #6552 "ADR-005: Snapshot files are created privately by us, synced, and published by a rename that replaces nothing; a list of created paths drives cleanup" via context_correct
+
+## Follow-up: D-116 (link in the HOME path)
+
+**ADR-002 is #6554** (was #6542). ADR-003 (#6543) is not amended: it refers to the limit of ADR-002 and says nothing that contradicts D-116. D-116 settles the "Interpretation to confirm" above, the other way.
+
+**As written:** no repair command if any component of the `HOME` path is a link. `HOME` as configured, made absolute, is compared with its resolved form. A `..` in `HOME` therefore also gives no command; that goes beyond the decision, in the safe direction.
+
+Files changed: `architecture/ADR-INDEX.md`, `architecture/ARCHITECTURE.md`, this report.
+
+**Follow-ups outside this task (not changed):**
+1. `snapshot/refusals.rs`, `repair()`: resolves `HOME` and continues. It has to return `None` if the result differs from `base.parent()`. All three checks already pass the base as configured.
+2. `snapshot/refusals.rs`, `owners_differ()`: with a link in `HOME` and a real store base it would say that the store is "outside the store base", which is false. It needs a reason of its own.
+3. `pseudocode/store-protection.md` (lines 156 and 228) still allows a link in `HOME`; `pseudocode/docs.md` and `docs/client-setup.md` line 188 describe the limit without D-116.
+4. SPECIFICATION.md, ACCEPTANCE-MAP.md, the brief, RISK-TEST-STRATEGY.md and the test plan were updated for D-116 by other agents at the same time. Their D-116 text agrees with ADR-002. They cite ADR-002 as #6542.
+5. D-112 in the register lists ADR-002 as #6542.
+6. D-117: nan-007 ADR-001 (#6529) says that after a failure the command removes only what it created, and ADR-005 (#6552) is similar. Neither names the exception that SQLite itself deletes an existing `<out>-journal` or `<out>-wal`.
+
+- Queried: #6542, #6543 (read in full)
+- Stored: entry #6554 "ADR-002: Slug snapshots protect stores with one read-only check that resolves missing link targets, run three times, and refuse when it cannot look" via context_correct

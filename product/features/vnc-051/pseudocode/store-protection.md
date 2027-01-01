@@ -2,7 +2,7 @@
 
 ## Purpose
 
-The one read-only check that keeps slug snapshots out of every store (ADR-002, #6542), and all refusal texts of slug mode. It runs in the plan, after `.partial` exists, and before the rename.
+The one read-only check that keeps slug snapshots out of every store (ADR-002, #6554), and all refusal texts of slug mode. It runs in the plan, after `.partial` exists, and before the rename.
 
 | File (D-097) | Content |
 |---|---|
@@ -152,11 +152,15 @@ Notes:
 ```
 pub(super) fn repair(dir: &Path, base: &Path, commands: &str) -> Option<String>:
     // commands: one command per line without the path, e.g. "chown -h 65532:65532\nchmod u+rx"
-    dir  = resolve_missing_ok(dir);  home = resolve_missing_ok(base.parent()?);  a failure or a loop -> None
-    limits = [home/<file name of base>, home/archive]                   // links resolved in HOME, not in the last component
+    // base: as configured and absolute, never resolved, in all three checks; otherwise a link in HOME is not seen
+    home = base.parent()?
+    if resolve_missing_ok(home) is not Ok(Some(r)) with r == home -> None
+                                        // D-116: a link in any component of HOME; also `..` (ADR-002)
+    dir  = resolve_missing_ok(dir);  a failure or a loop -> None
+    limits = [home/<file name of base>, home/archive]
     if commands is empty -> None
     if no limit has dir.starts_with(limit) and lstat(limit) exists and is not a link -> None
-        // D-089, D-098: a link can lead to a system directory, so a linked base or archive is no limit at all
+        // D-089, D-098, D-116: a link can lead to a system directory, so a linked base or archive is no limit at all
     for each command line c:
         "    on this host:       sudo {c} {quote(dir)}"
     for each c: "    for a container:    docker run --rm -v <mount>:{home} busybox {c} {quote(dir)}"
@@ -171,7 +175,7 @@ commands_for(dir, owner, need) -> String:        // [internal] need: Examine 0o5
     OthersWrite: if mode & 0o022 != 0:     "chmod go-w"
 ```
 
-**Every** command in a refusal goes through `repair`, also the `chown -hR` for different owners. No other function writes `chown` or `chmod`. On `None` the text has no command and no "to repair it, run"; it ends after the cause. `repair` compares the resolved path, so a store or `vector` that is a link to a directory outside gets no command, while a link to another directory inside the base does. If the base or `archive` is itself a link, nothing behind it gets a command, also no `chown -hR`; `HOME` never does. `$'...'` needs bash, zsh, ksh or busybox, so tests run host commands with `bash -c` (D-097).
+**Every** command in a refusal goes through `repair`, also the `chown -hR` for different owners. No other function writes `chown` or `chmod`. On `None` the text has no command and no "to repair it, run"; it ends after the cause. `repair` compares the resolved path, so a store or `vector` that is a link to a directory outside gets no command, while a link to another directory inside the base does. If the base or `archive` is itself a link, nothing behind it gets a command, also no `chown -hR`. If the path of `HOME` contains a link, no refusal has a command at all (D-116); the snapshot itself still works. `HOME` itself never gets one. `$'...'` needs bash, zsh, ksh or busybox, so tests run host commands with `bash -c` (D-097).
 
 No refusal text says "nothing was written", because the same check runs before and after this run creates something (D-096). The caller adds the outcome as the last line:
 
@@ -196,14 +200,16 @@ Which one applies where: `slug-mode.md`, "Failures and what was written".
 | `not_server_user(required, euid)` | "this command must run as the server's user (uid R) or as root, not as uid E" |
 | `owners_differ(database, base, store)` | "'<db>' belongs to uid D, but the store base '<base>' to uid B", then see below |
 
-`owners_differ` (D-064, D-068, D-089, D-095, D-098):
+`owners_differ` (D-064, D-068, D-089, D-095, D-098, D-116):
 
 ```
 if base.uid == 0: "run the command as the owner of the database (uid D), without `-u 0`"     // no chown
 else: match repair(store directory, base, "chown -hR {base.uid}:{base.gid}"):
           Some(text) -> "to repair it, run" + text; repaired = resolved store directory
           None       -> "the store is at '<resolved store directory>'" +
-                        (base is a link: ", because the store base is a link"; else ", outside the store base")
+                        base is a link:          "; no command is given, because the store base is a link"
+                        HOME contains a link or `..`: "; no command is given, because the path of HOME contains a link or `..`"
+                        else:                    ", outside the store base"
 if unimatrix.db is a link, and not (repaired and its resolved target is inside `repaired`):
                                                     // inside: the chown -hR changes the target too, so nothing to add (D-095)
       "'<db>' is a link to '<resolved target>'" + (repaired: ", which this command does not change") + "; check its owner too"
@@ -225,7 +231,8 @@ Paths are printed resolved, because `chown -h` changes only a link. No text sugg
 - Temporary files appearing and vanishing in a store during the check: no refusal.
 - Printed host commands executed for names with spaces, `'` and a newline; the next check passes (R-13).
 - Repair limit (D-089): unreadable `vector` that links to a directory outside: path and system error, no `chown`, `chmod`, `sudo` or `docker run`; the same directory inside the base: command with the resolved path; store directory that links outside with different owners: both owners, no `chown -hR`; link into a sibling such as `<home>/.unimatrix-old` counts as outside.
-- D-098: base or `archive` that is itself a link: `repair` gives `None` for everything behind it; `owners_differ` says "because the store base is a link". `HOME` reached through a link: still `Some`.
+- D-098: base or `archive` that is itself a link: `repair` gives `None` for everything behind it; `owners_differ` says "because the store base is a link".
+- D-116: `HOME` is a link, a directory above it is a link, and a link followed by `..` that leads back to the same place: `None` for base, `archive` and everything below, whether `dir` is given through the link or resolved; refusals keep path and system error; `owners_differ` names `HOME` as the reason, not "outside". The same `HOME` without a link: `Some`. `HOME` with `..` and no link: `None`, with the same reason (ADR-002).
 - D-095: linked `unimatrix.db` with the target inside the store directory: `chown -hR`, no sentence about the link; target outside: the sentence.
 - D-096: no refusal contains "nothing was written". `nothing_written` does not repeat it; `after_cleanup` with `.partial` gone, left, and not examinable.
 - Target path that cannot be resolved (link loop at the final path, I/O error): refused (D-097).
