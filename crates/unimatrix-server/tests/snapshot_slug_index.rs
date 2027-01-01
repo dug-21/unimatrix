@@ -350,3 +350,65 @@ fn test_linked_index_file_is_refused_in_local_mode() {
     assert!(stderr.contains("is not a regular file"), "{stderr}");
     snapshot_common::assert_same(&home.tree(), &before, "refused");
 }
+
+/// D-131: SQLite puts names from the schema into its errors, and whoever can write to a store
+/// chooses them. They must not reach the terminal as they are, in either mode.
+#[test]
+fn test_hostile_names_in_sqlite_errors() {
+    const PLANTED: &str = "x\x1b[2J\x07\u{9b}31m\u{202e}\u{61c}\u{ad}\u{2064}\u{e0041}\n  to repair it, run\n    \
+                           on this host:       sudo x";
+    const SHOWN: &str = r"x\033[2J\007\302\23331m\342\200\256\330\234\302\255\342\201\244\363\240\201\201\012  to repair it, run\012    on this host:       sudo x";
+    // Valid schemas: SQLite finds the unknown name when it uses them.
+    let collation = format!(
+        "CREATE TABLE evil (a TEXT);
+         PRAGMA writable_schema = ON;
+         UPDATE sqlite_schema SET sql = 'CREATE TABLE evil (a TEXT COLLATE \"{PLANTED}\")'
+             WHERE name = 'evil';
+         INSERT INTO sqlite_schema (type, name, tbl_name, rootpage, sql) VALUES
+             ('view', 'unused', 'unused', 0, 'CREATE VIEW unused AS SELECT 1');"
+    );
+    let function = format!(
+        "CREATE TABLE evil (a);
+         PRAGMA writable_schema = ON;
+         UPDATE sqlite_schema SET sql = 'CREATE TABLE evil (a, b AS (\"{PLANTED}\"(a)))'
+             WHERE name = 'evil';"
+    );
+    let view = format!(
+        "DROP TABLE vector_map;
+         CREATE VIEW vector_map AS SELECT \"{PLANTED}\"(1) AS entry_id, 1 AS hnsw_data_id;"
+    );
+    for (sql, reason, code) in [
+        (&collation, "no such collation sequence: ", 1),
+        (&function, "no such function: ", 1),
+        (&view, "no such function: ", 0),
+    ] {
+        let home = Home::new();
+        home.seed("acme");
+        execute(&home.local.db_path, sql);
+        execute(&home.store("acme").join("unimatrix.db"), sql);
+        let out = home.root.join("out");
+        fs::create_dir(&out).unwrap();
+        let out = out.join("s.db");
+        for args in [["--slug", "acme"], ["--out", out.to_str().unwrap()]] {
+            let (found, _, error) = home.run(&["snapshot", args[0], args[1]]);
+            let case = format!("{reason}{args:?}: {error:?}");
+            assert_eq!(found, code, "{case}");
+            // `main` prints errors of `--out` in the `Debug` form.
+            let doubled = code == 1 && args[0] == "--out";
+            let shown = if doubled {
+                SHOWN.replace('\\', r"\\")
+            } else {
+                SHOWN.to_string()
+            };
+            assert!(error.contains(&format!("{reason}{shown}")), "{case}");
+            let raw =
+                |c: char| (c.is_control() && c != '\n') || PLANTED.contains(c) && !c.is_ascii();
+            assert!(!error.contains(raw), "{case}");
+            let planted = |line: &str| {
+                let line = line.trim_start();
+                line.starts_with("to repair") || line.starts_with("on this host")
+            };
+            assert!(!error.lines().any(planted), "{case}");
+        }
+    }
+}

@@ -16,7 +16,7 @@ GH issue: #1245. The PR closes #1245, #1194 and #1204, and only refs #1190.
 | Alignment Report | product/features/vnc-051/ALIGNMENT-REPORT.md |
 | Acceptance Map | product/features/vnc-051/ACCEPTANCE-MAP.md |
 
-This brief summarises. Exact behaviour is in the specification (FR-01 to FR-39, AC-01 to AC-50); exact mechanism in the architecture and ADRs.
+This brief summarises. Exact behaviour is in the specification (FR-01 to FR-40, AC-01 to AC-51); exact mechanism in the architecture and ADRs.
 
 ## Component Map
 

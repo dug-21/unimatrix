@@ -194,7 +194,7 @@ fn test_commands_for_every_owner_and_mode() {
 /// Every printed command gets the path as exactly one argument, and it repairs the directory.
 #[test]
 fn test_printed_commands_survive_hostile_names() {
-    let names: [&[u8]; 8] = [
+    let names: [&[u8]; 9] = [
         b"with space",
         b"it's",
         b"a\"b",
@@ -203,6 +203,7 @@ fn test_printed_commands_survive_hostile_names() {
         b"\x1b[31mred",
         b"not utf-8 \xff",
         "\u{9b}31m".as_bytes(),
+        "a\u{202e}b\u{2066}c\u{200b}d\u{feff}e\u{2028}f\u{61c}\u{ad}\u{2061}\u{e0041}".as_bytes(),
     ];
     for name in names {
         let home = Home::with_archive();
@@ -214,6 +215,8 @@ fn test_printed_commands_survive_hostile_names() {
             !text.chars().any(|c| c.is_control() && c != '\n'),
             "{text:?}"
         );
+        // No other case has a character outside ASCII that is shown as it is.
+        assert!(text.is_ascii(), "{text:?}");
         assert_eq!(
             text.lines().count(),
             6,

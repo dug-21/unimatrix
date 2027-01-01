@@ -8,6 +8,7 @@ use std::path::Path;
 use sqlx::SqlitePool;
 use sqlx::sqlite::{SqliteConnectOptions, SqlitePoolOptions};
 use tracing::info;
+use unimatrix_engine::state_dirs::escape;
 
 use super::guards::quote;
 
@@ -27,7 +28,8 @@ pub(super) enum OpenMode {
 /// itself, SQLite creates a 0644 file and writes through a dangling link. A file with content
 /// is refused and stays as it is.
 ///
-/// Both errors name the source: a file that is not a database can fail at either step.
+/// Both errors name the source: a file that is not a database can fail at either step. The text
+/// of SQLite is escaped, because it can hold names from the schema of the source (D-131).
 pub(super) async fn write_copy(
     source: &Path,
     out: &Path,
@@ -38,13 +40,15 @@ pub(super) async fn write_copy(
 
     let pool = match (connect(source, true).await, open) {
         (Ok(pool), _) => pool,
-        (Err(_), OpenMode::ReadOnlyOrFallback) => connect(source, false)
-            .await
-            .map_err(|e| format!("failed to open source database {}: {e}", quote(source)))?,
+        (Err(_), OpenMode::ReadOnlyOrFallback) => connect(source, false).await.map_err(|e| {
+            let (path, e) = (quote(source), escape(&e.to_string()));
+            format!("failed to open source database {path}: {e}")
+        })?,
         (Err(e), OpenMode::ReadOnly) => {
             return Err(format!(
-                "failed to open source database {} read-only: {e}",
-                quote(source)
+                "failed to open source database {} read-only: {}",
+                quote(source),
+                escape(&e.to_string())
             )
             .into());
         }
@@ -58,9 +62,10 @@ pub(super) async fn write_copy(
     pool.close().await;
     copied.map_err(|e| {
         format!(
-            "VACUUM INTO {} from {} failed: {e}",
+            "VACUUM INTO {} from {} failed: {}",
             quote(out),
-            quote(source)
+            quote(source),
+            escape(&e.to_string())
         )
     })?;
 

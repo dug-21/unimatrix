@@ -1,6 +1,6 @@
 # vnc-051 Test Plan Overview
 
-Sources: RISK-TEST-STRATEGY.md (R-01 to R-21, B-01 to B-12), ACCEPTANCE-MAP.md (AC-01 to AC-50), DECISIONS.md up to D-128, ADRs #6521, #6554, #6543, #6526, #6552, #6536, #6529. "R-05.9" means scenario 9 of R-05. Test names are proposals; the assertions bind.
+Sources: RISK-TEST-STRATEGY.md (R-01 to R-21, B-01 to B-12), ACCEPTANCE-MAP.md (AC-01 to AC-51), DECISIONS.md up to D-128, ADRs #6521, #6554, #6543, #6526, #6552, #6536, #6529. "R-05.9" means scenario 9 of R-05. Test names are proposals; the assertions bind.
 
 ## Strategy
 
@@ -105,6 +105,7 @@ D-076 has no AC. It is covered only by R-13.11 (store-protection), and the cover
 | AC-48 | CLI | slug-resolution |
 | AC-49 | CLI as root | server-user |
 | AC-50 | CLI | store-protection |
+| AC-51 | CLI, Test, Review | dangling-link-error; database-copy; index-copy; store-protection |
 
 B-rows: B-01, B-02, B-05, B-11 container-proof; B-03, B-04, B-05, B-06, B-11 slug-mode; B-07, B-08, B-12 cli-dispatch; B-09 harness plan and index-copy; B-10 dangling-link-error.
 

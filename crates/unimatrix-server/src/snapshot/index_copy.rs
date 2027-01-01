@@ -15,6 +15,7 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use tracing::info;
+use unimatrix_engine::state_dirs::escape;
 use unimatrix_vector::{SavedIndex, VectorConfig, saved_basename};
 
 use super::VECTOR_META_FILENAME;
@@ -174,6 +175,8 @@ impl<'a> IndexCopy<'a> {
                 Some(Ok(mappings)) => mappings,
                 Some(Err(e)) => {
                     self.remove_copy(created)?;
+                    // SQLite puts names from the schema into it (D-131).
+                    let e = escape(&e.to_string());
                     return Ok(IndexOutcome::Unusable(format!(
                         "cannot read vector_map from the database copy: {e}"
                     )));
