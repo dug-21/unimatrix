@@ -53,6 +53,8 @@ Source changes are made from `on_stage` or by a thread, with real dumps and comp
 
 Table dropped from the copy at `DatabaseWritten`: empty `vector/`, warning with the reason, `Ok`.
 
+Hostile name (AC-51, D-131, D-135): `vector_map` is a view that calls an unknown function whose name holds the names listed in database-copy.md, also those that are not UTF-8. CLI, `--slug` and `--out`: exit 0, the warning has the name in octal, nothing raw on stderr, no line starts with the planted text (`test_hostile_names_in_sqlite_errors`).
+
 ## Edge cases
 
 Extra files and server temporary files in `vector/` are not copied and cause no failure. A numbered basename from `saved_basename` is copied and loads. `vector` as a plain file counts as a damaged index: empty `vector/`, warning, exit 0 (D-087), in both modes; slug mode also in the dry run, see `test_vector_as_plain_file` in slug-mode.md, never "no index". Warnings use `writeln!`: they appear with `RUST_LOG` unset (R-19.4).

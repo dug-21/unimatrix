@@ -1,6 +1,6 @@
 # vnc-051 Test Plan Overview
 
-Sources: RISK-TEST-STRATEGY.md (R-01 to R-21, B-01 to B-12), ACCEPTANCE-MAP.md (AC-01 to AC-51), DECISIONS.md up to D-128, ADRs #6521, #6554, #6543, #6526, #6552, #6536, #6529. "R-05.9" means scenario 9 of R-05. Test names are proposals; the assertions bind.
+Sources: RISK-TEST-STRATEGY.md (R-01 to R-21, B-01 to B-12), ACCEPTANCE-MAP.md (AC-01 to AC-51), DECISIONS.md up to D-137, ADRs #6521, #6555, #6543, #6526, #6556, #6536, #6529. "R-05.9" means scenario 9 of R-05. Test names are proposals; the assertions bind.
 
 ## Strategy
 
