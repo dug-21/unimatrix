@@ -92,3 +92,31 @@ Files changed: `architecture/ADR-INDEX.md`, `architecture/ARCHITECTURE.md`, this
 
 - Queried: #6542, #6543 (read in full)
 - Stored: entry #6554 "ADR-002: Slug snapshots protect stores with one read-only check that resolves missing link targets, run three times, and refuse when it cannot look" via context_correct
+
+## Follow-up: D-124 (redirected repair) and D-127 (stdout)
+
+**ADR-002 is #6555** (was #6554). Third accepted gap added beside those of D-035: a printed repair, also the `chown -hR` of ADR-003, can be redirected by a link created after it was printed.
+
+Files changed: `architecture/ADR-INDEX.md`, `architecture/ARCHITECTURE.md` (accepted gaps, SR row, ADR ID; "closed stdout" narrowed to a pipe with no reader, D-127), this report.
+
+**Not changed:**
+1. ADR-005 (#6552) still says "If stdout is closed, the command exits non-zero". D-127 narrows that to a pipe with no reader.
+2. ADR-003 (#6543) says that the error names a linked database's target outside the store directory. D-123 (fix in this PR) is about that hint, so the ADR may need amending once the new text is settled. The same applies to the owners-differ row in ARCHITECTURE.md.
+3. D-120 in the register lists ADR-002 as #6554.
+4. ADR-002 is close to the entry limit of 8000 bytes (the first attempt, with 8097, was rejected). A further addition needs cuts or a separate ADR.
+
+- Queried: #6554 (read in full)
+- Stored: entry #6555 "ADR-002: Slug snapshots protect stores with one read-only check that resolves missing link targets, run three times, and refuse when it cannot look" via context_correct
+
+## Follow-up: ADR-005 for D-127
+
+**ADR-005 is #6556** (was #6552).
+- D-127: the stdout error covers a pipe with no reader. A stdout that is closed from the start is opened as `/dev/null` by Rust, so the path is lost without an error.
+- Added in the same pass, because the ADR omitted or contradicted settled entries: D-113 (index files whose size cannot be read are left out of the `--out` count) and D-117 (SQLite deletes an existing `<out>-journal` or `<out>-wal`).
+
+Files changed: `architecture/ADR-INDEX.md`, `architecture/ARCHITECTURE.md` (ADR ID; D-113 in local step 6), this report.
+
+Still open: D-120 in the register lists ADR-002 as #6554 and ADR-005 as #6552 (now #6555 and #6556). ADR-003 and the owners-differ row wait for the D-123 text. nan-007 ADR-001 (#6529) does not name the SQLite exception of D-117.
+
+- Queried: #6552, #6545 (read in full)
+- Stored: entry #6556 "ADR-005: Snapshot files are created privately by us, synced, and published by a rename that replaces nothing; a list of created paths drives cleanup" via context_correct

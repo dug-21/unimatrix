@@ -9,6 +9,8 @@ use sqlx::SqlitePool;
 use sqlx::sqlite::{SqliteConnectOptions, SqlitePoolOptions};
 use tracing::info;
 
+use super::guards::quote;
+
 /// How the source database may be opened.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum OpenMode {
@@ -38,11 +40,11 @@ pub(super) async fn write_copy(
         (Ok(pool), _) => pool,
         (Err(_), OpenMode::ReadOnlyOrFallback) => connect(source, false)
             .await
-            .map_err(|e| format!("failed to open source database '{}': {e}", source.display()))?,
+            .map_err(|e| format!("failed to open source database {}: {e}", quote(source)))?,
         (Err(e), OpenMode::ReadOnly) => {
             return Err(format!(
-                "failed to open source database '{}' read-only: {e}",
-                source.display()
+                "failed to open source database {} read-only: {e}",
+                quote(source)
             )
             .into());
         }
@@ -56,8 +58,9 @@ pub(super) async fn write_copy(
     pool.close().await;
     copied.map_err(|e| {
         format!(
-            "VACUUM INTO '{out_text}' from '{}' failed: {e}",
-            source.display()
+            "VACUUM INTO {} from {} failed: {e}",
+            quote(out),
+            quote(source)
         )
     })?;
 

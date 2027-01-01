@@ -23,7 +23,7 @@ Files: `snapshot/slug_tests.rs` (through `Env`), `tests/snapshot_slug_cli.rs`, `
 
 `test_dry_run_and_real_run_refuse_alike` runs every row in both forms on the same tree. Exit 1 for both (2 for usage errors), the error on stderr has real line breaks and no `\n` or `\"` escapes (`Failure`, D-087), the reason of the real run occurs in the output of the dry run, tree unchanged (AC-31), stdout of the real run empty.
 
-Rows: unknown slug (path named); `v1`, `health`, `observe`, `tools`, `../x`, upper case, empty, too long; `--project-dir` that does not exist; dangling `vector`; linked index file; metadata with `basename` `../x` and an absolute path; every row in store-protection.md that runs as a normal user; too little space; AC-49 as root (server-user.md). Rows for AC-43 and AC-44 run in the image in both forms.
+Rows: unknown slug (path named); `v1`, `health`, `observe`, `tools`, `../x`, upper case, empty, too long; `--project-dir` that does not exist; dangling `vector`, also with control characters in the target (D-122, dangling-link-error.md); linked index file; metadata with `basename` `../x` and an absolute path; every row in store-protection.md that runs as a normal user; too little space; AC-49 as root (server-user.md). Rows for AC-43 and AC-44 run in the image in both forms.
 
 Further dry-run tests:
 
@@ -52,7 +52,7 @@ Further dry-run tests:
 - `test_store_deleted_during_run`: failure with cleanup; the store is not created again.
 - `test_sigkill_leaves_only_partial` (AC-29, B-04): kill during the index copy, during the database copy and before the rename. Only `.partial` remains; the next run succeeds and leaves it unchanged. Assert that the process died from the signal and that the stage was reached; a run that finished first is repeated, not passed. Deterministic way: `strace -e inject=<syscall>:signal=KILL`.
 - `test_sync_failure_before_and_after_rename` (AC-41, AC-47): `Env::sync_dir` fails before: cleanup. After: `Err` that names the snapshot and the host crash, stdout empty, snapshot stays and loads.
-- `test_closed_stdout` (AC-47, R-19.2, D-087): stdout is a pipe without a reader: exit 1, no "PANIC" on stderr, snapshot named and present. With closed stderr and an index warning, the snapshot is complete (R-19.3).
+- `test_closed_stdout_and_stderr` (AC-47 as narrowed by D-127, R-19.2): stdout is a pipe with no reader: exit 1, no "PANIC" on stderr, snapshot named and present. A closed file descriptor 1 is outside AC-47 and not tested: the Rust runtime reopens it as `/dev/null`, so the run exits 0 and the path is lost. With closed stderr and an index warning, the snapshot is complete (R-19.3).
 
 ## HOME (R-16.3) and edge cases
 

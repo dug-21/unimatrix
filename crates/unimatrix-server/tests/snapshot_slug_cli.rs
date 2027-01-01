@@ -135,12 +135,14 @@ fn test_out_names_are_literal() {
     }
 }
 
-/// The database does not fit into the file size limit, the index does.
+/// The database does not fit into the file size limit, the index does. An older `-shm` survives
+/// that failed write (D-126).
 #[test]
 fn test_out_retry_after_failure() {
     let home = Home::new();
     let dir = new_dir(&home, "out");
     fs::write(dir.join("neighbour"), b"neighbour").unwrap();
+    fs::write(dir.join("s.db-shm"), b"older").unwrap();
     let args = ["snapshot", "--out", "s.db"];
 
     let (code, stdout, stderr) = home.run_after("trap '' XFSZ; ulimit -f 64", &dir, &args);
@@ -151,10 +153,11 @@ fn test_out_retry_after_failure() {
     // No advice to delete something, and no text about free space.
     assert!(!stderr.contains("delete"), "{stderr}");
     assert!(!stderr.contains("space"), "{stderr}");
-    assert_eq!(names(&dir), ["neighbour"]);
+    assert_eq!(names(&dir), ["neighbour", "s.db-shm"]);
+    assert_eq!(fs::read(dir.join("s.db-shm")).unwrap(), b"older");
 
     assert_success(&home.run_in(&dir, &args));
-    assert_eq!(names(&dir), ["neighbour", "s.db", "vector"]);
+    assert_eq!(names(&dir), ["neighbour", "s.db", "s.db-shm", "vector"]);
     assert_eq!(fs::read(dir.join("neighbour")).unwrap(), b"neighbour");
 }
 

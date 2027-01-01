@@ -30,7 +30,8 @@ Note: FR-16 refuses only *root* when the owners differ and the caller owns the d
 - `OwnersDiffer`: both owners, `chown -hR <base uid>:<gid> '<store directory>'` in both forms, path resolved.
 - Base owned by root: no `chown`; suggests running without `-u 0` (D-068).
 - Linked `unimatrix.db` with a target **outside** the store directory: also names the target and says that the command does not change it; no command contains the target (D-068).
-- Linked `unimatrix.db` with a target **inside** the same store directory: no such statement, because `chown -hR` reaches the file (D-095). Proof in the image: S-08 (e).
+- Same case, hint about the target (D-123): link to a file outside the store such as `/etc/shadow`. The text says that the link may be wrong, and that the owner of the target is to be changed only if it really is this project's database. It does not tell the operator to check or change that owner without this condition. Same with a base owned by root and with no command printed (linked store base, linked `HOME`).
+- Linked `unimatrix.db` with a target **inside** the same store directory: no such statement, because `chown -hR` reaches the file (D-095), and no hint of D-123. Proof in the image: S-08 (e).
 - Store directory is a link to a directory outside the store base and `archive`: both owners, no `chown` (D-089). Twin: link to a directory inside the base: `chown -hR` with the resolved path. Image: S-08 (d).
 - Store base is a link (D-098): both owners, no `chown`. The text does not say that the store is outside the store base, unless it is; it must be true, as in D-095.
 - `HOME` path contains a link, last component and parent component (D-116): both owners, no `chown`, and no false statement about where the store is. Twin: link-free `HOME`: `chown -hR`.

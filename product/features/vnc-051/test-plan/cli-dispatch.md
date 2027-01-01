@@ -37,7 +37,7 @@ In-process, failure in each step with an unrelated file next to `--out`: only th
 **Exception to AC-19 (D-117, #6545):** SQLite itself deletes an existing `<out>-journal` and `<out>-wal` when it writes the copy, on success and if the write fails. This is accepted as SQLite's behaviour; `<out>-shm` stays. So no `--out` run asserts anything about `-journal` and `-wal`; that our own cleanup keeps older ones is tested on `undo` (files.md).
 
 - Failure before SQLite writes (source is no database), `test_failed_database_copy_is_cleaned_up`: all three exist beforehand; the unrelated file and `<out>-shm` survive, `vector/` is gone, and a retry succeeds.
-- Failure during the write: unrelated files and `<out>-shm` survive.
+- Failure during the write (D-126, R-06.3): `test_out_disk_that_fills_up` with an existing `s.db-shm` beside `s.db`, on a small tmpfs, for the index copy and the database copy. The run fails; `s.db-shm` has the same content and the unrelated file is still there; nothing else is left. The database case has to fail inside `VACUUM INTO`, otherwise SQLite never touched the output. After enlarging the tmpfs, the same command succeeds.
 
 ## Free space (AC-42, R-12.6, D-110, ADR #6552)
 
