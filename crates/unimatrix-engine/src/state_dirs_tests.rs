@@ -167,31 +167,60 @@ fn test_missing_link_target_escapes_hostile_names() {
 /// The shown word has no deceptive character, and a shell reads the real name (D-132).
 #[test]
 fn test_quote_hides_nothing_and_stays_correct() {
+    // The lines of category Cf in DerivedGeneralCategory-18.0.0.txt, without U+E0001 and
+    // U+E0020-E007F, and the other ranges of FR-40.
     let classes = [
-        '\u{1}'..='\u{1f}',
-        '\u{7f}'..='\u{9f}',
         '\u{ad}'..='\u{ad}',
+        '\u{600}'..='\u{605}',
         '\u{61c}'..='\u{61c}',
+        '\u{6dd}'..='\u{6dd}',
+        '\u{70f}'..='\u{70f}',
+        '\u{890}'..='\u{891}',
+        '\u{8e2}'..='\u{8e2}',
+        '\u{180e}'..='\u{180e}',
         '\u{200b}'..='\u{200f}',
-        '\u{2028}'..='\u{2029}',
         '\u{202a}'..='\u{202e}',
         '\u{2060}'..='\u{2064}',
-        '\u{2066}'..='\u{2069}',
+        '\u{2066}'..='\u{206f}',
         '\u{feff}'..='\u{feff}',
+        '\u{fff9}'..='\u{fffb}',
+        '\u{110bd}'..='\u{110bd}',
+        '\u{110cd}'..='\u{110cd}',
+        '\u{13430}'..='\u{1343f}',
+        '\u{1bca0}'..='\u{1bca3}',
+        '\u{1d173}'..='\u{1d17a}',
+        // Not Cf.
+        '\u{1}'..='\u{1f}',
+        '\u{7f}'..='\u{9f}',
+        '\u{115f}'..='\u{1160}',
+        '\u{3164}'..='\u{3164}',
+        '\u{ffa0}'..='\u{ffa0}',
+        '\u{fe00}'..='\u{fe0f}',
+        '\u{e0100}'..='\u{e01ef}',
         '\u{e0000}'..='\u{e007f}',
+        '\u{2028}'..='\u{2029}',
     ];
-    for c in classes.into_iter().flatten() {
-        let name = format!("/é/it's \\{c}7  x");
-        let shown = quote(Path::new(&name));
+    let names: Vec<String> = classes
+        .into_iter()
+        .flatten()
+        .map(|c| format!("/é/it's \\{c}7  x"))
+        .collect();
+    let mut command = String::from("printf '%s\\0'");
+    for name in &names {
+        let shown = quote(Path::new(name));
         assert!(shown.starts_with("$'") && shown.is_ascii(), "{shown:?}");
         assert!(!shown.contains(char::is_control), "{shown:?}");
-        assert!(escape(c.to_string().as_bytes()).starts_with('\\'), "{c:?}");
-        let read = std::process::Command::new("bash")
-            .args(["-c", &format!("printf %s {shown}")])
-            .output()
-            .unwrap();
-        assert_eq!(read.stdout, name.as_bytes(), "{shown}");
+        let c = name.chars().nth(9).unwrap();
+        let escaped = escape(c.to_string().as_bytes());
+        assert!(escaped.starts_with('\\') && escaped.is_ascii(), "{c:?}");
+        command.push_str(&format!(" {shown}"));
     }
+    let read = std::process::Command::new("bash")
+        .args(["-c", &command])
+        .output()
+        .unwrap();
+    let read = String::from_utf8(read.stdout).unwrap();
+    assert!(read.split_terminator('\0').eq(&names), "{read:?}");
     assert_eq!(quote(Path::new("/a\u{202e}b")), r"$'/a\342\200\256b'");
     for plain in ["/a  b", "/é/日本/שלום/🦀"] {
         assert_eq!(quote(Path::new(plain)), format!("'{plain}'"));

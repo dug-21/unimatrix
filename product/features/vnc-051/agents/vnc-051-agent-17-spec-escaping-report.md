@@ -15,11 +15,12 @@ Follow-up, on request: the AC intro, a new FR-36 row and AC-22 in SPECIFICATION.
 
 ## Interpretations
 
-1. D-132 names classes, not code points. FR-40 lists the code points as a minimum, extended by D-133 with U+061C, U+00AD, U+2061 to U+2064 and U+E0000 to U+E007F.
+1. D-132 names classes, not code points. FR-40 lists the code points as a minimum, extended by D-133 with U+061C, U+00AD, U+2061 to U+2064 and U+E0000 to U+E007F, and by D-136 with every Cf character, the variation selectors and the Hangul fillers.
 2. The same set applies to SQLite error texts. The code does this too.
 
 ## Still open
 
+- U+034F is in the finding of D-136, but not in its decision, and it is category Mn, not Cf. So FR-40 does not require it.
 - test-plan/OVERVIEW.md line 3 cites "DECISIONS.md up to D-128" and ADRs #6554 and #6552, which D-129 replaced with #6555 and #6556.
 - The plan files named in its AC-51 row have no AC-51 scenario yet.
 

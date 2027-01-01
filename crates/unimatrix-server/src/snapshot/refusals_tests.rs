@@ -194,7 +194,7 @@ fn test_commands_for_every_owner_and_mode() {
 /// Every printed command gets the path as exactly one argument, and it repairs the directory.
 #[test]
 fn test_printed_commands_survive_hostile_names() {
-    let names: [&[u8]; 9] = [
+    let names: [&[u8]; 10] = [
         b"with space",
         b"it's",
         b"a\"b",
@@ -204,6 +204,9 @@ fn test_printed_commands_survive_hostile_names() {
         b"not utf-8 \xff",
         "\u{9b}31m".as_bytes(),
         "a\u{202e}b\u{2066}c\u{200b}d\u{feff}e\u{2028}f\u{61c}\u{ad}\u{2061}\u{e0041}".as_bytes(),
+        "\u{600}\u{6dd}\u{70f}\u{890}\u{8e2}\u{115f}\u{180e}\u{206a}\u{3164}\
+          \u{fe00}\u{ffa0}\u{fff9}\u{110bd}\u{110cd}\u{13430}\u{1bca0}\u{1d173}\u{e0100}"
+            .as_bytes(),
     ];
     for name in names {
         let home = Home::with_archive();
