@@ -1,8 +1,8 @@
 # Risk Coverage Report: vnc-051
 
-Date: 2027-01-01. Tested commit: `a2db8e6ca6a13f4c30d1013528cf20eb2a907f0a` (includes D-122, D-123, D-126).
+Date: 2027-01-01. Tested commit: `788ab8549b57c8b2689fc5a456b4a30536ebe019` (includes D-131 to D-137). Every run below is on this commit.
 
-Run on this commit: `build-release`, `rust-test`, `infra-smoke`, the three infra suites, `docker-smoke`, the negative control, T1. The full local `just ci-pr` and `check-workspace-link-smoke.sh` were not repeated; their results below are from `14887a6f`. Earlier full runs: `93e3f285`, `11cf017d`, `14887a6f`.
+Earlier full runs: `93e3f285`, `11cf017d`, `14887a6f`; `a2db8e6c` without the full `ci-pr`. Runs on `9da3a723` and `a86b2d61` were stopped because the code changed; nothing from them is used.
 
 Test names were mapped to risks from the test plans and the test sources; not every assertion was read again. All named tests ran and passed on the tested commit.
 
@@ -24,7 +24,7 @@ Test names were mapped to risks from the test plans and the test sources; not ev
 | R-10 | Index retry | `test_compaction_*`, `test_two_compactions*`, `test_source_that_always_changes_ends_at_the_limit`, `test_copy_between_two_renames_waits_for_the_rest`, `test_previous_copy_is_removed_metadata_first`, `test_unverified_index_that_changes_during_the_copy_is_copied_again`, `test_shipped_retry_limits` | PASS | Full |
 | R-11 | Read and write errors confused | `test_copy_stream_tells_read_from_write_errors`, `test_failed_write_is_an_error_and_is_undone`, `test_unreadable_vector_directory_is_damage` | PASS | Full |
 | R-12 | Full volume | refusals `test_too_little_space`, `test_needed_space_unknown` (D-114), `test_out_too_little_space` (`--out`, real tmpfs, retry after enlarging it); `out_space_tests.rs`: `test_out_free_space_limit`, `test_out_space_unknown`, `test_out_needed_space_unknown` (D-114), `test_out_space_refusal_says_what_was_written`, `test_out_that_exists_is_reported_before_the_space`, `test_out_disk_that_fills_up`; cli `test_out_with_unsearchable_vector` (D-113); `test_bytes_needed`, `test_free_space_limit`, `test_disk_that_fills_up`, `test_retry_with_room_for_one_copy` | PASS | Full |
-| R-13 | Needless refusal, misleading text | refusals `test_accepted_trees`, `test_printed_repairs_work`; `test_printed_commands_survive_hostile_names`, `test_no_command_*`; D-116: `test_no_repair_if_home_is_not_its_resolved_path`, refusals `test_no_command_if_a_link_is_above_home` and the two table cases "HOME is a link"; D-122: refusals `test_hostile_target_of_dangling_vector`, `test_missing_link_target_escapes_hostile_names`; D-123: `test_caller_refusals_name_the_users`; D-076: table case "a neighbour's link has a target name that is too long"; image AC-45, 46 | PASS | Partial, see Gaps 1 |
+| R-13 | Needless refusal, misleading text | refusals `test_accepted_trees`, `test_printed_repairs_work`; `test_printed_commands_survive_hostile_names`, `test_no_command_*`; D-116: `test_no_repair_if_home_is_not_its_resolved_path`, refusals `test_no_command_if_a_link_is_above_home` and the two table cases "HOME is a link"; D-122: refusals `test_hostile_target_of_dangling_vector`, `test_missing_link_target_escapes_hostile_names`; D-123: `test_caller_refusals_name_the_users`; FR-40 (D-131 to D-136): index `test_hostile_names_in_sqlite_errors`, `test_quote_hides_nothing_and_stays_correct`, `test_escape_changes_only_deceptive_characters`, `test_escape_shows_invalid_utf8_as_octal`; D-076: table case "a neighbour's link has a target name that is too long"; image AC-45, 46 | PASS | Full, with D-134 accepted |
 | R-14 | Local mode changes | cli `test_out_has_no_slug_mode_checks`, `test_out_as_root_does_not_switch_users`, `test_out_retry_after_failure`; `snapshot_tests.rs` | PASS | Full |
 | R-15 | Shared code changes behaviour | cli `test_export_and_import_exit_codes_are_unchanged`; `test_find_slug_store_*`, `test_resolve_slug_store_*`, `test_ensure_data_directory_by_state_of_vector`, `test_check_agrees_with_load`; `lifecycle`, `edge_cases`, `volume` | PASS | Full |
 | R-16 | Wrong project or place | cli `test_slug_snapshot_holds_named_store`, `test_home_variants`; refusals `test_project_dir_selects_nothing`, `test_unknown_slug_text`; image AC-30 | PASS | Full, except the gap accepted in D-111 (Gaps 2) |
@@ -39,8 +39,8 @@ Entry points: B-01, 02, 05, 11 image; B-03 to 08, 10 to 12 cli, dry and refusals
 ## Test Results
 
 ### Unit and CLI tests (`just rust-test`)
-- 7715 run, 7715 passed, 0 failed, 34 skipped. The doctest step ran 0 tests: the workspace has none. ("doctests 3 passed" in earlier versions of this report was wrong; those were three nextest tests, already in the total.)
-- `snapshot_slug_*`: 26 + 6 + 3 + 12 + 5 = 52 passed; `out_space_tests.rs`: 6 passed
+- 7719 run, 7719 passed, 0 failed, 34 skipped. The doctest step ran 0 tests: the workspace has none. ("doctests 3 passed" in earlier versions of this report was wrong; those were three nextest tests, already in the total.)
+- `snapshot_slug_*`: 26 + 6 + 4 + 12 + 5 = 53 passed; `out_space_tests.rs`: 6 passed
 - `quarantined=3`: `scripts/ci/quarantine.json` (this branch changes only one reason text, D-118) excludes three tests from this gate. One is `test_ac14_correlated_sweep_non_vacuous` (D-106). See "D-106"
 
 ### Integration tests (infra-001)
@@ -53,45 +53,45 @@ Entry points: B-01, 02, 05, 11 image; B-03 to 08, 10 to 12 cli, dry and refusals
 - New in `suites/test_lifecycle.py`: `test_snapshot_slug_round_trip_eval_run` (smoke, so also in T1), `test_snapshot_slug_eval_run_after_index_warning`. No existing test was changed, deleted or marked.
 - All xfail markers are older than this branch. The xpass is `test_inferred_edge_count_unchanged_by_cosine_supports`; its marker says "no embedding model in CI" and names no issue.
 
-### `just ci-pr`: exit 0, with `codex` off `PATH` (D-119), on `14887a6f`
+### `just ci-pr`: exit 0, with `codex` off `PATH` (D-119)
 
 All gate rows are PASS, except WARN for `size-ratchet` (11), `deny-advisories` (21) and `deny-licenses` (6). `negative-proof` PASS.
 
-With `codex` on `PATH`, `node-package` fails in this container on one test: `test_wire_codex_not_detected_yields_skipped_leg` uses the real `PATH` and finds the installed `codex`. Both earlier `ci-pr` runs, without the shim, ended with exit 1 for this reason only. The branch changes nothing under `packages/`, and the test passes in T1. Issue: #1158.
+With `codex` on `PATH`, `node-package` fails in this container on one test: `test_wire_codex_not_detected_yields_skipped_leg` uses the real `PATH` and finds the installed `codex`. The `ci-pr` runs on `93e3f285` and `11cf017d`, without the shim, ended with exit 1 for this reason only. The branch changes nothing under `packages/`, and the test passes in T1. Issue: #1158.
 
 How `codex` was removed, for the `ci-pr` command only:
 
 - `codex` is in the same directory as `node`: `N=/usr/local/share/nvm/versions/node/v24.24.0`, `$N/bin`.
 - A temporary directory `<shim>/bin` outside the repository got one symlink, to the resolved target, for every entry of `$N/bin` except `codex`: `corepack node npm npx pn pnpm pnpx pnx unimatrix yarn yarnpkg`. `<shim>/lib` links to `$N/lib`.
 - In `PATH`, `$N/bin` was replaced by `<shim>/bin`, then `PATH=<new> just ci-pr </dev/null`.
-- Check before the run: `which -a codex` printed nothing, and `node` came from the shim. After it, `codex` was found again in the normal `PATH`.
+- Check before the run: `which -a codex` printed nothing, and `node` came from the shim.
 - Result: `test_wire_codex_not_detected_yields_skipped_leg` passed; `node-package` had 0 failures. Nothing installed was changed.
 
 `ci-pr` and the suites ran with stdin from `/dev/null` (D-118).
 
 pytest was not installed in the container. `just py-deps` was run in a virtual environment outside the repository, and the gates used it through `PATH`.
 
-`build-release` on the tested commit: `sha=a2db8e6ca6a13f4c30d1013528cf20eb2a907f0a dirty=false`.
+`build-release`: `sha=788ab8549b57c8b2689fc5a456b4a30536ebe019 dirty=true`, because one document (`agents/vnc-051-security-reviewer-r4-report.md`) was untracked. No code was uncommitted.
 
-`check-workspace-link-smoke.sh` on `14887a6f`: PASS, exit 0.
+`check-workspace-link-smoke.sh`: PASS, exit 0.
 
 ### T1 (`just t1-evidence`, exit 0)
 
 ```
 CI machinery changed (6 files): .github/actions/t1-provision/action.yml, .github/workflows/release.yml, justfile, scripts/ci/quarantine.json, scripts/ci/rust-test.sh, scripts/ci/test/quarantine.test.js
-run 53084195897 attempt 1 event push
-macOS (not part of T1): PASS run=53084195777 attempt=1 sha=a2db8e6ca6a13f4c30d1013528cf20eb2a907f0a
-T1-GATE t1-evidence PASS run=53084195897 attempt=1 sha=a2db8e6ca6a13f4c30d1013528cf20eb2a907f0a ci_machinery=changed
+run 53147448341 attempt 1 event push
+macOS (not part of T1): PASS run=53147448361 attempt=1 sha=788ab8549b57c8b2689fc5a456b4a30536ebe019
+T1-GATE t1-evidence PASS run=53147448341 attempt=1 sha=788ab8549b57c8b2689fc5a456b4a30536ebe019 ci_machinery=changed
 ```
 
-`just t1-macos-status`: `T1-GATE t1-macos-status PASS run=53084195777 attempt=1 sha=a2db8e6ca6a13f4c30d1013528cf20eb2a907f0a`. `test_sync_order_in_trace` (AC-41) and `test_root_without_known_owner_does_not_switch` (AC-49) passed in the local `junit.xml`; in the T1 files they were read only for an earlier commit. The `strace` change in `release.yml` (D-099) has not run; it runs only at a tag.
+`just t1-macos-status`: `T1-GATE t1-macos-status PASS run=53147448361 attempt=1 sha=788ab8549b57c8b2689fc5a456b4a30536ebe019`. `test_sync_order_in_trace` (AC-41) and `test_root_without_known_owner_does_not_switch` (AC-49) passed in the local `junit.xml`; in the T1 files they were read only for an earlier commit. The `strace` change in `release.yml` (D-099) has not run; it runs only at a tag.
 
 ### `just docker-smoke`
 
-Exit 0, 04:18 to 04:26 UTC (negative control included), in a separate worktree with a clean `git status`, before and after the run. `DOCKER_CONFIG` pointed to an empty `config.json`.
+Exit 0, 14:45 to 14:53 UTC (negative control included), in a separate worktree with a clean `git status`, before and after the run. `DOCKER_CONFIG` pointed to an empty `config.json`.
 
 ```
-[783-smoke] snapshot gate at commit a2db8e6ca6a13f4c30d1013528cf20eb2a907f0a
+[783-smoke] snapshot gate at commit 788ab8549b57c8b2689fc5a456b4a30536ebe019
 [783-smoke] AC-10 (d): store in place of the archive, form: volume-subpath
 [783-smoke] snapshot --slug works in the shipped image. PASS snapshot gate
 [783-smoke] ALL GATES PASSED — clean image boots HTTP-on and routes the registered slug over HTTPS.
@@ -103,7 +103,7 @@ The gate logged AC-01, 10 (d), 15, 21, 23, 30, 32, 38, 43, 44, 45 and 46. No con
 ### Negative control of the smoke (D-086)
 
 - Command: `bash product/test/infra-001/scripts/release-gate-snapshot-slug-logic-test.sh`
-- Commit: `a2db8e6ca6a13f4c30d1013528cf20eb2a907f0a`
+- Commit: `788ab8549b57c8b2689fc5a456b4a30536ebe019`
 - Output: `release-gate-snapshot-slug-logic-test: 38 passed, 0 failed`, exit 0. Each broken case ended non-zero, for example:
 
 ```
@@ -122,11 +122,23 @@ It breaks the shared check functions, not each case of `snapshot-slug-cases-lib.
 - Both faults were reproduced on `main` at `ac711b71` and are not fixed in this PR. Evidence: `agents/vnc-051-agent-10-investigator-report.md`.
 - `test_ac14_correlated_sweep_non_vacuous` is quarantined (#833, reason corrected), so it did not run in `just rust-test`, locally or in T1. These green gates are no evidence about it.
 - `bridge::tests`: all 9 passed, each in about 0.02 s, with stdin from `/dev/null`. The hang needs an open idle stdin (#1126), so this run does not test for it.
+- Neither test failed in a gate run on this commit. Outside the gates, `cargo test` of the server's lib tests on the merge base with `main` failed on the sweep test in 9 of 14 runs (stdin from `/dev/null`); `agents/vnc-051-agent-16-security-fix-2-report.md` has 4 of 14 for the same code.
 
 ## Gaps
 
-1. **R-13, hostile names in SQLite error texts.** D-122 is tested for link targets. The second security review (`agents/vnc-051-security-reviewer-r1-report.md`, finding 5) reproduced that SQLite's own error texts still reach stderr unescaped, for example through a hostile collation name. No test covers this, and no decision was recorded up to D-130. Finding 6 of that review (invisible and reordering characters in `quote`) is also untested.
-2. **R-16.3.** An unset or empty `HOME` is tested only as a dry run with an unknown slug, because a real run would use the tester's own home directory. Accepted in D-111.
+1. **R-16.3.** An unset or empty `HOME` is tested only as a dry run with an unknown slug, because a real run would use the tester's own home directory. Accepted in D-111.
+2. **AC-51, "failed to open" messages.** Both escape the SQLite error, but no test uses a hostile name there, because SQLite reports names from the schema only at the first statement. Accepted in D-134.
+3. **Finding 8, characters outside FR-40.** U+034F is named in finding 8, but the set that D-136 chose does not have it, so it is still printed as it is. The same holds for U+180B to U+180D, U+180F and U+17B4 to U+17B5 (r4 review, rated as information only). No decision names them.
+
+Security findings 5 to 9 (reviews r1 to r4 in `agents/`):
+
+| Finding | State |
+|---|---|
+| 5. SQLite error texts unescaped | Fixed (D-131), tested in both modes |
+| 6. Invisible and reordering characters in `quote` | Fixed (D-132, D-133); runs of spaces accepted |
+| 7. Crash of `escape` on SQLite errors that are not UTF-8 | Fixed in `a86b2d61` (D-135). Names ending in `\xC3` and `\xF0` and one with a surrogate, in all three hostile schemas and both modes: `test_hostile_names_in_sqlite_errors`; `test_escape_shows_invalid_utf8_as_octal` |
+| 8. More invisible characters | Fixed for all format characters, variation selectors and Hangul fillers (D-136); see Gap 3 |
+| 9. sqlx-sqlite 0.8.6 panics on such errors in `export`, `import`, `eval scenarios --db` and `serve` | Pre-existing, reproduced on 0.13.2, not fixed in this PR (D-137, #1248). Not tested here |
 
 Closed or accepted since the last report:
 
@@ -182,3 +194,4 @@ Searches made less than about one flush interval before a graceful stop are miss
 | AC-48 | PASS | cli `test_export_and_import_exit_codes_are_unchanged` |
 | AC-49 | PASS | root `test_root_without_known_owner_does_not_switch` |
 | AC-50 | PASS | refusals "HOME 0555 without archive" and its accepted twin |
+| AC-51 | PASS | refusals `test_hostile_target_of_dangling_vector`; index `test_hostile_names_in_sqlite_errors`; `test_missing_link_target_escapes_hostile_names`, `test_quote_hides_nothing_and_stays_correct`, `test_printed_commands_survive_hostile_names`; review: the three places in `database.rs` and the one in `index_copy.rs` escape the SQLite error. Gap 2 accepted |

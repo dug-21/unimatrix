@@ -43,3 +43,20 @@ CLI trace as additional proof of AC-28: in the `strace` run of files.md, no `ope
 ## `vector_mappings`
 
 Returns `(entry_id, hnsw_data_id)` as `u64`, also for large values; empty table gives an empty list; missing table gives `Err` (used in index-copy.md); leaves no side files beside the copy.
+
+## Hostile names in SQLite errors (AC-51, D-131, D-135, D-136)
+
+`test_hostile_names_in_sqlite_errors` (CLI, `tests/snapshot_slug_index.rs`), each case with `--slug` and with `--out`. Valid schemas that SQLite rejects only when it uses the name:
+
+| Schema | Error |
+|---|---|
+| Column with an unknown collation | `no such collation sequence: <name>` |
+| Generated column with an unknown function | `no such function: <name>` |
+
+Names: terminal sequences with line breaks and a fake repair block; one character of each range that D-136 added; names that are not UTF-8 (ending in `\xC3`, ending in `\xF0`, with the surrogate `\xED\xA0\x80`).
+
+- Exit 1, no crash. The name is there in octal; with `--out` the backslashes are doubled, because `main` prints that error in `Debug` form.
+- stderr is ASCII, with no control character except newlines. No line starts with the planted text.
+- Nothing is left at `--out`, and no `archive`.
+
+Not tested: a hostile name in the two "failed to open" errors. They are escaped too, but SQLite reports names from the schema only at the first statement, not when it connects (#6544). Accepted in D-134. Other commands that print SQLite errors are outside this feature (D-137, #1248).

@@ -35,7 +35,7 @@ The four existing tests in the file pass without a change. A dangling data direc
 
 Each: exit 1, link path and "target" with "missing" in stderr. Success twin: create the target, run again.
 
-## Hostile target name (D-122, CLI)
+## Hostile target name (AC-51, D-122, CLI)
 
 `<store>/vector` is a dangling link whose target name holds ESC, BEL, newlines and a fake `to repair it, run` / `sudo ...` block.
 
@@ -45,5 +45,7 @@ Each: exit 1, link path and "target" with "missing" in stderr. Success twin: cre
 | Twin: target with a plain name | Path and target readable, "missing" in the text |
 
 The same for a control character in a link that leads to the missing target through a relative path.
+
+Unit, `test_missing_link_target_escapes_hostile_names`: control characters in the target and in the link's own name, and a target with `'`, in `missing_link_target` and in `create`: both names are printed in the form of `quote()`.
 
 Server start: `serve` with a dangling `vector` fails as before with the new text (`tests/state_dir_boot_warnings.rs` has the pattern for a boot that stops early).

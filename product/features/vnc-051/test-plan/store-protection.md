@@ -82,6 +82,9 @@ Root-owned and foreign-owned cases: container-proof.md.
 
 - `Some` text: one directory, host form with `sudo` and container form; no word that suggests deletion.
 - Quoting: directory names with a space, `'`, `"`, `$(x)`, newline and an escape character. Run the printed line with **bash** (D-097; `$'...'` is not POSIX `sh`) and a stub `chown`/`chmod` that logs its arguments: exactly one argument, equal to the path. No raw control character reaches the terminal. The busybox shell is covered by container-proof.md, S-12.
+- Characters of FR-40 (AC-51, D-132, D-133, D-136), `test_quote_hides_nothing_and_stays_correct` (unit, engine): each character of every range, in a name that also has `'`, `\`, a digit after it and two spaces. `quote` gives an ASCII `$'...'` word, bash reads the same name back, and `escape` gives octal. Ordinary non-ASCII names and runs of spaces stay as they are (accepted, D-132).
+- `escape` (unit, engine): exact output for mixed text; plain text, also with `\` and `'`, unchanged; bytes that are not UTF-8 become octal (D-135).
+- `test_printed_commands_survive_hostile_names` also has names with characters of D-132, D-133 and D-136: the text is ASCII, and the command gets exactly the path.
 - Permission refusals name only the missing permissions (D-097): 0500 "write to", 0300 "read", 0600 "search", and no other.
 - Reached through a link: the resolved path is printed.
 - The `chmod` repairs are executed as printed on the host path (root helper for `sudo`); the next snapshot succeeds.
