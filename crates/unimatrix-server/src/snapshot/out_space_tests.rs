@@ -110,6 +110,27 @@ fn test_out_space_unknown() {
     assert_eq!(setup.names(), [""; 0]);
 }
 
+/// The size of a `-wal` that is a link to itself cannot be determined (D-114). Without the link
+/// the same command works.
+#[test]
+fn test_out_needed_space_unknown() {
+    let setup = Setup::new();
+    let wal = PathBuf::from(format!("{}-wal", setup.project.paths.db_path.display()));
+    symlink(&wal, &wal).unwrap();
+
+    let error = setup.run(&setup.out, &|_| Ok(u64::MAX)).unwrap_err();
+
+    let reason = fs::metadata(&wal).unwrap_err();
+    let text = format!(
+        "snapshot --out: cannot determine the space needed: {reason}\n  nothing was written"
+    );
+    assert_eq!(error, text);
+    assert_eq!(setup.names(), [""; 0]);
+
+    fs::remove_file(&wal).unwrap();
+    setup.run(&setup.out, &|_| Ok(u64::MAX)).unwrap();
+}
+
 /// The project's index directory is missing and gets created before the refusal (D-103).
 #[test]
 fn test_out_space_refusal_says_what_was_written() {

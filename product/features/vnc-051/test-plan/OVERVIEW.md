@@ -1,6 +1,6 @@
 # vnc-051 Test Plan Overview
 
-Sources: RISK-TEST-STRATEGY.md (R-01 to R-21, B-01 to B-12), ACCEPTANCE-MAP.md (AC-01 to AC-50), DECISIONS.md up to D-111, ADRs #6521, #6542, #6543, #6526, #6552, #6536, #6529. "R-05.9" means scenario 9 of R-05. Test names are proposals; the assertions bind.
+Sources: RISK-TEST-STRATEGY.md (R-01 to R-21, B-01 to B-12), ACCEPTANCE-MAP.md (AC-01 to AC-50), DECISIONS.md up to D-115, ADRs #6521, #6542, #6543, #6526, #6552, #6536, #6529. "R-05.9" means scenario 9 of R-05. Test names are proposals; the assertions bind.
 
 ## Strategy
 
@@ -60,7 +60,7 @@ Other uses of the same root helper: small tmpfs (AC-42 in both modes, R-12.5, R-
 | R-09 | High | files, slug-mode | SIGKILL; strace order; rename onto an empty directory |
 | R-10 | Medium | index-copy | Source replaced during the copy, with short `RetryPolicy` |
 | R-11 | Medium | index-copy | Read error against write error, both modes |
-| R-12 | High | slug-mode, cli-dispatch, index-copy | Exact limit and small tmpfs in both modes (R-12.6 is a refusal since D-110); one copy during a retry |
+| R-12 | High | slug-mode, cli-dispatch, index-copy | Exact limit and small tmpfs in both modes (R-12.6 is a refusal since D-110); space needed or free space unknown, in both modes (D-114); one copy during a retry |
 | R-13 | Medium | store-protection, container-proof | Printed repair is executed, then the snapshot succeeds; no command outside the store base and `archive`, or behind one that is a link (D-089, D-098) |
 | R-14 | Medium | cli-dispatch | Caller and archive checks absent in local mode; the free-space check is present (D-110) |
 | R-15 | High | dangling-link-error, saved-index-check, slug-resolution | Pure moves with unchanged tests; store state matrix for `export`/`import` |

@@ -38,3 +38,18 @@ Nothing was committed.
 - Queried: mcp__unimatrix__context_briefing -- 11 entries, #6498 relevant; context_search for a similar pattern: none
 - Unimatrix entries consulted: #6552, #6020
 - Stored: entry #6553 "A size estimate before a copy must skip sources the copy tolerates as unreadable" via /uni-store-pattern
+
+## Update for D-114 ("cannot determine the space needed")
+
+Tests only; no seam or product change.
+
+| New test | Mode | How the size becomes undeterminable |
+|---|---|---|
+| `test_out_needed_space_unknown` (`src/snapshot/out_space_tests.rs`, in-process) | `--out` | `unimatrix.db-wal` is a link to itself |
+| `test_needed_space_unknown` (`tests/snapshot_slug_refusals.rs`, CLI, dry run and real run) | `--slug` | `unimatrix.db` is a link to a file with a 253-character name, so the name of its `-wal` is too long |
+
+Both check the exact system error, that nothing was created, and that the command works once the cause is gone. A looping `-wal` cannot be used for `--slug`: an earlier guard refuses it ("cannot examine ...unimatrix.db-wal"). The first version of the slug test failed for that reason.
+
+`rust-fmt`, `rust-clippy`, `size-ratchet-gate`: PASS (the ratchet compares commits, so not these changes; the files have 214 and 856 lines). `cargo test -p unimatrix-server snapshot`: 216 passed, 0 failed. `--test 'snapshot_slug_*'`: 50 passed, 0 failed (the two runs overlap). The full suite was not rerun, as instructed. Nothing was committed.
+
+Unimatrix: nothing novel to store -- the technique is specific to this test.
