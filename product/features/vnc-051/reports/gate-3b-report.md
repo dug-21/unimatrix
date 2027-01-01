@@ -77,3 +77,31 @@ None.
 ## Knowledge Stewardship
 - Queried: `context_briefing`; `context_get` #6020, #6521, #6542, #6543, #6526, #6527, #6536, #6529
 - Stored: nothing novel to store -- the findings are specific to this feature; the sidecar behaviour is already #6545
+
+---
+
+## Delta review: commit 11cf017d (D-110 free-space check for `--out`, D-113)
+
+> Date: 2027-01-01
+> Result: PASS
+
+| Check | Status | Notes |
+|-------|--------|-------|
+| Pseudocode fidelity | PASS | `run_snapshot_inner` order, D-113 filter, shared `space_refusal`, `bytes_needed(db, vector_dir, names)` match `cli-dispatch.md` and `slug-mode.md` |
+| Decisions, ADR-005 #6552, ARCHITECTURE.md | PASS | Same function in both modes; exact amount accepted; both amounts in the error; measured at resolved `--out` directory; after read-only refusals, before `vector/`; D-103 text; no dry run (D-108) |
+| AC-42, AC-22 | PASS | Refusal leaves nothing at `--out`, retry succeeds; only `bytes_needed` call sites changed in existing tests |
+| Test plan | WARN | All six rows implemented. Bare `--out` name is tested by CLI, not in-process (reported by agent) |
+| No stubs / unsafe / unwrap in production | PASS | None added |
+| Size ratchet | PASS | `just size-ratchet-gate` on committed HEAD; `snapshot.rs` 478/500 |
+| Docs | PASS | CHANGELOG, `--out` help, README, client-setup, eval-harness |
+| Stewardship | PASS | agent-14 report: Queried, Stored #6553 |
+
+Tests run: `cargo test -p unimatrix-server --lib -- snapshot::` 164 passed; `--test snapshot_slug_cli --test snapshot_slug_refusals` rc=0. `just rust-test`, `rust-clippy`, `deny` not run here (parallel agent).
+
+Warnings (none blocking):
+1. The "cannot determine the space needed" branch (`plan.rs:233`, ADR-005 "either amount", D-061) has no test in either mode.
+2. `IMPLEMENTATION-BRIEF.md:66` cites superseded ADR-005 #6527; current is #6552 (D-112).
+3. `test-plan/cli-dispatch.md:39` says R-12.6 "still says no pre-check"; it has since been updated.
+4. A mode-0000 index file in a searchable `vector/` is still counted, so the estimate can be too high. Matches pseudocode and D-113.
+
+Rework required: none.
