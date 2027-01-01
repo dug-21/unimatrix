@@ -1,6 +1,6 @@
 # vnc-051 Pseudocode Overview
 
-`crates/unimatrix-server/src/` is the root of relative paths. "ADR-nnn" is a vnc-051 ADR, see `../architecture/ADR-INDEX.md` (ADR-002 is #6542, ADR-006 #6536). Items marked **[internal]** are private helpers that the architecture's Integration Surface does not list; everything else uses its names.
+`crates/unimatrix-server/src/` is the root of relative paths. "ADR-nnn" is a vnc-051 ADR, see `../architecture/ADR-INDEX.md` (ADR-002 is #6554, ADR-006 #6536). Items marked **[internal]** are private helpers that the architecture's Integration Surface does not list; everything else uses its names.
 
 ## Components
 

@@ -89,3 +89,25 @@ Stored in this update: nothing, the changes follow decisions of this feature.
 - `cargo test -p unimatrix-server --lib snapshot::`: 91 passed, 0 failed (31 of C3).
 
 Unimatrix entries consulted: #6542
+
+# Update: D-116 to D-118, ADR #6554
+
+Not committed.
+
+- **D-116:** `repair` gives no command if `HOME`, as configured and made absolute, differs from its resolved path (a link in any component, or `..`). This replaces note 1 of the D-095 to D-098 update. The refusals then give the path and the system error, or for an archive that others can write to or the server's user cannot use, what is wrong with it.
+- `owners_differ` has its own reason for this: "the store is at '<path>'; no command is given, because the path of HOME contains a link or `..`". "outside the store base" is printed only if neither the base nor `HOME` is behind a link. `pseudocode/store-protection.md` has this text without "or `..`".
+- Tests: `test_no_repair_if_home_is_not_its_resolved_path` (replaces the assertion that a link above is followed); in the CLI `test_no_command_if_a_link_is_above_home` with its twin, and two rows in `CASES` where `HOME` itself is a link, as dry run and real run.
+- Docs: `docs/client-setup.md` names the link and `..` in the path of `HOME`. `README.md` does not describe repair commands.
+- **D-117:** `test_failed_database_copy_is_cleaned_up` required an existing `s.db-journal` and `s.db-wal` to survive. It passed only because SQLite failed before it wrote. The two are still created, but no longer asserted. `files_tests.rs` still asserts that our own cleanup leaves older ones alone; no SQLite is involved there.
+- **D-118:** the reason in `scripts/ci/quarantine.json` names the background model load. Issue 833 and the rest are unchanged.
+
+| Check | Result |
+|---|---|
+| `cargo test -p unimatrix-server --no-fail-fast </dev/null` | 5399 passed, 0 failed, 3 ignored |
+| `just ci-selftest` | 792 passed, 0 failed |
+| `just rust-fmt`, `rust-clippy` | PASS |
+| `just size-ratchet-gate` | PASS, but it compares commits; the changed files are under their limits (327, 383, 863, 907 lines) |
+
+After the test run only a line break in a module comment of `refusals.rs` changed; fmt, clippy and the ratchet were repeated after it. `just docker-smoke` was not run; its texts for a linked base and a linked store are unchanged, and `/data` has no link. It has to be repeated after the commit, because code changed.
+
+Unimatrix entries consulted: #6554. Stored: nothing, the changes follow decisions of this feature.

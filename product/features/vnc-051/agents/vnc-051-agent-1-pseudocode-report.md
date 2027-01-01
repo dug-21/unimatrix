@@ -79,6 +79,14 @@ Found by reading; nothing was built or run.
 
 Unimatrix entries consulted for this update: #6552
 
+## Update for D-116 (link in the path of `HOME`)
+
+ADR-002 is #6554. `store-protection.md`: `repair` gives no command if `HOME` as configured differs from its resolved form; text of `owners_differ` and scenarios to match. `docs.md`: the same rule, with the bind mount of D-101. IDs and references in `OVERVIEW.md`, `server-user.md`, `slug-mode.md`. The free-space point of the previous section is settled by D-113 as written.
+
+**Conflict between ADR-002 and the uncommitted code:** the ADR gives no command if `HOME` differs from its resolved form, "also because of `..`". `has_no_link` in `snapshot/refusals.rs` looks only for links, and `test_no_repair_if_the_home_path_contains_a_link` expects a command for `dir/../home`. The pseudocode follows the ADR. D-116 itself names only links. If the code follows the ADR, `owners_differ` needs a true reason for that case, because "contains a link" would be false.
+
+Nothing was built or run. Unimatrix entries consulted for this update: #6554
+
 ## Knowledge Stewardship
 - Queried: mcp__unimatrix__context_briefing -- 10 entries; useful: #6526, #6498, #6438. `context_search` for patterns: #6435, #6506 and the umask and ownership entries
 - Unimatrix entries consulted: #6020, #6521, #6537, #6531, #6526, #6527, #6536, #6529, #6506, #6498, #6435; superseded #6533 and #6534 in the first pass

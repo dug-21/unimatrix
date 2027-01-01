@@ -1,8 +1,9 @@
 //! Refusal texts of slug mode, and the repair commands in them (vnc-051 ADR-002, ADR-003).
 //!
 //! [`repair`] is the only function that writes a `chown` or `chmod` for the operator. It gives
-//! no command for a directory outside the store base and the archive, or behind one that is a
-//! link, because a link can lead to a system directory (D-089, D-098). No text suggests deleting anything.
+//! no command for a directory outside the store base and the archive, or behind one that is
+//! reached through a link, because a link can lead to a system directory (D-089, D-098, D-116).
+//! No text suggests deleting anything.
 //!
 //! The refusals do not say what was written, because the same check runs before and after this
 //! run creates something (D-096). The caller adds that, once: [`nothing_written`] or, after the
@@ -61,21 +62,21 @@ fn resolved(path: &Path) -> Option<PathBuf> {
 /// How to run `commands` (one per line, without the path) on `dir`: on the host and through a
 /// container. `None` without commands, and for a directory that, with links resolved, is not the
 /// store base or the archive and not in one of them. These count only where they are configured,
-/// beside each other in `HOME`: if one is itself a link, it can lead to a system directory, so
-/// nothing behind it gets a command (D-098).
+/// beside each other in `HOME`: if one is a link, or the path of `HOME` contains one, it can lead
+/// to a system directory, so nothing behind it gets a command (D-098, D-116). A `..` in `HOME`
+/// counts like a link (ADR-002).
 pub(super) fn repair(dir: &Path, base: &Path, commands: &str) -> Option<String> {
     let dir = resolved(dir)?;
-    let home = resolved(base.parent()?)?;
+    let home = base.parent().filter(|home| is_resolved(home))?;
     let archive = archive_of(base)?;
     let inside = [base, &archive]
         .into_iter()
-        .filter_map(|limit| Some(home.join(limit.file_name()?)))
-        .any(|limit| dir.starts_with(&limit) && is_real(&limit));
+        .any(|limit| dir.starts_with(limit) && is_real(limit));
     if commands.is_empty() || !inside {
         return None;
     }
     let path = quote(&dir);
-    let home = quote_if_needed(&home);
+    let home = quote_if_needed(home);
     let mut lines: Vec<String> = commands
         .lines()
         .map(|c| format!("    on this host:       sudo {c} {path}"))
@@ -92,6 +93,11 @@ pub(super) fn repair(dir: &Path, base: &Path, commands: &str) -> Option<String> 
 /// Whether `path` exists and is not a link.
 fn is_real(path: &Path) -> bool {
     std::fs::symlink_metadata(path).is_ok_and(|m| !m.is_symlink())
+}
+
+/// Whether the absolute `path` contains no link and no `..`.
+fn is_resolved(path: &Path) -> bool {
+    resolved(path).as_deref() == Some(path)
 }
 
 /// What a repair has to achieve.
@@ -269,11 +275,12 @@ pub(super) fn owners_differ(
             repaired = resolved(dir);
         } else if let Some(real) = resolved(dir) {
             text.push_str(&format!("\n  the store is at {}", quote(&real)));
-            // Behind a linked base there is no command either (D-098).
-            text.push_str(if is_real(&store.base) {
-                ", outside the store base"
-            } else {
+            text.push_str(if !is_real(&store.base) {
                 "; no command is given, because the store base is a link"
+            } else if !is_resolved(&store.base) {
+                "; no command is given, because the path of HOME contains a link or `..`"
+            } else {
+                ", outside the store base"
             });
         }
     }

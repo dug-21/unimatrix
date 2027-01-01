@@ -32,7 +32,9 @@ Test-only `Parser` around `SnapshotArgs` in `snapshot_tests.rs`.
 | `test_out_names_are_literal` | `file:x.db?mode=memory`, `a?b.db`, `a%20b.db`: the literal file exists, is not empty and passes `integrity_check`; no other file appears (R-07.5) |
 | `test_out_retry_after_failure` | Make the write fail although the space check passed (file size limit), run again with the cause removed and the same command: success (R-14.5) |
 
-In-process, failure in each step with an unrelated file next to `--out`: only the created paths are gone. An existing `<out>-journal`, `-wal` or `-shm` survives (R-06.1, R-06.3).
+In-process, failure in each step with an unrelated file next to `--out`: only the created paths are gone. An existing `<out>-journal`, `-wal` or `-shm` survives our cleanup (R-06.1, R-06.3).
+
+**Exception to AC-19 (D-117, #6545):** SQLite itself deletes an existing `<out>-journal` and `<out>-wal` when it writes the copy, on success and if the write fails. This is accepted as SQLite's behaviour; `<out>-shm` stays. So survival of all three is asserted only for a failure before SQLite opens the output, such as a source that is no database (`test_failed_database_copy_is_cleaned_up`). For a failure during the write, assert that unrelated files and `<out>-shm` survive, and assert nothing about `-journal` and `-wal`.
 
 ## Free space (AC-42, R-12.6, D-110, ADR #6552)
 

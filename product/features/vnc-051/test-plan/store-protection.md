@@ -61,17 +61,19 @@ Root-owned and foreign-owned cases: container-proof.md.
 | `vector` links to an unreadable directory of another store inside the base | Repair with the resolved path |
 | **D-098:** the store base is a link to another disk; an unreadable store in it, and the unreadable base itself | Refused in both forms, path and system error, no command. Success twin: same linked base, all readable: snapshot succeeds |
 | **D-098:** `archive` is a link to a directory of another user or with mode 0777, for example a stand-in for a system directory | Refused as a link (rule 1), no command, target unchanged |
+| **D-116:** `HOME` is a link to a real directory, and `HOME` lies below a linked parent; `archive` with mode 0775, and an unreadable store in a real base | Refused in both forms, path and cause, none of `chown`, `chmod`, `sudo`, `busybox`; nothing created. Twins: same tree with the link-free `HOME`: the command is printed; linked `HOME`, nothing wrong: snapshot succeeds |
 | Plain file `<base>/<slug>` | "no store found" |
 | Link loop at the source's `unimatrix.db` | Path and system error, no repair |
 | **D-076, R-13.11:** link in another store to a name of more than 255 bytes | Refused in both forms, path and system error, no repair, nothing created |
 
 ## Repair text (unit and CLI: R-13.2, R-13.6)
 
-- `repair(dir, base, commands)` gives a command only for a directory that, resolved, is or lies under `<HOME>/.unimatrix` or `<HOME>/archive`. Links are resolved in `HOME`, not in the last component (D-089, D-098, ADR #6542).
+- `repair(dir, base, commands)` gives a command only for a directory that, resolved, is or lies under `<HOME>/.unimatrix` or `<HOME>/archive`. Neither of these may be a link (D-089, D-098). If any component of the `HOME` path is a link, there is no command at all (D-116).
 
 | `dir` | Result |
 |---|---|
-| Base, `archive`, anything under them; a link that resolves into them; the same with a link in `HOME` itself | `Some`, resolved path |
+| Base, `archive`, anything under them; a link that resolves into them; `HOME` path without links | `Some`, resolved path |
+| The same directories, with a link as the last component of `HOME`, and as a parent component (D-116) | `None` |
 | `HOME`; `/etc`; a sibling such as `<HOME>/archive-old` or `<HOME>/.unimatrix2` (compared by component, not by text) | `None` |
 | A link inside the base that leads outside | `None` |
 | **Base is a link** (another disk, a system directory): the base and any directory in it | `None` |

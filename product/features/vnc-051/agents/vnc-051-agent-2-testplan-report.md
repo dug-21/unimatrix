@@ -121,3 +121,21 @@ Findings:
 
 - Unimatrix entries consulted: none in this round
 - Stored: nothing novel to store -- the plan follows existing decisions
+
+## Alignment with D-116 and D-117
+
+| Decision | Change |
+|---|---|
+| D-116 | `store-protection.md`: a link in the `HOME` path now gives no command (was: command), new CLI row with twins; `server-user.md`: same for `chown -hR`; `docs.md`, `OVERVIEW.md` R-13 |
+| D-117 | `cli-dispatch.md`: AC-19 exception for `<out>-journal` and `<out>-wal`; `files.md`, `OVERVIEW.md` AC-19 |
+
+This replaces point 3 under "To confirm" of the D-095 to D-098 section (a link in `HOME` keeps the repair).
+
+Findings, not changed here:
+1. AC-19 in the specification, ACCEPTANCE-MAP.md and SCOPE.md does not state the D-117 exception. R-06.3 in RISK-TEST-STRATEGY.md still says that existing files survive a failure.
+2. `repair()` in `snapshot/refusals.rs` resolves links in `HOME` and still prints a command. D-116 needs a code change, and then new gate runs.
+3. ADR #6542 was not amended yet when read ("links are resolved in HOME"). The plans cite D-116; the ADR ID in `OVERVIEW.md` has to change if the ADR gets a new one.
+4. `docs/client-setup.md` line 188 says "one reached through a link"; it does not name a link in the `HOME` path.
+
+- Unimatrix entries consulted: #6542, #6545
+- Stored: nothing novel to store -- the SQLite behaviour is in #6545, the rule belongs in ADR-002

@@ -60,10 +60,10 @@ An operator snapshots one project's store from a running container with one comm
 | Decision | Resolution | Source | ADR (Unimatrix ID) |
 |----------|------------|--------|--------------------|
 | Archive location and names | `base.parent()/archive/<slug>/<YYYYMMDDTHHMMSS.mmmZ>`; `--project-dir` selects nothing, but a nonexistent one is refused; exclusive `.partial` reservation | D-005, D-006, D-014, D-024, D-080 | ADR-001 (#6521) |
-| Store protection | One read-only check that resolves missing link targets, run three times; refuses when it cannot look (in other stores only link loops are skipped; any other error refuses), or when the archive is writable by others or unusable, also a `HOME` without write access when `archive` must be created; repair commands only for the store base, `archive` and directories under them; one that is itself a link does not count | D-003, D-018, D-035, D-036, D-041, D-046, D-050, D-057, D-059, D-062, D-071, D-076, D-081, D-089, D-098 | ADR-002 (#6542) |
+| Store protection | One read-only check that resolves missing link targets, run three times; refuses when it cannot look (in other stores only link loops are skipped; any other error refuses), or when the archive is writable by others or unusable, also a `HOME` without write access when `archive` must be created; repair commands only for the store base, `archive` and directories under them; one that is itself a link does not count; none if the `HOME` path contains a link | D-003, D-018, D-035, D-036, D-041, D-046, D-050, D-057, D-059, D-062, D-071, D-076, D-081, D-089, D-098, D-116 | ADR-002 (#6554) |
 | Caller and root | Root switches to the owner of the store's database (link target), or of the store base if the database cannot be examined, with no further fallback; no chown; other callers refused | D-039, D-055, D-064, D-065, D-068, D-070, D-077 | ADR-003 (#6543) |
 | Index copy and check | Index before database; checked with the rules of `load`; counts searchable entries; unusable gives empty `vector/` and a warning | D-016, D-022, D-023, D-027, D-032, D-049, D-053, D-054, D-060, D-061, D-066 | ADR-004 (#6526) |
-| Files and publication | `create_new` 0600, list of created paths for cleanup, sync, rename without replacing, free-space refusal in both modes | D-009, D-037, D-038, D-043, D-051, D-110 | ADR-005 (#6552) |
+| Files and publication | `create_new` 0600, list of created paths for cleanup (SQLite itself deletes an existing `<out>-journal` or `<out>-wal`), sync, rename without replacing, free-space refusal in both modes | D-009, D-037, D-038, D-043, D-051, D-110, D-117 | ADR-005 (#6552) |
 | Dry run | The planning phase of the real run; slug mode only; never opens the database; after a refused caller the permission checks are "not determined" | D-028 to D-031, D-034, D-042, D-052, D-090 | ADR-006 (#6536) |
 | `VACUUM INTO` and `--out` guards | Rules for both modes; `--out` guards kept. Supersedes #6416 | D-008, D-019, D-026 | nan-007 ADR-001 (#6529) |
 | Local mode | Unchanged except AC-12 to AC-20, AC-27 and the free-space check (AC-42); no `.partial`, sync or caller check | D-008, D-033, D-040, D-044, D-110 | #6529 |
@@ -139,7 +139,7 @@ pub(super) fn check(paths: &ArchivePaths, base: &Path, owner: StateOwner, caller
     // guards "store protection", "archive permissions" (absent if caller_refused); checks 2 and 3 pass false
 fn resolve_missing_ok(path: &Path) -> Result<Option<PathBuf>, Unreadable>   // None = link loop
 fn bytes_needed(db: &Path, vector_dir: &Path, index_files: &[String]) -> io::Result<u64>
-fn repair(dir: &Path, base: &Path, commands: &str) -> Option<String>        // None outside base and archive; one that is itself a link does not count (D-089, D-098)
+fn repair(dir: &Path, base: &Path, commands: &str) -> Option<String>        // None outside base and archive; one that is itself a link does not count; None if the HOME path contains a link (D-089, D-098, D-116)
 Created::{dir, shared_dir, file, sidecars_of, undo}  // undo(self, cause: Box<dyn Error>) -> Box<dyn Error>
 fn rename_no_replace(from: &Path, to: &Path) -> io::Result<()>
 fn sync_dir(dir: &Path) -> io::Result<()>
@@ -235,5 +235,5 @@ Design-review approved (D-067); D-068 to D-081 are folded in. No variances or ga
 | W-1 | Specification AC-23 omissions | Addressed in AC-23 |
 | W-2 | ADR fallback owner for the root switch | Dropped: root refuses instead (D-070, ADR #6543) |
 | W-3 | Link loops in other stores | Skipped; stated in FR-13 and AC-46 (D-071) |
-| W-4 | D-063 lists superseded ADR IDs | D-074 sets the ADR set; ADR-002 (#6542) and ADR-006 (#6536) were re-stored after it, and ADR-INDEX.md is current |
+| W-4 | D-063 lists superseded ADR IDs | D-074 sets the ADR set; ADR-002 (#6554) and ADR-006 (#6536) were re-stored after it, and ADR-INDEX.md is current |
 | W-5 | `just docker-smoke` is manual | Delivery note 1 |

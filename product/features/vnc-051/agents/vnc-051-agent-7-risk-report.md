@@ -43,3 +43,14 @@ The two points listed above as "not changed" are now fixed, as requested by the 
 | D-100 | #6537 to #6542 (R-13 likelihood, SR-07); #6531 to #6543 (R-05 scenario 9, SR-10, Q-12) |
 
 Unimatrix entries consulted: #6542, #6543 (read in full).
+
+# Fourth pass: D-116, D-117
+
+| Decision | Place in RISK-TEST-STRATEGY.md |
+|---|---|
+| D-116 | R-05 scenario 5, R-13 scenarios 2 and 10, Edge Cases (`HOME` through a link), Failure Modes row "Any guard refuses" |
+| D-117 | R-06 scenario 3 |
+
+Open: the ADR-002 amendment was not in ADR-INDEX.md yet. #6542 (R-13 likelihood, SR-07) needs the new ID once it is stored.
+
+Unimatrix entries consulted: #6542, #6545 (read in full).
