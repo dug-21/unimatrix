@@ -362,13 +362,14 @@ fn test_hostile_names_in_sqlite_errors() {
         r"x\033[2J\007\302\23331m\342\200\256\330\234\302\255\342\201\244\363\240\201\201",
         r"\012  to repair it, run\012    on this host:       sudo x",
     );
-    // One character of each range that D-136 added.
+    // One character of each range that D-136 and D-138 added.
     const INVISIBLE: &str = "\u{600}\u{6dd}\u{70f}\u{890}\u{8e2}\u{115f}\u{180e}\u{206a}\u{3164}\
-        \u{fe00}\u{ffa0}\u{fff9}\u{110bd}\u{110cd}\u{13430}\u{1bca0}\u{1d173}\u{e0100}";
+        \u{fe00}\u{ffa0}\u{fff9}\u{110bd}\u{110cd}\u{13430}\u{1bca0}\u{1d173}\u{e0100}\u{34f}\u{17b4}\u{180b}\u{180f}";
     const INVISIBLE_SHOWN: &str = concat!(
         r"\330\200\333\235\334\217\340\242\220\340\243\242\341\205\237\341\240\216\342\201",
         r"\252\343\205\244\357\270\200\357\276\240\357\277\271\360\221\202\275\360\221\203",
         r"\215\360\223\220\260\360\233\262\240\360\235\205\263\363\240\204\200",
+        r"\315\217\341\236\264\341\240\213\341\240\217",
     );
     let names: [(&[u8], &str); 5] = [
         (PLANTED.as_bytes(), SHOWN),
