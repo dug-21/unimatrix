@@ -27,9 +27,10 @@ pub fn create(dir: &Path) -> io::Result<()> {
 }
 
 /// Control characters, and characters that are invisible or change the text around them (vnc-051
-/// FR-40, D-136): every format character (general category Cf) of Unicode 18.0, all of
+/// FR-40, D-136, D-138): every format character (general category Cf) of Unicode 18.0, all of
 /// U+E0000-E007F, line and paragraph separators, variation selectors U+FE00-FE0F and
-/// U+E0100-E01EF, and the Hangul fillers.
+/// U+E0100-E01EF, the Hangul fillers, the combining grapheme joiner U+034F, the Mongolian
+/// variation selectors U+180B-180D and U+180F, and the Khmer inherent vowels U+17B4-17B5.
 ///
 /// Cf is from `extracted/DerivedGeneralCategory.txt` of the Unicode Character Database.
 fn is_deceptive(c: char) -> bool {
@@ -37,6 +38,7 @@ fn is_deceptive(c: char) -> bool {
         || matches!(
             c,
             '\u{ad}'
+                | '\u{34f}'
                 | '\u{600}'..='\u{605}'
                 | '\u{61c}'
                 | '\u{6dd}'
@@ -44,7 +46,8 @@ fn is_deceptive(c: char) -> bool {
                 | '\u{890}'..='\u{891}'
                 | '\u{8e2}'
                 | '\u{115f}'..='\u{1160}'
-                | '\u{180e}'
+                | '\u{17b4}'..='\u{17b5}'
+                | '\u{180b}'..='\u{180f}'
                 | '\u{200b}'..='\u{200f}'
                 | '\u{2028}'..='\u{202e}'
                 | '\u{2060}'..='\u{2064}'
