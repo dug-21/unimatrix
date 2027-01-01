@@ -168,6 +168,10 @@ another snapshot, and a project's `vector` that is a link to the directory it wo
 create. Choose a new path then; do not delete the existing `vector`, which may be a live
 index.
 
+The directory of `--out` needs free space for one full copy: the database, its WAL and the
+index files. If there is less, or the space cannot be determined, the command refuses
+before it copies anything. Free some space, or choose a directory on another disk.
+
 An unusable index does not fail the snapshot: the command writes an empty `vector/` and
 a warning. A partly searchable index is copied with a warning that gives the counts.
 Links in the index are still refused. On a server project, `snapshot --slug <slug>` writes to

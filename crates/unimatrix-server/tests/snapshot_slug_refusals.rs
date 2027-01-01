@@ -700,6 +700,41 @@ fn test_too_little_space() {
     assert_succeeds(&home, "acme");
 }
 
+/// D-110, R-12.6: as above for `--out`, whose directory is asked. The same command works later.
+#[test]
+fn test_out_too_little_space() {
+    let home = Home::new();
+    let dir = home.root.join("out");
+    fs::create_dir(&dir).unwrap();
+    let options = "size=64k,mode=700,uid=$,gid=$".replace('$', &nix::unistd::getuid().to_string());
+    home.as_root(&["mount", "-t", "tmpfs", "-o", &options, "tmpfs"], &dir);
+    let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        fs::write(dir.join("neighbour"), b"neighbour").unwrap();
+        let args = ["snapshot", "--out", "s.db"];
+        let before = home.tree();
+
+        let (code, stdout, error) = home.run_in(&dir, &args);
+
+        assert_eq!((code, stdout.as_str()), (1, ""), "{error}");
+        let text = format!("not enough free space in '{}': ", dir.display());
+        assert!(error.contains(&text), "{error}");
+        assert!(error.contains(" bytes needed, "), "{error}");
+        // One page holds the neighbour.
+        assert!(error.contains(" 61440 bytes available"), "{error}");
+        assert!(error.contains("nothing was written"), "{error}");
+        snapshot_common::assert_same(&home.tree(), &before, "refused --out");
+
+        home.as_root(&["mount", "-o", "remount,size=64m"], &dir);
+        let (code, stdout, error) = home.run_in(&dir, &args);
+        assert_eq!((code, stdout.as_str()), (0, ""), "{error}");
+        let names = snapshot_common::names(&dir);
+        assert_eq!(names, ["neighbour", "s.db", "vector"]);
+        assert_eq!(fs::read(dir.join("neighbour")).unwrap(), b"neighbour");
+    }));
+    home.as_root(&["umount"], &dir);
+    result.unwrap();
+}
+
 /// R-08.10: "read-only" is no missing permission, so only the real run finds it.
 #[test]
 fn test_read_only_filesystem() {

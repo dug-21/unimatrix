@@ -1,6 +1,6 @@
 # Test Plan: C1 cli-dispatch
 
-Files: `snapshot_tests.rs`, `main_tests.rs` (no growth), `tests/snapshot_slug_cli.rs`. Risks: R-06, R-07, R-14, R-16. ACs: 06, 15 to 19, 22, 24, 34, 39. B-07, B-08, B-12.
+Files: `snapshot_tests.rs`, `main_tests.rs` (no growth), `tests/snapshot_slug_cli.rs`. Risks: R-06, R-07, R-12, R-14, R-16. ACs: 06, 15 to 19, 22, 24, 34, 39, 42. B-07, B-08, B-12.
 
 ## Parser and dispatch (unit)
 
@@ -30,14 +30,31 @@ Test-only `Parser` around `SnapshotArgs` in `snapshot_tests.rs`.
 | `test_out_link_to_missing_database_of_another_project` | Refused; `unimatrix.db` of that project still missing (AC-17) |
 | `test_out_bare_name` | From an empty working directory, `--out s.db` and `--out ./s.db` give the same file names and both databases open (AC-18) |
 | `test_out_names_are_literal` | `file:x.db?mode=memory`, `a?b.db`, `a%20b.db`: the literal file exists, is not empty and passes `integrity_check`; no other file appears (R-07.5) |
-| `test_out_retry_after_failure` | Make the write fail, run again with the cause removed and the same command: success (R-14.5) |
+| `test_out_retry_after_failure` | Make the write fail although the space check passed (file size limit), run again with the cause removed and the same command: success (R-14.5) |
 
 In-process, failure in each step with an unrelated file next to `--out`: only the created paths are gone. An existing `<out>-journal`, `-wal` or `-shm` survives (R-06.1, R-06.3).
+
+## Free space (AC-42, R-12.6, D-110, ADR #6552)
+
+Local mode refuses before anything is copied, with the same function as slug mode. R-12.6 in RISK-TEST-STRATEGY.md still says "no pre-check"; D-110 supersedes it, and these tests cover it.
+
+| Test | Assertion |
+|---|---|
+| `test_out_too_little_space` (CLI) | `--out` on a tmpfs of 64 KiB (as `test_too_little_space` in `snapshot_slug_refusals.rs`), with an unrelated file in it. Exit 1, stdout empty, "not enough free space in '<directory of --out>'", bytes needed and available. The directory is unchanged: no database, `vector/`, temporary file or side file |
+| Same test, retry | Remount the tmpfs larger (`mount -o remount,size=..`), same command: success, and the unrelated file is still there |
+| `test_out_free_space_limit` (in-process, `run_snapshot_inner`) | `needed - 1` refused with both amounts; exactly `needed` accepted. `needed` is the sum of database, `-wal` and index files. The closure gets the resolved directory of `--out`, also for a bare name and for a parent that is a link, and not `HOME` or the store |
+| `test_out_space_unknown` (in-process) | `free_space` returns `Err`: refused, system error in the text, nothing created at `--out` |
+| `test_out_space_refusal_says_what_was_written` (in-process) | Project `vector` directory missing before the run, so step 1 creates it: the error does not say "nothing was written" and names it. Nothing created: the error says "nothing was written" (D-103) |
+| Order | `--out` exists and there is too little space: the error is the existing `--out` |
+
+The check is no reservation. A disk that fills up later still fails while writing and is cleaned up: `test_out_retry_after_failure`, and in-process with `free_space` reporting a large value on a small tmpfs, for index copy and database copy.
+
+`--out` with `--dry-run` stays a usage error (D-108), so nothing predicts this refusal.
 
 ## Unchanged behaviour (R-14, AC-22)
 
 - `test_out_has_no_slug_mode_checks`: with `~/archive` at 0777, with an unreadable directory beside the store, and with a store base of another owner simulated through `as_root`, `--out` succeeds. As root no user switch takes place: output owner is root.
-- With too little free space (small tmpfs): no text about space needed and available; the run fails while writing and cleans up (R-12.6).
+- Free space is the one slug-mode check that also applies here (D-110). Caller and archive checks do not (D-044).
 - The read-write fallback still works in local mode: twin of the C5 test, with `ReadOnlyOrFallback`.
 - No `.partial` name appears at any stage; stdout stays empty.
 - The existing tests pass. Only the four tests in ARCHITECTURE.md "Existing Tests That Change" differ. Review maps each changed assertion to a row of FR-36.

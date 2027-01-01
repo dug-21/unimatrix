@@ -10,7 +10,7 @@ Format based on [Keep a Changelog](https://keepachangelog.com/).
 
 ### Changed
 - building from source now requires Rust 1.101 or newer (#1227)
-- `snapshot --out` refuses anything that exists at that path, including a link (#1194); its files are created with mode 0600; an unusable saved index gives a warning and an empty `vector/` (#1245)
+- `snapshot --out` refuses anything that exists at that path, including a link (#1194), and a directory without free space for one full copy (database, WAL and index), or whose free space cannot be determined; its files are created with mode 0600; an unusable saved index gives a warning and an empty `vector/` (#1245)
 
 ### Fixes
 - a dangling `vector` link in a project's store is named in the error, with the missing target (#1204)

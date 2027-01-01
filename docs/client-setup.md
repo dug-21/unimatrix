@@ -180,7 +180,7 @@ docker exec <container> unimatrix --project-dir /data snapshot --slug <slug> --d
 - **Backups.** Snapshots are part of `/data` backups. They remain after `project delete --purge`.
 - **Ownership.** On a bind mount, the files belong to the server's user (UID 65532).
 - **Who may run it.** The server's user, or root, which continues as the owner of the store's database. Any other user is refused.
-- **Free space.** A snapshot needs room for one full copy (database, WAL and index). If there is less, or the space cannot be determined, the command refuses before writing.
+- **Free space.** A snapshot needs room for one full copy (database, WAL and index). If there is less, or the space cannot be determined, the command refuses before writing. `snapshot --out` does the same for the directory of `--out`; choose a directory on another disk then.
 - **Index.** The index in `vector/` is the last saved state, so it can lag the database. To take an eval baseline, restart the server before the snapshot (GH #1246). The warnings mean: fewer entries are searchable than the database holds; the index could not be verified (an index without checksums); or there is no usable index, so `vector/` is empty.
 - **Index and database.** The comparison of index and database does not prove that they belong together.
 - **Eval baselines.** A project with its own `config.toml` needs a matching eval profile, because the snapshot does not contain that file.

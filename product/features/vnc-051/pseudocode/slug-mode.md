@@ -1,8 +1,8 @@
-# C2 slug-mode: `snapshot/slug.rs`
+# C2 slug-mode: `snapshot/slug.rs`, `plan.rs`, `plan_output.rs`
 
 ## Purpose
 
-`snapshot --slug`: `plan()` reads, `execute()` writes. `--dry-run` stops after the plan (ADR-006, #6536).
+`snapshot --slug`: `plan()` reads, `execute()` writes. `--dry-run` stops after the plan (ADR-006, #6536). The plan and the free-space functions are in `snapshot/plan.rs`, the dry-run output in `plan_output.rs` (D-107).
 
 ## Types
 
@@ -103,19 +103,26 @@ unexaminable(store, error, euid):
     resolved: None, index_files: []
 ```
 
-### Free space (D-038, D-061)
+### Free space (D-038, D-061, D-110)
 
 ```
 free_space_guard(store, archive, index_files, env) -> Option<Guard>:
     dir = nearest existing of slug_dir, archive, HOME, by lstat from HOME down:
           a level that is a link, no directory, or cannot be looked at -> None ("not determined")
-    needed = bytes_needed(store, index_files)   Err(e) -> refused "cannot determine the space needed: {e}"
-    free = env.free_space(dir)                  Err(e) -> refused "cannot determine the free space of '<dir>': {e}"
-    free < needed -> refused "not enough free space in '<dir>': {needed} needed, {free} available" (with exact bytes)
+    needed = bytes_needed(&store.db_path, &store.vector_dir, index_files)
+    Some(Guard { FREE_SPACE, refusal: space_refusal(dir, needed, env.free_space) })
 
-fn bytes_needed(store, index_files) -> io::Result<u64>:
-    db = canonicalize(store.db_path)                             // a linked database has its -wal beside the target
-    len(db) + len(db + "-wal", NotFound = 0) + sum len(vector_dir/name, NotFound or NotADirectory = 0)
+// Both modes, see `cli-dispatch.md` for local mode
+pub(super) fn space_refusal(dir: &Path, needed: io::Result<u64>, free_space: &dyn Fn(&Path) -> io::Result<u64>) -> Option<String>:
+    needed Err(e)           -> "cannot determine the space needed: {e}"
+    free = free_space(dir)  Err(e) -> "cannot determine the free space of {quote(dir)}: {e}"
+    free < needed           -> "not enough free space in {quote(dir)}: {needed} bytes needed, {free} bytes available"
+    else None                                                    // exactly enough is enough
+    // never says what was written: the caller adds that (D-096, D-103)
+
+pub(super) fn bytes_needed(db: &Path, vector_dir: &Path, index_files: &[String]) -> io::Result<u64>:
+    db = canonicalize(db)                                        // a linked database has its -wal beside the target
+    len(db) + len(db + "-wal") + sum len(vector_dir/name);  NotFound or NotADirectory = 0;  other error -> Err
                                                                  // NotADirectory: `vector` is a plain file, damage and no refusal (D-087)
 ```
 
@@ -244,6 +251,7 @@ A stdout that was closed with `>&-` cannot be detected: Rust opens `/dev/null` i
 - SIGKILL during index copy and database copy; the next run succeeds and leaves `.partial` alone (AC-29).
 - `strace` of the binary: files, `vector/`, `.partial`, `archive`, `HOME`, rename, `archive/<slug>`, output, in this order.
 - `test_vector_as_plain_file` (D-087): the dry run gives exit 0 with "vector directory", "index files are regular files" and "free space" as `ok`; the real run gives exit 0, an empty `vector/`, the damage warning and a database that opens. `bytes_needed` counts 0 for the index.
+- `test_bytes_needed` passes `&store.db_path, &store.vector_dir`; the results do not change. The texts of the guard do not change either.
 - Linked `unimatrix.db` with a large `-wal` beside the target: counted.
 - Test base is always `<tmp>/.unimatrix`.
 - Seed, save the index, `snapshot --slug`, `eval run`: seeded entries found (AC-36).

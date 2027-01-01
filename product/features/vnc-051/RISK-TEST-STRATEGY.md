@@ -109,11 +109,11 @@ All questions are closed (D-047 to D-081), see "Closed Questions".
 2. The same without `--project-dir`, with the hash directory missing.
 3. After the switch, uid, gid and supplementary groups are those of the server's user in the real, effective and saved IDs, and root cannot be regained.
 4. The switch comes before the first write and the first database open. With the server stopped, `-wal`/`-shm` belong to the server's user, and the server then starts and writes (AC-38).
-5. Root with a database owner that differs from the store base owner, and a third user: refused, both owners or the required user named, nothing created (AC-43, AC-44). If the owners differ, the error prints `chown -hR` for the store directory with the owner of the base (D-064). After it, the snapshot succeeds as root and as the default user. If the base belongs to root, no `chown` is printed, and the error suggests running without `-u 0` (D-068). If the store directory is a link that leads outside the store base and `archive`, no `chown` is printed (D-089).
+5. Root with a database owner that differs from the store base owner, and a third user: refused, both owners or the required user named, nothing created (AC-43, AC-44). If the owners differ, the error prints `chown -hR` for the store directory with the owner of the base (D-064). After it, the snapshot succeeds as root and as the default user. If the base belongs to root, no `chown` is printed, and the error suggests running without `-u 0` (D-068). If the store directory is a link that leads outside the store base and `archive`, or the store base is itself a link, no `chown` is printed (D-089, D-098).
 6. The switch fails (no CAP_SETUID): refused, nothing created.
 7. `--dry-run` as root gives the same guard results as the real run.
 8. `unimatrix.db` is a link (D-055): the owner of the target counts. A root-owned link to a database of the server's user is accepted. A link of the server's user to a foreign or root-owned database is refused, and the error names the target without a command for it.
-9. The caller cannot look at `unimatrix.db`: the owner of the store base stands in. That user gets the repair, any other user the caller refusal (ADR #6531). Root switches to the stand-in owner and is still refused (D-065). A link loop at `unimatrix.db` produces this case for root, who can read past ordinary permissions. If the store base cannot be examined either, there is no other fallback: root refuses without switching, and every caller gets the path and the system error, without a repair (D-070).
+9. The caller cannot look at `unimatrix.db`: the owner of the store base stands in. That user gets the repair, any other user the caller refusal (ADR #6543). Root switches to the stand-in owner and is still refused (D-065). A link loop at `unimatrix.db` produces this case for root, who can read past ordinary permissions. If the store base cannot be examined either, there is no other fallback: root refuses without switching, and every caller gets the path and the system error, without a repair (D-070).
 10. Store directory (0700) and database both belong to root: root gets the refusal about the owners, the default user the unreadable directory. After that first repair, the default user gets the refusal about the owners with `chown -hR`, and after the second one the snapshot succeeds.
 11. Binary run as root, with a store base that is a link loop, real run and dry run (AC-49): refused with the path and the system error, no repair, `HOME` tree unchanged. An `strace` trace shows no change of user. If root or `strace` is missing, the test fails; it does not skip (D-077).
 
@@ -137,7 +137,7 @@ All questions are closed (D-047 to D-081), see "Closed Questions".
 
 ### R-07: Files are readable by others, or SQLite writes elsewhere
 **Severity**: High
-**Likelihood**: Low. Verified on SQLite 3.46.0, but the behaviour is undocumented (ADR #6527).
+**Likelihood**: Low. Verified on SQLite 3.46.0, but the behaviour is undocumented (ADR #6552).
 **Impact**: Full query history becomes readable, or another project's database is created.
 
 **Test Scenarios**:
@@ -221,21 +221,21 @@ All questions are closed (D-047 to D-081), see "Closed Questions".
 1. Free space just below and exactly at the needed amount: refused and accepted. The error gives both amounts, and nothing is created.
 2. The needed amount includes a large WAL and the index files, and no `-wal` counts as 0.
 3. `archive` is on another filesystem than `HOME` (bind mount): the space of that filesystem is used.
-4. Free space cannot be determined: refused in both forms (D-061).
+4. Free space cannot be determined: refused in both forms, and in local mode (D-061, D-110).
 5. The disk fills up during the database copy and during the index copy: non-zero exit, everything removed, and the server's writes work again.
-6. Local mode with too little space has no pre-check, and cleans up after the failure.
+6. Local mode with too little space: refused before anything is copied, with both amounts in the error and nothing created in the directory that holds `--out`. The same command succeeds once there is enough space (D-110). If the disk fills up during the copy, it cleans up after the failure.
 7. Free space for exactly one full copy, and a retry of the index copy: the run succeeds (D-051).
 
 **Coverage Requirement**: AC-42, and scenario 5 on a real small filesystem.
 
 ### R-13: A guard refuses without need, or its message misleads
 **Severity**: Med
-**Likelihood**: High. `~/archive` with 0775 is common, and a root-owned 0700 hash directory was reproduced with v0.13.2 (ADR #6537).
+**Likelihood**: High. `~/archive` with 0775 is common, and a root-owned 0700 hash directory was reproduced with v0.13.2 (ADR #6542).
 **Impact**: Snapshots are blocked for every slug, and the operator cannot repair it from the message.
 
 **Test Scenarios**:
 1. Existing `archive` of the server's user with 0755 and 0700: accepted. 0770, 0775, 0777 and 1777: refused, at both levels.
-2. The printed repair commands are executed as printed, in the image with the busybox form and on a host path with spaces and quotes. The next snapshot succeeds. This includes the repairs for D-036, D-041, D-048, D-050, D-059 and D-064, and a directory under the store base or `archive` that is reached through a link, where the resolved path must be printed. If the resolved directory is elsewhere, the error gives only the path and the system error, without a command (D-089).
+2. The printed repair commands are executed as printed, in the image with the busybox form and on a host path with spaces and quotes. The next snapshot succeeds. This includes the repairs for D-036, D-041, D-048, D-050, D-059 and D-064, and a directory under the store base or `archive` that is reached through a link, where the resolved path must be printed. If the resolved directory is elsewhere, the error gives only the path and the system error, without a command (D-089). The same holds if the store base or `archive` is itself a link: nothing behind it gets a command (D-098).
 3. The unreadable directory is the source store itself, or a store base of the server's user whose owner can still be seen (D-048): the error names the directory at fault and the repair, and mentions neither "no store found" nor `project register`. A store that is really missing still gives "no store found".
 4. Root-owned with 0755 (D-050): `archive` without `archive/<slug>` is refused, `archive/<slug>` is refused, and `archive` with an `archive/<slug>` of the server's user is accepted. The refusals name the `chown`, not a `chmod`.
 5. Plain files and other non-store entries under the store base do not cause a refusal.
@@ -243,7 +243,7 @@ All questions are closed (D-047 to D-081), see "Closed Questions".
 7. Causes other than permissions (D-057): a plain file `<base>/<slug>` gives "no store found". A link loop at `unimatrix.db` gives the path and the system error. Neither prints a repair.
 8. An `archive` or `archive/<slug>` that can be written and searched but not read, such as 0300, or root-owned 0711 for `archive`: refused with the repair in both forms, before anything is created (D-059).
 9. `HOME` that cannot be read: refused, path and missing permission named, no command (D-059).
-10. The `vector` directory of the source or of another store cannot be read: refused, with the repair if the resolved directory is under the store base or `archive` (D-061, D-089).
+10. The `vector` directory of the source or of another store cannot be read: refused, with the repair if the resolved directory is under the store base or `archive`, and that one is not itself a link (D-061, D-089, D-098).
 11. Another store gives an error that is neither missing permission nor a link loop, for example a link whose target has a name of more than 255 bytes: refused in both forms with the path and the system error, no repair, nothing created (D-076). Only FR-13 requires this; AC-46 does not test it.
 
 **Coverage Requirement**: AC-43 to AC-46, and FR-13 for scenario 11, with scenario 2 proving the repair and not only its text.
@@ -255,7 +255,7 @@ All questions are closed (D-047 to D-081), see "Closed Questions".
 
 **Test Scenarios**:
 1. The existing suite passes. Every changed assertion maps to a row of FR-36; ARCHITECTURE.md lists four such tests.
-2. Local mode as root, as a foreign user, with little space and with a loose `~/archive`: no new refusal.
+2. Local mode as root, as a foreign user and with a loose `~/archive`: no new refusal.
 3. The read-write fallback still works in local mode, stdout stays empty, and there is no `.partial`.
 4. An unreadable directory under the store base does not block `--out`.
 5. A failed run followed by the same command succeeds.
@@ -380,7 +380,7 @@ Every row of the lens, and `--dry-run`, which was added later (D-028). The scena
 - **One slug lookup, three commands** (C9). `find_slug_store` serves `snapshot`, and through `resolve_slug_store` also `export` and `import`. A change made for `snapshot` reaches the other two, which open the store read-write: R-13, R-15.
 - **The stand-in owner** (C8, C9). If the database cannot be examined, the caller check uses another source for the owner than usual, and runs after a refused step: R-05, R-08.
 - **Order inside `plan()`** (C2, C3, C8). The user switch must come before the guards, or root sees directories that the server's user cannot: R-05, R-08.
-- **Slug-only and shared steps in one code path** (C1, C2). Caller, free-space, archive and sync checks must not reach local mode: R-14.
+- **Slug-only and shared steps in one code path** (C1, C2). Caller, archive and sync checks must not reach local mode: R-14. The free-space check applies to both modes (D-110): R-12.
 - **Error type across `block_export_sync`.** The database error must reach the user with the database path, and still trigger cleanup: R-04, R-06.
 
 ## Edge Cases
@@ -419,10 +419,10 @@ Every row of the lens, and `--dry-run`, which was added later (D-028). The scena
 
 | Failure | Expected behaviour |
 |---|---|
-| Any guard refuses | Non-zero exit, reason, nothing created; for permissions also the repair, but only for directories under the store base or `archive` (D-089) |
+| Any guard refuses | Non-zero exit, reason, nothing created; for permissions also the repair, but only for directories under the store base or `archive`, and not if that one is itself a link (D-089, D-098) |
 | Index without checksums | Exit 0, index kept, warning that it could not be verified. If its files keep changing for 10 s: empty `vector/` with a warning |
 | `vector_map` cannot be read from the copy | Exit 0, empty `vector/`, warning |
-| Free space cannot be determined | Refused, nothing created |
+| Free space cannot be determined | Refused in both modes; nothing created, in local mode nothing in the directory that holds `--out` |
 | Two compactions during one snapshot | Exit 0, a matching pair or an empty `vector/` with the warning |
 | `export` or `import` cannot examine the store | Non-zero exit, path and cause named, no database opened |
 | Failure after `.partial` exists and before the rename | The run's own paths removed; cause first, then what is left; a retry works |
@@ -439,15 +439,15 @@ Every row of the lens, and `--dry-run`, which was added later (D-028). The scena
 | Scope Risk | Architecture Risk | Resolution |
 |-----------|------------------|------------|
 | SR-01 | R-16 | D-024: archive beside the store base (ADR #6521). AC-30 |
-| SR-02 | R-07 | Verified on bundled SQLite 3.46.0 (ADR #6527). Regression test through sqlx required |
+| SR-02 | R-07 | Verified on bundled SQLite 3.46.0 (ADR #6552). Regression test through sqlx required |
 | SR-03 | R-03, R-10 | One definition of "consistent", bounded retries, defined end (ADR #6526, D-049, D-053, D-054) |
 | SR-04 | R-03 | Messages and docs make no identity claim. GH #1190 owns the rest |
-| SR-05 | R-12 | Free-space refusal (D-038), cleanup, docs |
+| SR-05 | R-12 | Free-space refusal in both modes (D-038, D-110), cleanup, docs |
 | SR-06 | R-09 | Sync before and after the rename (D-037, D-043) |
-| SR-07 | R-01 | One check, run three times (ADR #6537). Two gaps accepted (D-035) |
+| SR-07 | R-01 | One check, run three times (ADR #6542). Two gaps accepted (D-035) |
 | SR-08 | R-20 | Accepted (D-006, D-011). Docs are the only control |
 | SR-09 | R-14 | Closed list in FR-36. Slug-only checks tested as absent |
-| SR-10 | R-05 | Owner taken from the store's database, through a link if it is one (ADR #6531, D-055) |
+| SR-10 | R-05 | Owner taken from the store's database, through a link if it is one (ADR #6543, D-055) |
 | SR-11 | R-05, R-06 | Switch of user instead of chown; existing entries keep owner and mode |
 | SR-12 | R-01 | Resolver that follows missing targets, and a check after creation |
 | SR-13 | R-15 | Only the error text changes. AC-40. The same rule for the slug lookup of `export` and `import`: AC-48 |
@@ -473,7 +473,7 @@ No open questions.
 | Q-9 | "Not checked" text | "whether the target is writable" (D-052). R-08 scenario 4 |
 | Q-10, Q-17 | Old ADR IDs and function names | D-074, D-078. Current IDs are in `ADR-INDEX.md`, and this file uses them |
 | Q-11 | Errors other than "permission denied" | Plain file: "no store found". Others: path and system error, no repair (D-057). R-13 scenario 7 |
-| Q-12 | Which checks run if the store cannot be examined | Only the caller check (ADR #6536, #6531). R-08 scenario 8 |
+| Q-12 | Which checks run if the store cannot be examined | Only the caller check (ADR #6536, #6543). R-08 scenario 8 |
 | Q-13 | Store and database both belong to root | AC-46 with `-u 0` covers only databases of the server's user. The owner refusals print `chown -hR` (D-064). Root switches to the owner of the base and is refused (D-065). R-05 scenarios 5, 9 and 10 |
 | Q-14 | Texts of `export` and `import`, README and help | AC-48, AC-24 (D-058). R-15, R-20 scenario 4 |
 | Q-15 | "Searchable" in AC-27 | As in AC-14 (D-066). R-03 scenario 7 |

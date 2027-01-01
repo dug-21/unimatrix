@@ -48,3 +48,28 @@ Still open: D-094 needs a successor in the register (ADR-002 #6542, ADR-003 #654
 - `release.yml`: its two test jobs install `strace` (D-099).
 
 No ADR changed. Nothing novel to store -- documentation correction.
+
+## Follow-up: D-110 (free space in local mode)
+
+**ADR-005 is #6552** (was #6527). nan-007 ADR-001 (#6529) is not amended: it says nothing about free space. ADR-006 (#6536) still holds: local mode has no dry run.
+
+**Defined for `--out`:**
+- Needed: source database, its WAL and the index files, as in slug mode. Exactly enough is accepted.
+- Available: at the resolved directory of `--out`. Refused if either amount cannot be determined (D-061).
+- After the refusals that only read, before `vector/` is created. The error ends with what was written (D-103).
+- `--dry-run` with `--out` stays a usage error (D-108), so only the real run makes the check.
+
+Files changed: `architecture/ADR-INDEX.md`, `architecture/ARCHITECTURE.md`, this report.
+
+**New signatures in the Integration Surface, not in the code yet:** `bytes_needed(db, vector_dir, index_files)` instead of taking `SlugStorePaths`; `space_refusal(..)` shared by both modes; `run_snapshot_inner(.., free_space)` as test seam.
+
+**Follow-ups outside this task (not changed):**
+1. SPECIFICATION.md, ACCEPTANCE-MAP.md and IMPLEMENTATION-BRIEF.md were updated by uni-specification at the same time (FR-20, FR-36, FR-37, AC-22, AC-42). Compared with ADR-005: no contradiction.
+2. IMPLEMENTATION-BRIEF.md still cites ADR-005 as #6527 and has the old `bytes_needed` signature.
+3. RISK-TEST-STRATEGY.md line 383 (the free-space check "must not reach local mode") and R-12.6.
+4. `pseudocode/cli-dispatch.md` line 101. `test-plan/cli-dispatch.md` line 40 expects the opposite: the run fails while writing, without the text about the space.
+5. CHANGELOG and the docs for `--out`: a new refusal without an override.
+6. D-100 in the register lists ADR-005 as #6527.
+
+- Queried: #6527, #6529, #6536 (read in full)
+- Stored: entry #6552 "ADR-005: Snapshot files are created privately by us, synced, and published by a rename that replaces nothing; a list of created paths drives cleanup" via context_correct

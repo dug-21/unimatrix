@@ -1,5 +1,5 @@
 //! The first phase of `snapshot --slug`: what a run would do, and every check that can refuse it
-//! (vnc-051 C2, ADR-006). Nothing here writes or opens the database.
+//! (vnc-051 C2, ADR-006). `--out` uses the free-space functions too. Nothing here writes or opens the database.
 
 use std::error::Error;
 use std::ffi::OsString;
@@ -214,27 +214,35 @@ fn free_space_guard(
     env: &Env,
 ) -> Option<Guard> {
     let dir = nearest_existing(archive)?;
-    let needed = match bytes_needed(store, index_files) {
-        Ok(needed) => needed,
-        Err(e) => {
-            let text = format!("cannot determine the space needed: {e}");
-            return Some(refused(FREE_SPACE, text));
-        }
-    };
-    Some(match (env.free_space)(dir) {
-        Ok(free) if free >= needed => ok(FREE_SPACE),
-        Ok(free) => refused(
-            FREE_SPACE,
-            format!(
-                "not enough free space in {}: {needed} bytes needed, {free} bytes available",
-                quote(dir)
-            ),
-        ),
-        Err(e) => refused(
-            FREE_SPACE,
-            format!("cannot determine the free space of {}: {e}", quote(dir)),
-        ),
+    let needed = bytes_needed(&store.db_path, &store.vector_dir, index_files);
+    Some(Guard {
+        name: FREE_SPACE,
+        refusal: space_refusal(dir, needed, env.free_space),
     })
+}
+
+/// Why `dir` cannot take a copy of `needed` bytes (D-038, D-061, D-110). `None` if it can, also if
+/// the space is exactly enough. The caller adds what was written.
+pub(super) fn space_refusal(
+    dir: &Path,
+    needed: io::Result<u64>,
+    free_space: &dyn Fn(&Path) -> io::Result<u64>,
+) -> Option<String> {
+    let needed = match needed {
+        Ok(needed) => needed,
+        Err(e) => return Some(format!("cannot determine the space needed: {e}")),
+    };
+    match free_space(dir) {
+        Ok(free) if free >= needed => None,
+        Ok(free) => Some(format!(
+            "not enough free space in {}: {needed} bytes needed, {free} bytes available",
+            quote(dir)
+        )),
+        Err(e) => Some(format!(
+            "cannot determine the free space of {}: {e}",
+            quote(dir)
+        )),
+    }
 }
 
 /// The last directory that exists among `HOME`, `archive` and `archive/<slug>`. `None` if one of
@@ -251,20 +259,24 @@ fn nearest_existing(archive: &ArchivePaths) -> Option<&Path> {
     Some(nearest)
 }
 
-/// One full copy. A file that is missing counts as 0.
-pub(super) fn bytes_needed(store: &SlugStorePaths, index_files: &[String]) -> io::Result<u64> {
+/// One full copy: the database `db`, its `-wal` and the index files in `vector_dir`. A file that is missing counts as 0.
+pub(super) fn bytes_needed(
+    db: &Path,
+    vector_dir: &Path,
+    index_files: &[String],
+) -> io::Result<u64> {
     let size = |path: &Path| match std::fs::metadata(path) {
         Ok(meta) => Ok(meta.len()),
         Err(e) if is_missing(&e) => Ok(0),
         Err(e) => Err(e),
     };
     // The `-wal` of a linked database is beside the target.
-    let db = std::fs::canonicalize(&store.db_path)?;
+    let db = std::fs::canonicalize(db)?;
     let mut wal = OsString::from(&db);
     wal.push("-wal");
     let mut total = size(&db)?.saturating_add(size(Path::new(&wal))?);
     for name in index_files {
-        total = total.saturating_add(size(&store.vector_dir.join(name))?);
+        total = total.saturating_add(size(&vector_dir.join(name))?);
     }
     Ok(total)
 }
