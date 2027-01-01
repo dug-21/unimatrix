@@ -284,16 +284,39 @@ fn test_caller_refusals_name_the_users() {
     let disk = home.outside("disk");
     fs::rename(beta.join("unimatrix.db"), disk.join("real.db")).unwrap();
     symlink(disk.join("real.db"), beta.join("unimatrix.db")).unwrap();
+    // D-123: the link can be planted and lead to any file of the system.
+    const HINT: &str = "the link may be wrong: change the owner of its target only if that file \
+                        really is this project's database";
     let link = format!("is a link to {}", quote(&disk.join("real.db")));
     let text = owners_differ(root, me, &store("beta"));
     assert!(
         text.contains(&format!(
-            "{link}, which this command does not change; check"
+            "{link}, which this command does not change\n  {HINT}"
         )),
         "{text}"
     );
     let text = owners_differ(me, root, &store("beta"));
-    assert!(text.contains(&format!("{link}; check")), "{text}");
+    assert!(text.contains(&format!("{link}\n  {HINT}")), "{text}");
+
+    // No command is printed behind a linked `HOME` or a linked store base.
+    let linked_home = home.outside("links").join("home");
+    symlink(&home.root, &linked_home).unwrap();
+    let linked_base = home.outside("other").join(".unimatrix");
+    symlink(&home.base, &linked_base).unwrap();
+    for base in [linked_home.join(".unimatrix"), linked_base] {
+        let text = owners_differ(
+            root,
+            me,
+            &SlugStorePaths {
+                db_path: base.join("beta/unimatrix.db"),
+                vector_dir: base.join("beta/vector"),
+                base,
+                slug: ProjectSlug::try_from("beta").unwrap(),
+            },
+        );
+        assert!(text.contains(&format!("{link}\n  {HINT}")), "{text}");
+        assert_no_command(&text);
+    }
 
     // D-095: the command reaches a target in the store directory.
     let acme = home.store("acme");

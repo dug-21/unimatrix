@@ -35,4 +35,15 @@ The four existing tests in the file pass without a change. A dangling data direc
 
 Each: exit 1, link path and "target" with "missing" in stderr. Success twin: create the target, run again.
 
+## Hostile target name (D-122, CLI)
+
+`<store>/vector` is a dangling link whose target name holds ESC, BEL, newlines and a fake `to repair it, run` / `sudo ...` block.
+
+| Form | Assertion |
+|---|---|
+| `snapshot --slug <slug>` (stderr), `--dry-run` (stdout and stderr) | Exit 1. No control character in the output except the newlines of the text itself. No line starts, after spaces, with the planted text. The target appears once, escaped as `quote()` does (store-protection.md, "Repair text"). Tree unchanged |
+| Twin: target with a plain name | Path and target readable, "missing" in the text |
+
+The same for a control character in a link that leads to the missing target through a relative path.
+
 Server start: `serve` with a dangling `vector` fails as before with the new text (`tests/state_dir_boot_warnings.rs` has the pattern for a boot that stops early).

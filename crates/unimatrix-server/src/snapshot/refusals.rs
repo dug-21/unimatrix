@@ -11,39 +11,16 @@
 
 use std::fs::Metadata;
 use std::io;
-use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 
 use nix::unistd::AccessFlags;
+pub(super) use unimatrix_engine::state_dirs::quote;
 
 use super::guards::archive_of;
 use super::resolve::{Unreadable, missing_permissions, resolve_missing_ok};
 use crate::http::state_owner::StateOwner;
 use crate::projects::slug_store::SlugStorePaths;
-
-/// `path` as one shell word, safe to print: names on the disk can hold quotes, newlines and
-/// terminal sequences. `$'...'` needs bash, zsh, ksh or busybox.
-pub(super) fn quote(path: &Path) -> String {
-    let bytes = path.as_os_str().as_bytes();
-    match std::str::from_utf8(bytes) {
-        Ok(text) if !text.chars().any(char::is_control) => {
-            format!("'{}'", text.replace('\'', r"'\''"))
-        }
-        _ => {
-            let mut out = String::from("$'");
-            for &b in bytes {
-                match b {
-                    b'\'' | b'\\' => out.extend(['\\', char::from(b)]),
-                    b' '..=b'~' => out.push(char::from(b)),
-                    _ => out.push_str(&format!("\\{b:03o}")),
-                }
-            }
-            out.push('\'');
-            out
-        }
-    }
-}
 
 /// Like [`quote`], but without quotes if the path needs none.
 pub(super) fn quote_if_needed(path: &Path) -> String {
@@ -294,7 +271,9 @@ pub(super) fn owners_differ(
             ""
         };
         text.push_str(&format!(
-            "\n  {} is a link to {}{unchanged}; check its owner too",
+            "\n  {} is a link to {}{unchanged}\n  \
+             the link may be wrong: change the owner of its target only if that file really is \
+             this project's database",
             quote(db),
             quote(&target)
         ));

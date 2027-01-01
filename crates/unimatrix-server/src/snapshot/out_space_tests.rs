@@ -197,18 +197,23 @@ fn test_out_disk_that_fills_up() {
         (index / 2, "cannot write"),
         (index + 40 + database / 2, "VACUUM INTO"),
     ] {
-        let _mount = Mount::new(&setup.dir, room);
+        // One page of 4 KiB more, for `s.db-shm`.
+        let _mount = Mount::new(&setup.dir, room + 4);
         fs::write(setup.dir.join("neighbour"), "neighbour").unwrap();
+        // Older than the run, so not ours to remove, and SQLite leaves it too (D-126).
+        let shm = setup.dir.join("s.db-shm");
+        fs::write(&shm, "older").unwrap();
 
         let error = setup.run(&setup.out, &|_| Ok(u64::MAX)).unwrap_err();
 
         assert!(error.contains(needle), "{needle}: {error}");
-        assert_eq!(setup.names(), ["neighbour"]);
+        assert_eq!(setup.names(), ["neighbour", "s.db-shm"]);
+        assert_eq!(fs::read(&shm).unwrap(), b"older");
 
         assert!(sudo(&["mount", "-o", "remount,size=64m"], &setup.dir));
         setup
             .run(&setup.out, &|dir| fs2::available_space(dir))
             .unwrap();
-        assert_eq!(setup.names(), ["neighbour", "s.db", "vector"]);
+        assert_eq!(setup.names(), ["neighbour", "s.db", "s.db-shm", "vector"]);
     }
 }

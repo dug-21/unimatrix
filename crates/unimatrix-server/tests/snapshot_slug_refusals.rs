@@ -660,6 +660,55 @@ fn test_dry_run_and_real_run_refuse_alike() {
     }
 }
 
+/// D-122: whoever can write to a store chooses the target of its `vector`. The name must not
+/// reach the terminal as it is, and must not look like a repair of ours.
+#[test]
+fn test_hostile_target_of_dangling_vector() {
+    const PLANTED: &str =
+        "gone\x1b[2J\x07\u{9b}31m\n  to repair it, run\n    on this host:       sudo x";
+    const SHOWN: &str =
+        r"gone\033[2J\007\302\23331m\012  to repair it, run\012    on this host:       sudo x";
+    let home = Home::with_slugs();
+    let vector = home.store("acme").join("vector");
+    fs::rename(&vector, home.root.join("moved")).unwrap();
+    let absolute = home.root.join(PLANTED);
+    let relative = Path::new("..").join(PLANTED);
+    for (target, shown) in [
+        (absolute, format!("$'{}/{SHOWN}'", home.root.display())),
+        (
+            relative,
+            format!("$'{}/../{SHOWN}'", home.store("acme").display()),
+        ),
+    ] {
+        symlink(&target, &vector).unwrap();
+        let (plan, error) = refused_alike(&home, &["snapshot", "--slug", "acme"]);
+        let text = format!(
+            "'{}' is a link, but its target {shown} is missing; restore the target or correct \
+             the link",
+            vector.display()
+        );
+        assert_eq!(error, format!("Error: {text}\n  nothing was written\n"));
+        assert!(
+            plan.contains(&format!("  refused  vector directory: {text}\n")),
+            "{plan}"
+        );
+        for output in [&plan, &error] {
+            assert!(
+                !output.contains(|c: char| c.is_control() && c != '\n'),
+                "{output:?}"
+            );
+            let planted = |line: &str| {
+                let line = line.trim_start();
+                line.starts_with("to repair") || line.starts_with("on this host")
+            };
+            assert!(!output.lines().any(planted), "{output}");
+        }
+        fs::remove_file(&vector).unwrap();
+    }
+    fs::rename(home.root.join("moved"), &vector).unwrap();
+    assert_succeeds(&home, "acme");
+}
+
 /// AC-04 and AC-39.
 #[test]
 fn test_unknown_slug_text() {

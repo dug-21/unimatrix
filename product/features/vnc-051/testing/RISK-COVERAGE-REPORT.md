@@ -13,7 +13,7 @@ Test names were mapped to risks from the test plans and the test sources; not ev
 | Risk | Description | Test(s) | Result | Coverage |
 |---|---|---|---|---|
 | R-01 | Undetected link or mount | refusals `test_dry_run_and_real_run_refuse_alike` (shared case table), `test_link_loop_does_not_hide_a_dangerous_link`, `test_accepted_trees`; `test_guard_runs_after_creation_and_before_rename`, `test_links_to_the_exact_target`, `test_check_refuses_*`; image AC-10 (d) | PASS | Full (D-035 gaps accepted) |
-| R-02 | Image-only behaviour | image; negative control (D-086) | PASS | Full |
+| R-02 | Image-only behaviour | image; negative control (D-086) | PASS | Full, with R-02.3 as accepted in D-128 |
 | R-03 | Operator not told about the index | index `test_index_outcomes_in_both_modes`, `test_round_trip_to_eval_run`; `test_check_agrees_with_load`, `test_searchable_equals_what_search_finds`, `test_index_of_another_project_is_kept_without_a_claim`; lifecycle `test_snapshot_slug_round_trip_eval_run`, `test_snapshot_slug_eval_run_after_index_warning` | PASS | Full |
 | R-04 | Store changed without a link | dry `test_stores_are_unchanged`; `test_read_only_never_falls_back`, `test_old_schema_is_not_migrated`; image AC-21 | PASS | Full |
 | R-05 | Switch to the server's user | root (5 tests, incl. `test_root_without_known_owner_does_not_switch`); image AC-21, 38, 43, 44 | PASS | Full |
@@ -133,11 +133,8 @@ Closed or accepted since the last report:
 
 - R-12.4, "cannot determine the space needed": closed by D-114, tested in both modes. The former R-12.6 was closed by D-110.
 - AC-19: SQLite deletes an existing `<out>-journal` or `<out>-wal`. Accepted in D-117, which adds the exception to AC-19.
-
-Two test-plan texts differ from the tests (no coverage effect):
-
-- `slug-mode.md` describes `test_needed_space_unknown` with a `-wal` that links to itself. The test uses a linked database whose name is too long for `-wal`, because a link loop is refused earlier.
-- `cli-dispatch.md` says that `test_failed_database_copy_is_cleaned_up` asserts survival of all three sidecar files. Since D-117 it asserts only `-shm` and the neighbour file.
+- R-02.3: the negative control breaks the shared check functions, not each new smoke case. Accepted as coverage in D-128.
+- Security finding 4: index metadata is read without a size limit, and no test covers a very large file. Accepted in D-125.
 
 Also open, not a test gap: `--dry-run` on the real cloud volume before the first ass-115 snapshot (delivery note 3).
 

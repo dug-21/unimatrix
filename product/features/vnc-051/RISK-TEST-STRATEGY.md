@@ -61,7 +61,7 @@ All questions are closed (D-047 to D-081), see "Closed Questions".
 1. Before merge, `just docker-smoke` builds the image from the working tree and runs the extended smoke. Gate 3c cites the output with the commit. That commit is no older than the last code change of the PR.
 2. The smoke covers every criterion with level Image: AC-01, 10 (d) where mounts are needed, 15, 21, 30, 38, 43, 44, 45 and 46, with every image case that the specification lists for them. It also covers the accepted dry run of B-11 (AC-32), and runs the commands of `docs/client-setup.md` as documented under AC-23: snapshot, dry run, repairs, and the busybox deletion of snapshots and `.partial` directories (D-079).
    The printed repairs `chown -h` and `chown -hR` are executed with busybox, and the snapshot is repeated.
-3. Each new smoke check fails when its expectation is broken on purpose. A run without Docker fails the recipe and is not reported as a pass (#5180), and the stderr of the command is shown on failure (#5266).
+3. The shared check functions of the new smoke gate fail when they are broken on purpose, in a negative control run by hand (D-086). Not every smoke case is broken separately (accepted, D-128). A run without Docker fails the recipe and is not reported as a pass (#5180), and the stderr of the command is shown on failure (#5266).
 4. The gate removes its own container and volume, also after a failure, and the older gates of the script still pass. The output contains `ALL GATES PASSED`.
 
 **Coverage Requirement**: One recorded pass of `just docker-smoke` on a branch image, cited at Gate 3c (D-047), from a commit no older than the last code change. "Runs at release" is not evidence.
@@ -230,7 +230,7 @@ All questions are closed (D-047 to D-081), see "Closed Questions".
 
 ### R-13: A guard refuses without need, or its message misleads
 **Severity**: Med
-**Likelihood**: High. `~/archive` with 0775 is common, and a root-owned 0700 hash directory was reproduced with v0.13.2 (ADR #6542).
+**Likelihood**: High. `~/archive` with 0775 is common, and a root-owned 0700 hash directory was reproduced with v0.13.2 (ADR #6554).
 **Impact**: Snapshots are blocked for every slug, and the operator cannot repair it from the message.
 
 **Test Scenarios**:
@@ -323,7 +323,7 @@ All questions are closed (D-047 to D-081), see "Closed Questions".
 
 **Test Scenarios**:
 1. Slug mode: stdout is exactly one line, also when there are warnings. Warnings are on stderr.
-2. stdout is a pipe with a closed read end: non-zero exit, the error names the snapshot, no panic, and the snapshot stays (D-061).
+2. stdout is a pipe with no reader: non-zero exit, the error names the snapshot, no panic, and the snapshot stays (D-061, D-127).
 3. stderr is closed: the snapshot is still completed.
 4. Warnings from shared vector code that uses `tracing` do not replace the ones the operator must see.
 
@@ -413,7 +413,7 @@ Every row of the lens, and `--dry-run`, which was added later (D-028). The scena
 
 **Blast radius.** The command can read every store of the server's user. As root it could write anywhere until it switches users, so what runs before the switch must only read (R-05 scenario 4). A snapshot holds full query history, so a wrong mode exposes a whole project (R-07).
 
-**Remaining, accepted (D-035).** A store under another `HOME` that links into the archive, and a link created between a check and the write.
+**Remaining, accepted (D-035).** A store under another `HOME` that links into the archive, and a link created between a check and the write. Also accepted: a printed `sudo chown` can be redirected by a link created after it is printed (D-124), and index metadata is read without a size limit (D-125).
 
 ## Failure Modes
 
@@ -430,7 +430,7 @@ Every row of the lens, and `--dry-run`, which was added later (D-028). The scena
 | Write error in the snapshot | Non-zero exit, cleanup |
 | Read-only open fails, slug mode | Non-zero exit, database named, no fallback |
 | SIGKILL, panic or host crash before the rename | Only `.partial` remains |
-| Sync fails after the rename, or stdout is closed | Non-zero exit, snapshot stays and is named on stderr |
+| Sync fails after the rename, or stdout is a pipe with no reader | Non-zero exit, snapshot stays and is named on stderr |
 | Disk full in spite of the check | Cleanup frees the space; the server recovers |
 | SIGKILL in local mode | Files stay at `--out` and block the same path (accepted, D-040) |
 
@@ -444,7 +444,7 @@ Every row of the lens, and `--dry-run`, which was added later (D-028). The scena
 | SR-04 | R-03 | Messages and docs make no identity claim. GH #1190 owns the rest |
 | SR-05 | R-12 | Free-space refusal in both modes (D-038, D-110), cleanup, docs |
 | SR-06 | R-09 | Sync before and after the rename (D-037, D-043) |
-| SR-07 | R-01 | One check, run three times (ADR #6542). Two gaps accepted (D-035) |
+| SR-07 | R-01 | One check, run three times (ADR #6554). Two gaps accepted (D-035) |
 | SR-08 | R-20 | Accepted (D-006, D-011). Docs are the only control |
 | SR-09 | R-14 | Closed list in FR-36. Slug-only checks tested as absent |
 | SR-10 | R-05 | Owner taken from the store's database, through a link if it is one (ADR #6543, D-055) |

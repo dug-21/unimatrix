@@ -26,9 +26,33 @@ pub fn create(dir: &Path) -> io::Result<()> {
         })
 }
 
+/// `path` as one shell word, safe to print: names on the disk can hold quotes, newlines and
+/// terminal sequences. `$'...'` needs bash, zsh, ksh or busybox.
+pub fn quote(path: &Path) -> String {
+    let bytes = path.as_os_str().as_encoded_bytes();
+    match std::str::from_utf8(bytes) {
+        Ok(text) if !text.chars().any(char::is_control) => {
+            format!("'{}'", text.replace('\'', r"'\''"))
+        }
+        _ => {
+            let mut out = String::from("$'");
+            for &b in bytes {
+                match b {
+                    b'\'' | b'\\' => out.extend(['\\', char::from(b)]),
+                    b' '..=b'~' => out.push(char::from(b)),
+                    _ => out.push_str(&format!("\\{b:03o}")),
+                }
+            }
+            out.push('\'');
+            out
+        }
+    }
+}
+
 /// The error for a link at `path` whose target does not exist (#1204), of the
 /// kind that `mkdir` reports for it. `None` for anything else, also for a link
-/// that cannot be followed for another reason, such as a loop.
+/// that cannot be followed for another reason, such as a loop. Whoever can write to the
+/// directory chooses the target, so the text has it in the form of [`quote`].
 pub fn missing_link_target(path: &Path) -> Option<io::Error> {
     if !std::fs::symlink_metadata(path).ok()?.is_symlink() {
         return None;
@@ -45,10 +69,10 @@ pub fn missing_link_target(path: &Path) -> Option<io::Error> {
     Some(io::Error::new(
         io::ErrorKind::AlreadyExists,
         format!(
-            "'{}' is a link, but its target '{}' is missing; restore the target or \
+            "{} is a link, but its target {} is missing; restore the target or \
              correct the link",
-            path.display(),
-            target.display()
+            quote(path),
+            quote(&target)
         ),
     ))
 }
@@ -304,6 +328,33 @@ mod tests {
             assert_names_missing_target(&error, &at(name), &at(target));
         }
         assert!(!at("gone").exists());
+    }
+
+    /// A name from the disk must not reach the terminal as it is (vnc-051 D-122).
+    #[test]
+    fn test_missing_link_target_escapes_hostile_names() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let dir = tmp.path().display();
+        for (target, shown) in [
+            (
+                "gone\x1b[31m\n  sudo x",
+                format!(r"$'{dir}/gone\033[31m\012  sudo x'"),
+            ),
+            ("it's", format!(r"'{dir}/it'\''s'")),
+        ] {
+            let link = tmp.path().join("link\u{7}");
+            symlink(target, &link).unwrap();
+            for error in [
+                missing_link_target(&link).unwrap(),
+                create(&link).unwrap_err(),
+            ] {
+                let text = error.to_string();
+                let start =
+                    format!(r"$'{dir}/link\007' is a link, but its target {shown} is missing; ");
+                assert!(text.starts_with(&start), "{text:?}");
+            }
+            fs::remove_file(&link).unwrap();
+        }
     }
 
     /// Only the text for a dangling link is new (#1204).

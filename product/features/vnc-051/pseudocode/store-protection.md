@@ -8,7 +8,7 @@ The one read-only check that keeps slug snapshots out of every store (ADR-002, #
 |---|---|
 | `snapshot/guards.rs` | `ArchivePaths`, `Guard`, guard names, `check`; re-exports what C2 needs from the other two, so C2 writes `guards::...` |
 | `snapshot/resolve.rs` | `Unreadable`, `resolve_missing_ok`, `missing_permissions` |
-| `snapshot/refusals.rs` | `quote`, `repair`, refusal texts, `nothing_written`, `after_cleanup` |
+| `snapshot/refusals.rs` | `repair`, refusal texts, re-export of `quote` from `unimatrix_engine::state_dirs`, `nothing_written`, `after_cleanup` |
 | `guards_tests.rs`, `refusals_tests.rs` | tests |
 
 ## Types
@@ -147,7 +147,7 @@ Notes:
 
 ## Refusal texts
 
-`quote(path)` **[internal]**: `'...'` with `'` written as `'\''`. If the bytes hold control characters or are not UTF-8: `$'...'` with octal escapes. Used for every path in messages and commands, so names from the disk cannot inject shell code or terminal sequences.
+`quote(path)`: `pub fn` in `unimatrix-engine/src/state_dirs.rs`, because the dangling-link error there needs it too (D-122); re-exported by `refusals.rs` and `guards.rs`, so callers in `snapshot` write `guards::quote`. Result: `'...'` with `'` written as `'\''`. If the bytes hold control characters or are not UTF-8: `$'...'` with octal escapes. Used for every path in messages and commands, so names from the disk cannot inject shell code or terminal sequences.
 
 ```
 pub(super) fn repair(dir: &Path, base: &Path, commands: &str) -> Option<String>:
@@ -212,7 +212,9 @@ else: match repair(store directory, base, "chown -hR {base.uid}:{base.gid}"):
                         else:                    ", outside the store base"
 if unimatrix.db is a link, and not (repaired and its resolved target is inside `repaired`):
                                                     // inside: the chown -hR changes the target too, so nothing to add (D-095)
-      "'<db>' is a link to '<resolved target>'" + (repaired: ", which this command does not change") + "; check its owner too"
+      "'<db>' is a link to '<resolved target>'" + (repaired: ", which this command does not change")
+      + "\n  the link may be wrong: change the owner of its target only if that file really is this project's database"
+      // D-123: the target can be any file, such as /etc/shadow, so it is named but the text does not tell anyone to change it as such
       // never a command for the target
 ```
 

@@ -59,7 +59,7 @@ Both modes share file creation, the index copy and check, the database copy and 
 13. `guards::check` a third time, then rename to `<name>` without replacing anything.
 14. Sync `archive/<slug>`, then print the path.
 
-A failure in steps 7 to 13 calls `Created::undo`. In step 14 the snapshot is already published and stays whatever happens. If the sync fails, the command exits non-zero, prints no path on stdout, and the error names the snapshot and says that it may not survive a host crash (D-043). A closed stdout is also an error that names the snapshot (#6333, D-061).
+A failure in steps 7 to 13 calls `Created::undo`. In step 14 the snapshot is already published and stays whatever happens. If the sync fails, the command exits non-zero, prints no path on stdout, and the error names the snapshot and says that it may not survive a host crash (D-043). If stdout is a pipe with no reader, that is also an error that names the snapshot (#6333, D-061). A stdout that is closed from the start is not covered: Rust reopens it as `/dev/null`, so the write succeeds (D-127).
 
 ### Local mode
 
@@ -68,7 +68,7 @@ A failure in steps 7 to 13 calls `Created::undo`. In step 14 the snapshot is alr
 3. Existing guards: live database, project directory.
 4. Refuse if anything exists at `--out`, links included (AC-16, AC-17).
 5. Source checks as in slug mode step 3.
-6. **Free space (D-110).** As in slug mode step 5, with the same function: refuse if there is less free space than the source database, its WAL and the index files of step 5 take, or if either amount cannot be determined. Measured at the resolved directory of `--out`, which must exist; the database and `vector/` are both created in it. Nothing has been created there yet. The error ends with what was written, like the one of step 4 (D-103), because step 1 can have created the project's own `vector` directory.
+6. **Free space (D-110).** As in slug mode step 5, with the same function: refuse if there is less free space than the source database, its WAL and the index files of step 5 take, or if either amount cannot be determined. Index files whose size cannot be read are left out of the count, because the index is then handled as damaged (D-113). Measured at the resolved directory of `--out`, which must exist; the database and `vector/` are both created in it. Nothing has been created there yet. The error ends with what was written, like the one of step 4 (D-103), because step 1 can have created the project's own `vector` directory.
 7. Create `vector/`, then the existing scan for links that lead to it.
 8. Index copy, database copy and comparison, as in slug mode steps 9 to 11.
 9. Print the path to stderr, as today.
@@ -130,7 +130,7 @@ The last line is not part of the guard's refusal, because the same check also ru
 
 Every directory within the limit is under `HOME`, which is the mount point, so both forms are always shown. Tested with image v0.13.2: `health` as root with another `--project-dir` leaves such a directory (owner root, 0700), and the busybox command makes it readable for UID 65532.
 
-**Accepted gaps (D-035, recorded in ADR-002):** a store under another base with a link into this archive; a link created between a check and the write that follows it.
+**Accepted gaps (D-035, D-124, recorded in ADR-002):** a store under another base with a link into this archive; a link created between a check and the write that follows it; a printed repair command, also `chown -hR`, redirected by a link that is created after it was printed, because the limit is checked when printing and `-h` protects only the last component.
 
 ### Index check (ADR-004)
 
@@ -199,10 +199,10 @@ Checked: the existing smoke passes through `gate-run.sh` in the dev container wi
 | Topic | Decision | ADR |
 |---|---|---|
 | Archive location, names, `--project-dir` | Beside the store base; no effect of `--project-dir` | ADR-001 (#6521) |
-| Store protection | One read-only check, run three times; refuse when it cannot look, or when others can write to the archive or the server's user cannot use it | ADR-002 (#6554) |
+| Store protection | One read-only check, run three times; refuse when it cannot look, or when others can write to the archive or the server's user cannot use it | ADR-002 (#6555) |
 | Root | Switch to the owner of the store's database, through a link if it is one | ADR-003 (#6543) |
 | Index | Copy before the database, check like `load`, count searchable entries, keep an unverified index with a warning | ADR-004 (#6526) |
-| Files and publication | `create_new` 0600, list of created paths, sync, rename without replacing | ADR-005 (#6552) |
+| Files and publication | `create_new` 0600, list of created paths, sync, rename without replacing | ADR-005 (#6556) |
 | Dry run | The planning phase; slug mode only | ADR-006 (#6536) |
 | `VACUUM INTO` and `--out` guards | Updated for both modes | #6529, corrects #6416 |
 
@@ -317,7 +317,7 @@ Each row of the risk assessment, traced from the actual command.
 | SR-04 | ADR-004: messages and docs do not call the comparison an identity check |
 | SR-05 | ADR-005: refusal in both modes and in the slug dry run when space is short (D-038, D-042, D-110), cleanup, space requirement in the docs |
 | SR-06 | ADR-005: sync before and after the rename (D-037, D-043), slug mode |
-| SR-07, SR-11, SR-12 | ADR-002 and ADR-003. Accepted gaps: D-035 |
+| SR-07, SR-11, SR-12 | ADR-002 and ADR-003. Accepted gaps: D-035, D-124 |
 | SR-08 | Docs (C11) |
 | SR-09 | List under "Local mode" |
 | SR-10 | ADR-003: the owner comes from the store, not from the hash directory |
@@ -373,4 +373,4 @@ No new over-limit file and no `approved_raises` entry is expected. The moves out
 
 ## Open Questions
 
-None. All earlier questions are settled by D-035, D-036, D-046 to D-081, D-084, D-089, D-090, D-095 to D-098, D-110 and D-116.
+None. All earlier questions are settled by D-035, D-036, D-046 to D-081, D-084, D-089, D-090, D-095 to D-098, D-110, D-116, D-124 and D-127.

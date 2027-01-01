@@ -54,3 +54,19 @@ Unimatrix entries consulted: #6542, #6543 (read in full).
 Open: the ADR-002 amendment was not in ADR-INDEX.md yet. #6542 (R-13 likelihood, SR-07) needs the new ID once it is stored.
 
 Unimatrix entries consulted: #6542, #6545 (read in full).
+
+# Fifth pass: D-120, D-124, D-125, D-127
+
+| Decision | Place in RISK-TEST-STRATEGY.md |
+|---|---|
+| D-127 | R-19 scenario 2, Failure Modes row "Sync fails after the rename" |
+| D-124, D-125 | Security Risks, "Remaining, accepted" |
+| D-120 | #6542 to #6554 (R-13 likelihood, SR-07); closes the open point of the fourth pass |
+
+Not changed: R-02 scenario 3 says each new smoke check fails when broken on purpose; D-128 accepts a negative control of the shared check functions only.
+
+Unimatrix entries consulted: none new in this pass; the ADR ID comes from ADR-INDEX.md and D-120.
+
+# Sixth pass: D-128
+
+R-02 scenario 3 now asks for a negative control of the shared check functions, not of each smoke case (D-086, D-128). This closes the point left open in the fifth pass.

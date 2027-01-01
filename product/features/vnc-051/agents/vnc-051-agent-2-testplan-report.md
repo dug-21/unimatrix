@@ -150,3 +150,23 @@ Findings, not changed here:
 
 - Unimatrix entries consulted: #6554
 - Stored: nothing novel to store -- text corrections only
+
+## Alignment with D-121 to D-128
+
+| Decision | Change |
+|---|---|
+| D-122 | `dangling-link-error.md`: hostile target name; row in the table of `slug-mode.md` |
+| D-123 | `server-user.md`: conditional hint about the target of a linked database |
+| D-126 | `cli-dispatch.md`: `test_out_disk_that_fills_up` with an existing `s.db-shm` |
+| D-127 | `slug-mode.md`, `OVERVIEW.md` R-19: stdout is a pipe with no reader |
+| D-125, D-128 | `testing/RISK-COVERAGE-REPORT.md`: recorded as accepted; stale note on two plan texts removed. `OVERVIEW.md` R-02: D-128 |
+
+The rows for D-122, D-123 and D-126 were written from the decisions and the security report, before the code. The wording for D-123 follows the recommendation of the security report.
+
+Findings, not changed here:
+1. Gap 1 in RISK-COVERAGE-REPORT.md stays until the test of D-126 exists and has run.
+2. RISK-COVERAGE-REPORT.md, Gap 3 and the AC-26 row say that no PR exists. The security report names PR #1247, so AC-26 can be checked now.
+3. D-122: `missing_link_target` is also used by `--out`, `export`, `health` and the server. A fix only in slug mode leaves the raw target in their output. The plan asserts slug mode only.
+
+- Unimatrix entries consulted: none in this round
+- Stored: nothing novel to store -- the plan follows existing decisions

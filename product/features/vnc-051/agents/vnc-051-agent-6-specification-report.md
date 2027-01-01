@@ -73,3 +73,12 @@ Task: align SPECIFICATION.md and ACCEPTANCE-MAP.md with D-084 to D-092. AC numbe
 - Pattern #6545: SQLite deletes these files also when the copy succeeds; `<out>-shm` stays.
 - RISK-TEST-STRATEGY.md not touched.
 - Unimatrix entries consulted: #6542, #6545, #6554.
+
+## Follow-up 5 (D-121, D-127)
+
+- D-127: FR-08 and AC-47 say "stdout is a pipe with no reader"; AC-47 mirrored in ACCEPTANCE-MAP.md.
+- D-121: FR-36 has a row for the D-103/D-104 texts; FR-38 refers to it.
+- ADR IDs already match D-120. IMPLEMENTATION-BRIEF.md has no text on closed stdout; unchanged.
+- Read, not edited for: D-122, D-123. FR-16, AC-43 and AC-44 require the error to name the target of a linked `unimatrix.db`. If D-123 is fixed as the security report recommends (add a warning, keep the name), nothing contradicts them. If the fix drops the name, they need a change. D-122 (control characters in printed paths) has no FR or AC.
+- RISK-TEST-STRATEGY.md line 433, test-plan/OVERVIEW.md line 70 and ARCHITECTURE.md line 62 still use "closed" stdout.
+- Unimatrix entries consulted: none new.
