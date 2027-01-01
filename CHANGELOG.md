@@ -3,7 +3,7 @@
 All notable changes to Unimatrix are documented here.
 Format based on [Keep a Changelog](https://keepachangelog.com/).
 
-## [Unreleased]
+## [0.14.0] - 2027-01-01
 
 ### Added
 - `snapshot --slug <slug>` writes a self-contained snapshot to a new timestamped directory under `$HOME/archive/<slug>/` and prints its path; `--dry-run` shows the plan and every check and writes nothing (#1245)
@@ -15,6 +15,10 @@ Format based on [Keep a Changelog](https://keepachangelog.com/).
 ### Fixes
 - a dangling `vector` link in a project's store is named in the error, with the missing target (#1204)
 - `export --slug` and `import --slug` help texts: the store base comes from `HOME`, not `--project-dir` (#1245)
+- snapshot output escapes SQLite error texts (invalid UTF-8 included), link targets, and invisible characters: format characters, variation selectors, Hangul fillers (#1245)
+- snapshot prints no repair command when `HOME` is behind a link (#1245)
+- clear non-rmcp Dependabot alerts (#1228) (#1242)
+- retire dogfood install/switchover tooling (#1226)
 
 ## [0.13.2] - 2026-12-30
 
