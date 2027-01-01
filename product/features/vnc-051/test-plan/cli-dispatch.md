@@ -34,7 +34,10 @@ Test-only `Parser` around `SnapshotArgs` in `snapshot_tests.rs`.
 
 In-process, failure in each step with an unrelated file next to `--out`: only the created paths are gone. An existing `<out>-journal`, `-wal` or `-shm` survives our cleanup (R-06.1, R-06.3).
 
-**Exception to AC-19 (D-117, #6545):** SQLite itself deletes an existing `<out>-journal` and `<out>-wal` when it writes the copy, on success and if the write fails. This is accepted as SQLite's behaviour; `<out>-shm` stays. So survival of all three is asserted only for a failure before SQLite opens the output, such as a source that is no database (`test_failed_database_copy_is_cleaned_up`). For a failure during the write, assert that unrelated files and `<out>-shm` survive, and assert nothing about `-journal` and `-wal`.
+**Exception to AC-19 (D-117, #6545):** SQLite itself deletes an existing `<out>-journal` and `<out>-wal` when it writes the copy, on success and if the write fails. This is accepted as SQLite's behaviour; `<out>-shm` stays. So no `--out` run asserts anything about `-journal` and `-wal`; that our own cleanup keeps older ones is tested on `undo` (files.md).
+
+- Failure before SQLite writes (source is no database), `test_failed_database_copy_is_cleaned_up`: all three exist beforehand; the unrelated file and `<out>-shm` survive, `vector/` is gone, and a retry succeeds.
+- Failure during the write: unrelated files and `<out>-shm` survive.
 
 ## Free space (AC-42, R-12.6, D-110, ADR #6552)
 
