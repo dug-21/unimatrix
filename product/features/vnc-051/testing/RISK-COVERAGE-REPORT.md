@@ -84,7 +84,7 @@ macOS (not part of T1): FAIL missing run=53182607395 attempt=1 sha=a1c8f0b4d7615
 T1-GATE t1-evidence PASS run=53182607471 attempt=1 sha=a1c8f0b4d7615d50f949a7b0d4c9eadfa7876a84 ci_machinery=changed
 ```
 
-`just t1-macos-status`: `T1-GATE t1-macos-status FAIL missing run=53182607395 attempt=1 sha=a1c8f0b4d7615d50f949a7b0d4c9eadfa7876a84 cancelled before provisioning (unassigned or superseded)`. So there is no macOS result for this commit: GitHub did not assign a macOS runner, and no test ran. The last macOS pass is on `788ab854` (run 53147448361), before D-138. macOS does not block. `test_sync_order_in_trace` (AC-41) and `test_root_without_known_owner_does_not_switch` (AC-49) passed in the local `junit.xml`; in the T1 files they were read only for an earlier commit. The `strace` change in `release.yml` (D-099) has not run; it runs only at a tag.
+macOS (not part of T1): the `FAIL missing` line above is about run 53182607395, which was cancelled before provisioning, so no test ran there. The later run 53189422038 on `e9a9587a` passed (`T1-GATE t1-macos-status PASS run=53189422038 attempt=1 sha=e9a9587a4dbe73e57c080bc7277ffe1c0449ab1f`, checked at Gate 3c). `e9a9587a` differs from `a1c8f0b4` only in files under `product/features/vnc-051/`, so this is a macOS pass for the tested code, D-138 included. `test_sync_order_in_trace` (AC-41) and `test_root_without_known_owner_does_not_switch` (AC-49) passed in the local `junit.xml`. The `strace` change in `release.yml` (D-099) has not run; it runs only at a tag.
 
 ### `just docker-smoke`
 
