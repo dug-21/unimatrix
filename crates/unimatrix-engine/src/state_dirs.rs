@@ -45,20 +45,31 @@ fn is_deceptive(c: char) -> bool {
 }
 
 /// `text` from elsewhere, such as an SQLite error with names from the database, safe to print:
-/// deceptive characters become octal escapes as in [`quote`]. Not for a text with line breaks of
-/// our own, and not for a shell.
-pub fn escape(text: &str) -> String {
+/// deceptive characters and bytes that are not UTF-8 become octal escapes as in [`quote`]. Not for
+/// a text with line breaks of our own, and not for a shell.
+///
+/// Takes bytes, because sqlx does not check that an SQLite error is UTF-8: to read such a `str` as
+/// characters is undefined behaviour. So pass `error.to_string().as_bytes()`, and do nothing else
+/// with that string.
+pub fn escape(text: &[u8]) -> String {
     let mut out = String::with_capacity(text.len());
-    for c in text.chars() {
-        if is_deceptive(c) {
-            for b in c.encode_utf8(&mut [0; 4]).bytes() {
-                out.push_str(&format!("\\{b:03o}"));
+    for chunk in text.utf8_chunks() {
+        for c in chunk.valid().chars() {
+            if is_deceptive(c) {
+                push_octal(&mut out, c.encode_utf8(&mut [0; 4]).as_bytes());
+            } else {
+                out.push(c);
             }
-        } else {
-            out.push(c);
         }
+        push_octal(&mut out, chunk.invalid());
     }
     out
+}
+
+fn push_octal(out: &mut String, bytes: &[u8]) {
+    for b in bytes {
+        out.push_str(&format!("\\{b:03o}"));
+    }
 }
 
 /// `path` as one shell word, safe to print: names on the disk can hold quotes, newlines,
@@ -75,7 +86,7 @@ pub fn quote(path: &Path) -> String {
                 match b {
                     b'\'' | b'\\' => out.extend(['\\', char::from(b)]),
                     b' '..=b'~' => out.push(char::from(b)),
-                    _ => out.push_str(&format!("\\{b:03o}")),
+                    _ => push_octal(&mut out, &[b]),
                 }
             }
             out.push('\'');

@@ -176,7 +176,7 @@ impl<'a> IndexCopy<'a> {
                 Some(Err(e)) => {
                     self.remove_copy(created)?;
                     // SQLite puts names from the schema into it (D-131).
-                    let e = escape(&e.to_string());
+                    let e = escape(e.to_string().as_bytes());
                     return Ok(IndexOutcome::Unusable(format!(
                         "cannot read vector_map from the database copy: {e}"
                     )));
