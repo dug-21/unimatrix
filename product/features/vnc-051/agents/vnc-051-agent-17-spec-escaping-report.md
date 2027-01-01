@@ -9,14 +9,14 @@ D-130: one FR and one AC for the escaping of untrusted text. Not committed.
 | FR-40 | SPECIFICATION.md, "Hardening and compatibility", after FR-38 | What is untrusted, which characters are escaped, accepted space runs |
 | AC-51 | SPECIFICATION.md, "Added by this specification"; ACCEPTANCE-MAP.md | Same criterion and verification text in both |
 
-AC-51 names five tests. All five exist in the working tree; they were not run here.
+AC-51 names six tests. All six exist in the working tree; they were not run here.
 
 Follow-up, on request: the AC intro, a new FR-36 row and AC-22 in SPECIFICATION.md (AC-22 also in the map), the ranges in IMPLEMENTATION-BRIEF.md and test-plan/OVERVIEW.md, and an AC-51 row in the latter. U+2029 added to FR-40 and AC-51.
 
 ## Interpretations
 
 1. D-132 names classes, not code points. FR-40 lists the code points as a minimum, extended by D-133 with U+061C, U+00AD, U+2061 to U+2064 and U+E0000 to U+E007F, and by D-136 with every Cf character, the variation selectors and the Hangul fillers, and by D-138 with U+034F, U+180B to U+180D, U+180F, U+17B4 and U+17B5.
-2. The same set applies to SQLite error texts. The code does this too.
+2. The same set applies to SQLite error texts. The code does this too. By D-139, FR-40 and AC-51 also state how error text that is not valid UTF-8 is handled.
 
 ## Still open
 
