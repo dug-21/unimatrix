@@ -40,6 +40,7 @@ Further dry-run tests:
 - `bytes_needed`: includes a large `-wal` and the index files; a missing `-wal` counts as 0. A `vector` that is a plain file (`ENOTDIR` for the index files) counts as 0, not as an error.
 - `test_vector_as_plain_file` (CLI, D-087): the dry run gives exit 0 with "vector directory", "index files are regular files" and "free space" as `ok`. The real run gives exit 0, an empty `vector/`, the damage warning on stderr and a database that opens. The file in the store is unchanged.
 - `free_space` returns `Err`: refused in both forms.
+- `test_needed_space_unknown` (CLI, D-114): `unimatrix.db-wal` of the store is a link to itself. The real run and `--dry-run` are refused with "cannot determine the space needed" and the system error; the dry run shows it on the "free space" line; `archive` is not created. Link removed, same command: success.
 - `archive` on another filesystem: the closure receives the nearest existing directory among `archive/<slug>`, `archive`, `HOME`.
 - CLI: `HOME` on a tmpfs that is too small; tree unchanged.
 - Disk full in spite of the check (R-12.5): store base and archive on a small tmpfs, `free_space` reports a large value. Separately for index copy and database copy: error, all created paths gone, and a write to the store works afterwards.

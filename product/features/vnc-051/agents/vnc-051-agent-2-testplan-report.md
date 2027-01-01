@@ -110,3 +110,14 @@ Findings:
 
 - Unimatrix entries consulted: #6552
 - Stored: nothing novel to store -- the rule is in ADR #6552
+
+## Alignment with D-114 and D-115
+
+- D-115, `cli-dispatch.md`: outdated R-12.6 note removed. RISK-TEST-STRATEGY.md now matches D-110, so finding 1 of the previous section is closed.
+- D-114, "cannot determine the space needed": `test_out_needed_space_unknown` in `cli-dispatch.md`, `test_needed_space_unknown` in `slug-mode.md`, R-12 mapping in `OVERVIEW.md`. Names and setup match the tests in the work tree (read, not run).
+- Finding 3 of the previous section is closed: `snapshot.rs` has the free-space check.
+
+- D-113 (index files that cannot be read are left out of the space count in local mode): row for the existing `test_out_with_unsearchable_vector` added to `cli-dispatch.md`.
+
+- Unimatrix entries consulted: none in this round
+- Stored: nothing novel to store -- the plan follows existing decisions

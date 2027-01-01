@@ -700,6 +700,31 @@ fn test_too_little_space() {
     assert_succeeds(&home, "acme");
 }
 
+/// D-114: the name of a linked database leaves no room for `-wal`, so the size of that file cannot
+/// be determined. Both forms refuse. (A `-wal` that is a link loop is refused earlier, as a store
+/// entry.)
+#[test]
+fn test_needed_space_unknown() {
+    let home = Home::with_slugs();
+    let db = home.store("acme").join("unimatrix.db");
+    let disk = home.root.join("d".repeat(253));
+    fs::rename(&db, &disk).unwrap();
+    symlink(&disk, &db).unwrap();
+
+    let (plan, error) = refused_alike(&home, &["snapshot", "--slug", "acme"]);
+
+    let reason = fs::metadata(format!("{}-wal", disk.display())).unwrap_err();
+    let text = format!("cannot determine the space needed: {reason}");
+    assert!(error.contains(&text), "{error}");
+    let line = format!("  refused  free space: {text}");
+    assert!(plan.contains(&line), "{plan}");
+    assert!(!home.archive.exists());
+
+    fs::remove_file(&db).unwrap();
+    fs::rename(&disk, &db).unwrap();
+    assert_succeeds(&home, "acme");
+}
+
 /// D-110, R-12.6: as above for `--out`, whose directory is asked. The same command works later.
 #[test]
 fn test_out_too_little_space() {

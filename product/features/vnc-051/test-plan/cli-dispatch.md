@@ -36,7 +36,7 @@ In-process, failure in each step with an unrelated file next to `--out`: only th
 
 ## Free space (AC-42, R-12.6, D-110, ADR #6552)
 
-Local mode refuses before anything is copied, with the same function as slug mode. R-12.6 in RISK-TEST-STRATEGY.md still says "no pre-check"; D-110 supersedes it, and these tests cover it.
+Local mode refuses before anything is copied, with the same function as slug mode. These tests cover R-12.6.
 
 | Test | Assertion |
 |---|---|
@@ -44,6 +44,8 @@ Local mode refuses before anything is copied, with the same function as slug mod
 | Same test, retry | Remount the tmpfs larger (`mount -o remount,size=..`), same command: success, and the unrelated file is still there |
 | `test_out_free_space_limit` (in-process, `run_snapshot_inner`) | `needed - 1` refused with both amounts; exactly `needed` accepted. `needed` is the sum of database, `-wal` and index files. The closure gets the resolved directory of `--out`, also for a bare name and for a parent that is a link, and not `HOME` or the store |
 | `test_out_space_unknown` (in-process) | `free_space` returns `Err`: refused, system error in the text, nothing created at `--out` |
+| `test_out_needed_space_unknown` (in-process, D-114) | `unimatrix.db-wal` of the project is a link to itself and `free_space` returns `u64::MAX`: refused with "cannot determine the space needed", the system error and "nothing was written"; the directory of `--out` is empty. Link removed, same run: success |
+| `test_out_with_unsearchable_vector` (CLI, D-113) | Project `vector` directory with mode 0000: its index files are left out of the count, and the run is not refused. Exit 0, stdout empty, damage warning on stderr, empty `vector/` beside the database, and the database passes `integrity_check` with all entries |
 | `test_out_space_refusal_says_what_was_written` (in-process) | Project `vector` directory missing before the run, so step 1 creates it: the error does not say "nothing was written" and names it. Nothing created: the error says "nothing was written" (D-103) |
 | Order | `--out` exists and there is too little space: the error is the existing `--out` |
 
