@@ -130,3 +130,5 @@
 | D-126 | delivery | R-06.3: no end-to-end test that an existing `<out>-shm` survives a failed SQLite write | Add the test in the same commit as D-122/D-123 | human | D-117 | Close rather than accept (H4) |
 | D-127 | delivery | AC-47 vs Rust reopening a closed stdout as `/dev/null` (independence-check dissent on D-087 part 5) | Narrow AC-47 to "stdout is a pipe with no reader" | human | D-087, D-061 | Redefines AC-47 (H7) |
 | D-128 | delivery | R-02 scenario 3: the negative control breaks the shared check functions, not each new smoke case | Accept as coverage | human | D-086 | Accepted gap (H4) |
+| D-129 | delivery | ADR IDs (supersedes D-120) | ADR-001 #6521, ADR-002 #6555, ADR-003 #6543, ADR-004 #6526, ADR-005 #6556, ADR-006 #6536; nan-007 ADR-001 #6529 | uni-zero-delivery | D-120; ADR-INDEX.md | ADRs re-stored for D-122/D-123 |
+| D-130 | delivery | D-122: no FR or AC covers escaping of control characters in output | Add an FR and an AC covering the D-122 escaping (and any extension the human approves), tied to the existing tests | uni-zero-delivery | D-122, D-077 | Every human decision needs an AC |
