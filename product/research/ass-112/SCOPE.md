@@ -54,6 +54,7 @@ Questions 2, 3, 4, 8 and 10 each feed this bar. For each cell, say which channel
 - `product/research/ass-106/ass-106-findings.md`: the v1 extension-surface map.
 - `product/research/ass-111/ass-111-s6-findings.md`: the 2.4.1 PoC, P1–P7 attestation.
 - `product/research/ass-114/ass-114-findings.md`: the OpenCode `_meta` `sessionID` correlator (E #1), Skills over MCP, OpenCode negotiating `2026-07-28` by default, and the hook-client size-cap headroom.
+- `product/research/ass-115/ass-115-findings.md`: the measured as-is attribution baseline (Claude Code, cloud HTTP only; OpenCode and UDS n=0). It gives the mechanism map (A), the "current state" numbers for the acceptance bar (declared 5/5, MCP session 0/1,099), and the ranked design questions in E: a durable `cycle_events.session_id`, inference that accepts only declared cycle IDs, the per-turn registry drain, and the cycle window scope.
 - `packages/unimatrix/opencode-plugin/`: the vnc-049 plugin (v1, observation only).
 - vnc-049 ADR-004 (#5741) and ADR-009 (#5746); nan-024 ADR-006 (#5947); C18 (#5834); PD2; PD4 (#5534).
 

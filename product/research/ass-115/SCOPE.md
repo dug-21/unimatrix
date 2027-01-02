@@ -92,7 +92,8 @@ The findings also include a note on what #703 AC-07 now considers measured. The 
 ## Data
 | Store / slug | Snapshot path (outside repo) | Taken at | Notes |
 |---|---|---|---|
-| _(to be filled by human before Phase 2)_ | | | |
+| unimatrix (main cloud) | `~/ass-115-snapshots/unimatrix.db` | 2027-01-01 22:09 UTC | Taken with `unimatrix snapshot --slug`. Vector directory not copied (not needed). Retention: `sessions` and `observations` cover only 2026-12-30 20:23 → 2027-01-01 21:44 UTC (13 sessions, 5,550 observations); `cycle_events` back to 2026-05-24 (1,150); `query_log` 308. |
+| OpenCode store | — | — | None exists. The OpenCode harness axis is unanswerable; report it with its count. |
 
 ## Prior art (build on, do not redo)
 - vnc-030 (#699, PR #702): `product/features/vnc-030/` (SCOPE, ACCEPTANCE-MAP AC-07, architecture). #703 is the proof obligation; #700 is the deferred MARKER tier.
@@ -103,4 +104,4 @@ The findings also include a note on what #703 AC-07 now considers measured. The 
 - Unimatrix #3297 (SubagentStart passing the ppid fallback into ContextSearch) and #4393 (AuditEvent session_id sentinel).
 
 ## Tracking
-GH issue: TBD. Related: #703, #1240, #1093 (ass-112), goal #6493, capability SL1.
+GH issue: #1254. Related: #703, #1240, #1093 (ass-112), goal #6493, capability SL1.
